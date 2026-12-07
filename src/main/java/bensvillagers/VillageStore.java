@@ -36,6 +36,8 @@ import java.util.UUID;
 public class VillageStore {
     private final Path path;
     private final Map<Integer, String> villageNames = new HashMap<>();
+    /** Legacy computed-village custom names, keyed by derived int id (back-compat). */
+    private final Map<UUID, VillageRecord> villages = new HashMap<>();
     private final Map<UUID, String> villagerNames = new HashMap<>();
     /** Region id -> region definition (center + radius + name). */
     private final Map<UUID, RegionRecord> regions = new HashMap<>();
@@ -58,6 +60,37 @@ public class VillageStore {
         if (name == null || name.isEmpty()) villageNames.remove(id);
         else villageNames.put(id, name);
         return save();
+    }
+
+    /* ---------- persisted village resources (UUID-keyed, not locked to POIs) ---------- */
+
+    public VillageRecord village(UUID id) {
+        load();
+        return villages.get(id);
+    }
+
+    public List<VillageRecord> allVillages() {
+        load();
+        return new ArrayList<>(villages.values());
+    }
+
+    public int villageCount() {
+        load();
+        return villages.size();
+    }
+
+    /** Create or update a village resource. Returns true if persisted. */
+    public boolean setVillage(VillageRecord village) {
+        load();
+        villages.put(village.id(), village);
+        return save();
+    }
+
+    /** Remove a village resource. Returns true if persisted. */
+    public boolean removeVillage(UUID id) {
+        load();
+        boolean had = villages.remove(id) != null;
+        return had && save();
     }
 
     /* ---------- villager names ---------- */
@@ -130,10 +163,37 @@ public class VillageStore {
                     String key = line.substring(0, eq);
                     String value = line.substring(eq + 1);
                     if (key.startsWith("village.")) {
-                        try {
-                            villageNames.put(Integer.parseInt(key.substring(8)), value);
-                            v++;
-                        } catch (NumberFormatException ignored) {}
+                        // Legacy: village.<int>=name (computed-village custom names).
+                        // New: village.<uuid>.name | .cx | .cz | .radius (durable resource).
+                        String rest = key.substring(8);
+                        int dot = rest.indexOf('.');
+                        if (dot < 0) {
+                            try {
+                                villageNames.put(Integer.parseInt(rest), value);
+                                v++;
+                            } catch (NumberFormatException ignored) {}
+                        } else {
+                            String uuidStr = rest.substring(0, dot);
+                            String field = rest.substring(dot + 1);
+                            try {
+                                UUID id = UUID.fromString(uuidStr);
+                                VillageRecord cur = villages.getOrDefault(
+                                        id, new VillageRecord(id, "Village", 0, 0, VillageRecord.DEFAULT_RADIUS));
+                                switch (field) {
+                                    case "name" ->
+                                            cur = new VillageRecord(id, value, cur.centerX(), cur.centerZ(), cur.radius());
+                                    case "cx" ->
+                                            cur = new VillageRecord(id, cur.name(), Double.parseDouble(value), cur.centerZ(), cur.radius());
+                                    case "cz" ->
+                                            cur = new VillageRecord(id, cur.name(), cur.centerX(), Double.parseDouble(value), cur.radius());
+                                    case "radius" ->
+                                            cur = new VillageRecord(id, cur.name(), cur.centerX(), cur.centerZ(), Double.parseDouble(value));
+                                    default -> {}
+                                }
+                                villages.put(id, cur);
+                                if (field.equals("name")) v++;
+                            } catch (IllegalArgumentException ignored) {}
+                        }
                     } else if (key.startsWith("villager.")) {
                         try {
                             villagerNames.put(UUID.fromString(key.substring(9)), value);
@@ -184,6 +244,14 @@ public class VillageStore {
                 w.write("# bens-villagers custom village/villager/group names (server)\n");
                 for (var e : villageNames.entrySet()) {
                     w.write("village." + e.getKey() + "=" + e.getValue() + "\n");
+                    v++;
+                }
+                for (var e : villages.entrySet()) {
+                    VillageRecord vilRec = e.getValue();
+                    w.write("village." + e.getKey() + ".name=" + vilRec.name() + "\n");
+                    w.write("village." + e.getKey() + ".cx=" + vilRec.centerX() + "\n");
+                    w.write("village." + e.getKey() + ".cz=" + vilRec.centerZ() + "\n");
+                    w.write("village." + e.getKey() + ".radius=" + vilRec.radius() + "\n");
                     v++;
                 }
                 for (var e : villagerNames.entrySet()) {

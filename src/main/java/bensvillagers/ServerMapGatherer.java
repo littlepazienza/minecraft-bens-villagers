@@ -174,8 +174,37 @@ public class ServerMapGatherer {
             regionRecords.put(reg.id(), reg);
         }
 
+        // ---- Server-owned village resources (durable, UUID-keyed named villages) ----
+        // Every computed village gets a stable VillageRecord at its center if none exists
+        // nearby. The record is just named geography — villagers/POIs are never locked
+        // into it — but it gives each village a persistent UUID and a name that survives
+        // POI churn, connectivity merges/splits and server restarts.
+        List<VillageRecord> storedVillages = new ArrayList<>(names.allVillages());
+        int nextVillageNum = storedVillages.size() + 1;
+        for (var vil : vills) {
+            VillageRecord nearest = null;
+            double bestD = Double.MAX_VALUE;
+            for (var rec : storedVillages) {
+                double d = Math.hypot(vil.cx() - rec.centerX(), vil.cz() - rec.centerZ());
+                if (d <= REGION_ASSIGN_RANGE && d < bestD) { bestD = d; nearest = rec; }
+            }
+            if (nearest == null) {
+                UUID id = UUID.randomUUID();
+                VillageRecord rec = new VillageRecord(
+                        id, VillageRecord.defaultName(nextVillageNum++),
+                        vil.cx(), vil.cz(), VillageRecord.DEFAULT_RADIUS);
+                names.setVillage(rec); // persists to worldmap_names.properties
+                storedVillages.add(rec);
+                Log.event("VILLAGE created id=" + id + " name='" + rec.name()
+                        + "' center=" + Math.round(vil.cx()) + "," + Math.round(vil.cz())
+                        + " radius=" + rec.radius());
+            }
+        }
+        Map<UUID, VillageRecord> villageResources = new HashMap<>();
+        for (var rec : storedVillages) villageResources.put(rec.id(), rec);
+
         return new MapPayload(records, pois, villageRecords, villageNames, villagerNames, villagerVillage,
-                Map.of(), regionRecords);
+                Map.of(), regionRecords, villageResources);
     }
 
     /**

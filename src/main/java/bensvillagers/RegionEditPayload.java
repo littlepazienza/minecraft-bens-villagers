@@ -17,7 +17,7 @@ import java.util.UUID;
  * edit actually landed.
  *
  * <p>{@code kind} is informational for logging: 1 = rename, 2 = recenter,
- * 3 = resize, 4 = full edit.
+ * 3 = resize, 4 = full edit, 5 = delete, 6 = add/create.
  */
 public record RegionEditPayload(UUID id, int kind, String name, double centerX, double centerZ, double radius)
         implements CustomPacketPayload {

@@ -59,6 +59,10 @@ public class ClientMapData {
     public Map<UUID, String> regionNames = new HashMap<>();
     // Server-owned region definitions (center + radius + name), keyed by UUID.
     public Map<UUID, RegionRecord> regionRecords = new HashMap<>();
+    // Server-owned village resources (name + center + radius), keyed by UUID. These are
+    // durable named areas, not the per-sync computed villages — villagers and POIs are
+    // never locked into them; they just provide stable names + locations for villages.
+    public Map<UUID, VillageRecord> villageRecords = new HashMap<>();
     // Currently selected village (id indexes into `villages`), -1 = none / auto.
     public int selectedVillageId = -1;
     private boolean namesLoaded = false;
@@ -83,6 +87,7 @@ public class ClientMapData {
         villages.clear();
         defaultVillageNames.clear();
         regionRecords.clear();
+        villageRecords.clear();
         selectedVillageId = -1;
         totalBeds = 0;
         totalJobs = 0;
@@ -145,6 +150,7 @@ public class ClientMapData {
                 if (!NameSync.isPendingRegion(id)) regionNames.put(id, record.name());
             });
             payload.regionRecords().forEach(regionRecords::put);
+            payload.villageRecords().forEach((id, rec) -> villageRecords.put(id, rec));
             Log.d("[WorldMap][client] payload fast-path: villagers="
                     + payload.villagers().size() + " pois=" + payload.pois().size()
                     + " (connectivity rebuild skipped)");
@@ -203,6 +209,7 @@ public class ClientMapData {
             if (!NameSync.isPendingRegion(id)) regionNames.put(id, record.name());
         });
         payload.regionRecords().forEach(regionRecords::put);
+        payload.villageRecords().forEach((id, rec) -> villageRecords.put(id, rec));
     }
 
     private void computeConnectivity() {
@@ -383,8 +390,23 @@ public class ClientMapData {
         return 31 * ix + iz;
     }
 
-    /** Resolved display name for a village (custom name, else biome default, else "Village N"). */
+    /** Resolved display name for a village (stored village resource name, else legacy
+     *  computed-village custom name, else biome default, else "Village N"). */
     public String villageName(Village v) {
+        // Stored village resource (durable, UUID-keyed): nearest stored village to this
+        // computed village's center wins, so names survive POI connectivity changes.
+        VillageRecord nearest = null;
+        double bestD = Double.MAX_VALUE;
+        for (var rec : villageRecords.values()) {
+            double d = Math.hypot(rec.centerX() - v.cx(), rec.centerZ() - v.cz());
+            if (d <= 48.0 && d < bestD) {
+                bestD = d;
+                nearest = rec;
+            }
+        }
+        if (nearest != null && nearest.name() != null && !nearest.name().isEmpty()) {
+            return nearest.name();
+        }
         String custom = villageNames.get(String.valueOf(v.id()));
         if (custom != null && !custom.isEmpty()) return custom;
         if (v.defaultName != null && !v.defaultName.isEmpty()) return v.defaultName;

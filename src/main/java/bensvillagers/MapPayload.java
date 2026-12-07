@@ -27,18 +27,19 @@ public record MapPayload(
         Map<UUID, String> villagerNames,
         Map<UUID, Integer> villagerVillage,
         Map<String, String> clusterNames,
-        Map<UUID, RegionRecord> regionRecords
+        Map<UUID, RegionRecord> regionRecords,
+        Map<UUID, bensvillagers.VillageRecord> villageRecords
 ) implements CustomPacketPayload {
 
     public MapPayload(List<VillagerRecord> villagers, List<PoiRecord> pois) {
-        this(villagers, pois, List.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+        this(villagers, pois, List.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
     }
 
     /** Back-compat 6-arg ctor (empty cluster names + empty regions) for tests/legacy callers. */
     public MapPayload(List<VillagerRecord> villagers, List<PoiRecord> pois, List<VillageRecord> villages,
                       Map<Integer, String> villageNames, Map<UUID, String> villagerNames,
                       Map<UUID, Integer> villagerVillage) {
-        this(villagers, pois, villages, villageNames, villagerNames, villagerVillage, Map.of(), Map.of());
+        this(villagers, pois, villages, villageNames, villagerNames, villagerVillage, Map.of(), Map.of(), Map.of());
     }
 
     public static final CustomPacketPayload.Type<MapPayload> TYPE =
@@ -152,8 +153,19 @@ public record MapPayload(
             double radius = buf.readDouble();
             regionRecords.put(id, new RegionRecord(id, name, cx, cz, radius));
         }
+        // Village records (UUID -> VillageRecord)
+        int vrCount = buf.readVarInt();
+        Map<UUID, bensvillagers.VillageRecord> villageRecords = new HashMap<>();
+        for (int i = 0; i < vrCount; i++) {
+            UUID id = buf.readUUID();
+            String name = buf.readUtf(64);
+            double cx = buf.readDouble();
+            double cz = buf.readDouble();
+            double radius = buf.readDouble();
+            villageRecords.put(id, new bensvillagers.VillageRecord(id, name, cx, cz, radius));
+        }
         return new MapPayload(villagers, pois, villages, villageNames, villagerNames, villagerVillage,
-                clusterNames, regionRecords);
+                clusterNames, regionRecords, villageRecords);
     }
 
     static void write(FriendlyByteBuf buf, MapPayload payload) {
@@ -230,6 +242,16 @@ public record MapPayload(
             buf.writeDouble(r.centerX());
             buf.writeDouble(r.centerZ());
             buf.writeDouble(r.radius());
+        }
+        // Village records
+        buf.writeVarInt(payload.villageRecords.size());
+        for (var e : payload.villageRecords.entrySet()) {
+            bensvillagers.VillageRecord v = e.getValue();
+            buf.writeUUID(v.id());
+            buf.writeUtf(v.name(), 64);
+            buf.writeDouble(v.centerX());
+            buf.writeDouble(v.centerZ());
+            buf.writeDouble(v.radius());
         }
     }
 
