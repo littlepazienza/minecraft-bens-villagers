@@ -21,7 +21,7 @@ import java.util.Set;
 public final class VillageComputer {
 
     /** Two POIs link into the same village if within this many blocks. */
-    public static final double LINK_RANGE = 24.0;
+    public static final double LINK_RANGE = 48.0;
 
     private VillageComputer() {}
 
