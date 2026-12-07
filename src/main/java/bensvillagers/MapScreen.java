@@ -74,6 +74,10 @@ public class MapScreen extends Screen {
     private int namingTargetKind = 0; // 0 none, 1 village, 2 villager, 3 region/group
     private int namingTargetIndex = -1;
     private java.util.UUID namingRegionId = null; // region id when kind==3
+    // Region move (recenter) mode: set by the group popup "Move" button; the next
+    // left-click on the map recenters that region to the clicked world position.
+    private java.util.UUID editingRegionId = null;
+    private long editRegionHintUntil = 0;
     private String nameBuffer = "";
     // Select-all-on-open (Windows F2 style): the first typed char replaces the pre-filled name;
     // set true when naming opens, cleared on the first keystroke / backspace / navigation.
@@ -130,6 +134,8 @@ public class MapScreen extends Screen {
     private int renameBtnIndex = -1;
     // Popup close (×) button bounds — clears the current selection.
     private int cbX, cbY, cbW, cbH;
+    // "Move" button in the region popup — recenter target stored in editingRegionId.
+    private int mbX, mbY, mbW, mbH;
 
     // "Edit" button next to the village name header in the Villages tab.
     private boolean vilEditVisible = false;
@@ -549,6 +555,15 @@ public class MapScreen extends Screen {
             int fy = uiTop + Math.round(4 * uiScale);
             canvas.fill(fx - 5, fy - 3, fx + fw + 5, fy + 10, 0xCC000000);
             canvas.text(clientFont(), flashMsg, fx, fy, 0xFF7CFC00, false);
+        }
+        // Region move hint: "click the map to move the armed region's center here."
+        if (editingRegionId != null && nowMs < editRegionHintUntil) {
+            String hint = "click map to move region center";
+            int fw = clientFont().width(hint);
+            int fx = uiLeft + (uiRight - uiLeft - fw) / 2;
+            int fy = uiBottom - Math.round(10 * uiScale);
+            canvas.fill(fx - 5, fy - 3, fx + fw + 5, fy + 10, 0xCC000000);
+            canvas.text(clientFont(), hint, fx, fy, 0xFFFFD447, false);
         }
     }
 
@@ -1715,6 +1730,14 @@ public class MapScreen extends Screen {
             canvas.fill(bx, by, bx + bw, by + bh, rbHover ? 0xFF505050 : 0xFF3A3A3A);
             canvas.outline(bx, by, bx + bw, by + bh, rbHover ? 0xFFFFFFFF : 0xFF888888);
             canvas.text(clientFont(), "Rename", bx + 5, by + 3, rbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
+            // Move button: recenter this region by clicking on the map afterward.
+            int mbY = by + bh + Math.round(3 * uiScale);
+            boolean mbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
+                    && hoverMouseY >= mbY && hoverMouseY < mbY + bh;
+            canvas.fill(bx, mbY, bx + bw, mbY + bh, mbHover ? 0xFF505050 : 0xFF3A3A3A);
+            canvas.outline(bx, mbY, bx + bw, mbY + bh, mbHover ? 0xFFFFFFFF : 0xFF888888);
+            canvas.text(clientFont(), "Move", bx + 5, mbY + 3, mbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
+            mbX = bx; this.mbY = mbY; mbW = bw; mbH = bh;
             renameBtnVisible = true; renameBtnKind = 3; renameBtnIndex = selectedRegionIndex;
         } else if (selectedPoiIndex >= 0) {
             MapPayload.PoiRecord p = data.uniquePois.get(selectedPoiIndex);
@@ -2216,6 +2239,14 @@ public class MapScreen extends Screen {
                 return true;
             }
         }
+        // Move button in the group popup: arm "click map to move region center" mode.
+        if (event.button() == 1 && selectedRegionIndex >= 0 && selectedRegionIndex < regionsView.size()
+                && mouseX >= mbX && mouseX < mbX + mbW && mouseY >= mbY && mouseY < mbY + mbH) {
+            editingRegionId = regionsView.get(selectedRegionIndex).region().id();
+            editRegionHintUntil = System.currentTimeMillis() + 6000;
+            Log.d("[WorldMap][mouse] arm region move id=" + editingRegionId);
+            return true;
+        }
         // Edit button next to the village name header (shown on both tabs).
         if (event.button() == 1 && vilEditVisible
                 && mouseX >= veX && mouseX < veX + veW && mouseY >= veY && mouseY < veY + veH) {
@@ -2232,6 +2263,28 @@ public class MapScreen extends Screen {
         if (event.button() == 1
                 && mouseX >= uiLeft && mouseX < uiRight
                 && mouseY >= uiTop && mouseY < uiBottom) {
+            // Region move mode: this click recenters the armed region to the world
+            // position under the cursor, then exits move mode.
+            if (editingRegionId != null) {
+                double scale = Math.max(0.001, zoom);
+                double wx = centerX + (mouseX - uiCx) / scale;
+                double wz = centerZ + (mouseY - uiCy) / scale;
+                RegionView rv = regionForId(editingRegionId);
+                if (rv != null) {
+                    RegionRecord cur = rv.region();
+                    BensVillagersMod.sendPendingRegionEdit(new RegionEditPayload(
+                            editingRegionId, 2, cur.name(), wx, wz, cur.radius()));
+                    BensVillagersMod.CLIENT_DATA.setRegionName(editingRegionId, cur.name()); // optimistic
+                }
+                java.util.UUID movedId = editingRegionId;
+                editingRegionId = null;
+                editRegionHintUntil = 0;
+                flashMsg = "Region recentered";
+                flashUntil = System.currentTimeMillis() + 1600;
+                Log.d("[WorldMap][mouse] recentered region id=" + movedId
+                        + " to " + Math.round(wx) + "," + Math.round(wz));
+                return true;
+            }
             mouseDown = true;
             dragging = false;
             dragMoved = false;
