@@ -136,6 +136,8 @@ public class MapScreen extends Screen {
     private int cbX, cbY, cbW, cbH;
     // "Move" button in the region popup — recenter target stored in editingRegionId.
     private int mbX, mbY, mbW, mbH;
+    // "Delete" button in the region popup — removes the region (group/area) entirely.
+    private int dbX, dbY, dbW, dbH;
 
     // "Edit" button next to the village name header in the Villages tab.
     private boolean vilEditVisible = false;
@@ -1193,20 +1195,9 @@ public class MapScreen extends Screen {
         int textOff1 = Math.max(2, Math.round(4 * uiScale));
         int textOff2 = Math.max(6, Math.round(11 * uiScale));
         int btnMaxW = sidebarW - 14;
-        // The Areas tab shows groups (regionsView) of the CURRENT village only.
-        ClientMapData.Village curVillage = currentVillage(data);
-        double villageRadius = curVillage != null ? curVillage.radius() + 64 : -1;
-        // Count regionsView within radius (for scroll bounds). Iterating regionsView directly
-        // keeps the loop index as an index into regionsView, so selectedRegionIndex stays
-        // consistent across render and click handling (fixes group rename targeting the
-        // wrong cluster when some regionsView are outside the village radius).
-        int inRadiusCount = 0;
-        for (int ci = 0; ci < regionsView.size(); ci++) {
-            RegionView c = regionsView.get(ci);
-            if (villageRadius < 0 || Math.hypot(c.region().centerX() - curVillage.cx(), c.region().centerZ() - curVillage.cz()) <= villageRadius) {
-                inRadiusCount++;
-            }
-        }
+        // The Areas tab shows ALL groups (regionsView), not just the current village's —
+        // nothing is locked into a village; named areas live anywhere on the map.
+        int inRadiusCount = regionsView.size();
         int maxVisibleBySpace = Math.max(1, remaining / (btnH + btnGap));
         int visible = Math.max(1, Math.min(maxVisibleBySpace, inRadiusCount));
         int maxStart = Math.max(0, inRadiusCount - visible);
@@ -1217,10 +1208,18 @@ public class MapScreen extends Screen {
         if (selectedRegionIndex >= regionsView.size()) {
             selectedRegionIndex = -1;
         }
+        // "Add area here" button — creates a new named region at the current map center.
+        int addBtnX = sidebarX + 6;
+        int addBtnY = sy;
+        int addBtnW = btnMaxW;
+        canvas.fill(addBtnX, addBtnY, addBtnX + addBtnW, addBtnY + btnH, 0xFF4A4218);
+        canvas.outline(addBtnX, addBtnY, addBtnX + addBtnW, addBtnY + btnH, 0xFFFFD447);
+        sidebarText(canvas, "+ New area here", addBtnX + 4, addBtnY + textOff1, 0xFFFFFFFF, false);
+        listButtons.add(new PoiButton(addBtnX, addBtnY, addBtnX + addBtnW, addBtnY + btnH, -30000, null));
+        sy += btnH + btnGap;
         int rendered = 0;
         for (int ci = 0; ci < regionsView.size() && rendered < visible; ci++) {
             RegionView c = regionsView.get(ci);
-            if (villageRadius >= 0 && Math.hypot(c.region().centerX() - curVillage.cx(), c.region().centerZ() - curVillage.cz()) > villageRadius) continue;
             if (rendered < listStartIndex) { rendered++; continue; }
             // Group label: custom override if the user renamed this region, else the
             // computed region label (dominant POI type, e.g. "Bed", "Job Site").
@@ -1738,6 +1737,14 @@ public class MapScreen extends Screen {
             canvas.outline(bx, mbY, bx + bw, mbY + bh, mbHover ? 0xFFFFFFFF : 0xFF888888);
             canvas.text(clientFont(), "Move", bx + 5, mbY + 3, mbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
             mbX = bx; this.mbY = mbY; mbW = bw; mbH = bh;
+            // Delete button: removes this region (group/area) entirely.
+            int dbY2 = mbY + bh + Math.round(3 * uiScale);
+            boolean dbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
+                    && hoverMouseY >= dbY2 && hoverMouseY < dbY2 + bh;
+            canvas.fill(bx, dbY2, bx + bw, dbY2 + bh, dbHover ? 0xFF505050 : 0xFF3A3A3A);
+            canvas.outline(bx, dbY2, bx + bw, dbY2 + bh, dbHover ? 0xFFFFFFFF : 0xFF888888);
+            canvas.text(clientFont(), "Delete", bx + 5, dbY2 + 3, dbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
+            dbX = bx; this.dbY = dbY2; dbW = bw; dbH = bh;
             renameBtnVisible = true; renameBtnKind = 3; renameBtnIndex = selectedRegionIndex;
         } else if (selectedPoiIndex >= 0) {
             MapPayload.PoiRecord p = data.uniquePois.get(selectedPoiIndex);
@@ -2247,6 +2254,19 @@ public class MapScreen extends Screen {
             Log.d("[WorldMap][mouse] arm region move id=" + editingRegionId);
             return true;
         }
+        // Delete button in the group popup: remove the region (group/area) entirely.
+        if (event.button() == 1 && selectedRegionIndex >= 0 && selectedRegionIndex < regionsView.size()
+                && mouseX >= dbX && mouseX < dbX + dbW && mouseY >= dbY && mouseY < dbY + dbH) {
+            java.util.UUID delId = regionsView.get(selectedRegionIndex).region().id();
+            BensVillagersMod.sendPendingRegionEdit(new RegionEditPayload(delId, 5, "", 0, 0, 0));
+            ClientMapData data = BensVillagersMod.CLIENT_DATA;
+            data.regionRecords.remove(delId);
+            data.regionNames.remove(delId);
+            selectedRegionIndex = -1;
+            editingRegionId = null;
+            Log.d("[WorldMap][mouse] deleted region id=" + delId);
+            return true;
+        }
         // Edit button next to the village name header (shown on both tabs).
         if (event.button() == 1 && vilEditVisible
                 && mouseX >= veX && mouseX < veX + veW && mouseY >= veY && mouseY < veY + veH) {
@@ -2321,6 +2341,21 @@ public class MapScreen extends Screen {
             // List buttons
             for (var btn : listButtons) {
                 if (mouseX >= btn.x0 && mouseX < btn.x1 && mouseY >= btn.y0 && mouseY < btn.y1) {
+                    if (btn.index <= -30000) {
+                        // "Add area here" — create a new named region at the current map center.
+                        ClientMapData data = BensVillagersMod.CLIENT_DATA;
+                        java.util.UUID newId = java.util.UUID.randomUUID();
+                        int nextNum = data.regionRecords.size() + 1;
+                        BensVillagersMod.sendPendingRegionEdit(new RegionEditPayload(
+                                newId, 6, "Area " + nextNum, centerX, centerZ,
+                                RegionRecord.DEFAULT_RADIUS));
+                        data.regionRecords.put(newId, new RegionRecord(newId, "Area " + nextNum,
+                                centerX, centerZ, RegionRecord.DEFAULT_RADIUS));
+                        data.setRegionName(newId, "Area " + nextNum);
+                        Log.d("[WorldMap][mouse] added area id=" + newId + " center=" + Math.round(centerX)
+                                + "," + Math.round(centerZ));
+                        return true;
+                    }
                     if (btn.index <= -10000) {
                         // Group row — select/deselect a whole group (centers the map on it).
                         int clIdx = -20000 - btn.index;

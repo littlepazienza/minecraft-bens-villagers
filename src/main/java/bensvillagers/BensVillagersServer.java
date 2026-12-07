@@ -172,16 +172,22 @@ public class BensVillagersServer implements ModInitializer {
                 ensureNames(context.server());
                 String editorName = editor.getName().getString();
                 RegionRecord existing = names.region(payload.id());
-                RegionRecord updated = new RegionRecord(
-                        payload.id(),
-                        payload.name() == null || payload.name().isEmpty()
-                                ? (existing != null ? existing.name() : "Area") : payload.name(),
-                        payload.centerX(), payload.centerZ(), payload.radius());
-                boolean ok = names.setRegion(updated);
+                boolean ok;
+                switch (payload.kind()) {
+                    case 5 -> ok = names.removeRegion(payload.id()); // delete a group/area
+                    default -> { // 1-4 rename/recenter/resize/full-edit, 6 add/create
+                        RegionRecord updated = new RegionRecord(
+                                payload.id(),
+                                payload.name() == null || payload.name().isEmpty()
+                                        ? (existing != null ? existing.name() : "Area") : payload.name(),
+                                payload.centerX(), payload.centerZ(), payload.radius());
+                        ok = names.setRegion(updated);
+                    }
+                }
                 Log.event("REGION edit id=" + payload.id() + " kind=" + payload.kind()
-                        + " name='" + updated.name() + "' center=" + Math.round(updated.centerX())
-                        + "," + Math.round(updated.centerZ()) + " radius=" + updated.radius()
-                        + " by " + editorName + " -> " + ok);
+                        + " name='" + (payload.name() == null ? "" : payload.name()) + "' center="
+                        + Math.round(payload.centerX()) + "," + Math.round(payload.centerZ())
+                        + " radius=" + payload.radius() + " by " + editorName + " -> " + ok);
                 ServerPlayNetworking.send(editor, new RegionEditAckPayload(payload.id(), ok));
                 if (!ok) return;
                 PlayerList playerList = context.server().getPlayerList();
