@@ -85,7 +85,8 @@ public class BensVillagersMod implements ClientModInitializer {
                     ackMsg = "Save FAILED — server could not store '" + payload.name() + "'";
                 }
                 ackUntil = System.currentTimeMillis() + (payload.ok() ? 1800 : 4000);
-                Log.d("[WorldMap][name] ack kind=" + payload.kind() + " key=" + key + " ok=" + payload.ok());
+                Log.event("[name] ack kind=" + payload.kind() + " key=" + key + " ok=" + payload.ok()
+                        + " name='" + payload.name() + "'");
             });
         });
     }
@@ -108,10 +109,10 @@ public class BensVillagersMod implements ClientModInitializer {
         NameSync.PENDING.put(k, pe);
         try {
             ClientPlayNetworking.send(p);
-            Log.d("[WorldMap][name] sent kind=" + kind + " key=" + k + " name='" + name + "'");
+            Log.event("[name] sent kind=" + kind + " key=" + k + " name='" + name + "'");
             return true;
         } catch (Throwable t) {
-            Log.d("[WorldMap][name] send FAILED kind=" + kind + " key=" + k + ": " + t);
+            Log.eventError("[name] send FAILED kind=" + kind + " key=" + k, t);
             return false;
         }
     }
@@ -127,9 +128,9 @@ public class BensVillagersMod implements ClientModInitializer {
             pe.lastSentAt = now;
             try {
                 ClientPlayNetworking.send(pe.payload);
-                Log.d("[WorldMap][name] retry #" + pe.attempts + " key=" + pe.key);
+                Log.event("[name] retry #" + pe.attempts + " key=" + pe.key);
             } catch (Throwable t) {
-                Log.d("[WorldMap][name] retry FAILED key=" + pe.key + ": " + t);
+                Log.eventError("[name] retry FAILED key=" + pe.key, t);
             }
         }
     }

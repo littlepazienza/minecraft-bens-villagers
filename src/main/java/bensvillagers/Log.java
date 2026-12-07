@@ -1,27 +1,60 @@
 package bensvillagers;
 
 /**
- * Controlled debug logging for the Bens Villagers mod.
+ * Logging for the Bens Villagers mod.
  *
- * Logging is OFF by default (release builds ship quiet). Pass
- * {@code -Dbensvillagers.debug=true} on the JVM command line to enable the
- * {@code [WorldMap]...} diagnostics during development.
+ * <p>Two channels:
+ * <ul>
+ *   <li>{@link #event(String)} — always on by default. Low-frequency, high-value
+ *       events (name loads/saves, persistence failures, acks, join/resync). This
+ *       is the server-side audit trail for troubleshooting name persistence.
+ *       Disable with {@code -Dbensvillagers.log=false}.</li>
+ *   <li>{@link #d(String)} — verbose per-frame diagnostics (layout, perf, terrain,
+ *       mouse). OFF by default; enable with {@code -Dbensvillagers.debug=true}.</li>
+ * </ul>
+ *
+ * <p>Every line is prefixed {@code [BensVillagers]} so it's easy to grep from the
+ * server's {@code logs/latest.log}.
  */
 public final class Log {
+    private static final String PREFIX = "[BensVillagers] ";
+
+    /** Always-on event/audit logging (default true; set bensvillagers.log=false to mute). */
+    private static final boolean EVENT_LOG =
+            !"false".equalsIgnoreCase(System.getProperty("bensvillagers.log", "true"));
+
+    /** Verbose per-frame diagnostics (default false; set bensvillagers.debug=true to enable). */
     private static final boolean DEBUG =
             Boolean.parseBoolean(System.getProperty("bensvillagers.debug", "false"));
 
     private Log() {
     }
 
-    /** Emit a diagnostic line only when {@code bensvillagers.debug} is true. */
-    public static void d(String msg) {
-        if (DEBUG) {
-            System.out.println(msg);
+    /** Important, low-frequency event — printed unless {@code bensvillagers.log=false}. */
+    public static void event(String msg) {
+        if (EVENT_LOG) {
+            System.out.println(PREFIX + msg);
         }
     }
 
-    /** Print a stack trace only when {@code bensvillagers.debug} is true. */
+    /** Event that carries an exception — prints the message and stack trace. */
+    public static void eventError(String msg, Throwable t) {
+        if (EVENT_LOG) {
+            System.out.println(PREFIX + msg + (t == null ? "" : (": " + t)));
+            if (t != null) {
+                t.printStackTrace(System.out);
+            }
+        }
+    }
+
+    /** Verbose per-frame diagnostic — only when {@code bensvillagers.debug=true}. */
+    public static void d(String msg) {
+        if (DEBUG) {
+            System.out.println(PREFIX + msg);
+        }
+    }
+
+    /** Print a stack trace only when verbose debug is enabled. */
     public static void t(Throwable t) {
         if (DEBUG) {
             t.printStackTrace();
