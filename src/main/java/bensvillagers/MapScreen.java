@@ -24,7 +24,7 @@ import java.util.UUID;
  *
  * Opens when the player right-clicks the Town Map block (M keybinding removed);
  * the world keeps running (non-pausing, crafting-style) and the mouse is visible.
- * The map fills the screen; a fixed left sidebar holds Villages/Villagers tabs
+ * The map fills the screen; a fixed left sidebar holds Areas/Villagers tabs
  * with a search filter. Layout is fully deterministic — nothing moves with the
  * cursor or window size.
  *
@@ -55,7 +55,7 @@ public class MapScreen extends Screen {
     private static final double VILLAGE_SUPER_ZOOM = 0.45;
 
     // ---- Sidebar tabs ----
-    private static final int TAB_VILLAGES = 0;
+    private static final int TAB_AREAS = 0;
     private static final int TAB_VILLAGERS = 1;
 
     // View state (camera model: matches HTML)
@@ -85,7 +85,7 @@ public class MapScreen extends Screen {
     // Brief one-line flash feedback shown over the map after a rename commit / cancel.
     private String flashMsg = "";
     private long flashUntil = 0;
-    private int poiTab = TAB_VILLAGES;
+    private int poiTab = TAB_AREAS;
     private String searchFilter = "";
 
     // Sidebar bounds for the current frame (computed in extractRenderState, read by input handlers).
@@ -1011,7 +1011,7 @@ public class MapScreen extends Screen {
         int tabH = Math.max(8, Math.round(14 * uiScale));
         int tabGap = Math.max(2, Math.round(4 * uiScale));
         int tabW = (sidebarW - 12 - tabGap) / 2;
-        String[] tabLabels = {"Villages", "Villagers"};
+        String[] tabLabels = {"Areas", "Villagers"};
         for (int t = 0; t < 2; t++) {
             int tx = sidebarX + 6 + t * (tabW + tabGap);
             boolean active = poiTab == t;
@@ -1060,7 +1060,7 @@ public class MapScreen extends Screen {
         lastListStartY = sy;
         lastListBottomY = listBottom;
         lastLegendTopY = legendTop;
-        if (poiTab == TAB_VILLAGES) {
+        if (poiTab == TAB_AREAS) {
             renderVillageTab(canvas, data, sidebarX, sy, sidebarW, remaining);
         } else {
             renderVillagerList(canvas, data, sidebarX, sy, sidebarW, remaining, villagersToShow(data));
@@ -1193,7 +1193,7 @@ public class MapScreen extends Screen {
         int textOff1 = Math.max(2, Math.round(4 * uiScale));
         int textOff2 = Math.max(6, Math.round(11 * uiScale));
         int btnMaxW = sidebarW - 14;
-        // The Villages tab shows groups (regionsView) of the CURRENT village only.
+        // The Areas tab shows groups (regionsView) of the CURRENT village only.
         ClientMapData.Village curVillage = currentVillage(data);
         double villageRadius = curVillage != null ? curVillage.radius() + 64 : -1;
         // Count regionsView within radius (for scroll bounds). Iterating regionsView directly
@@ -1644,7 +1644,7 @@ public class MapScreen extends Screen {
 
     private List<MapPayload.PoiRecord> filterPoisByTab(List<MapPayload.PoiRecord> all) {
         List<MapPayload.PoiRecord> result = new ArrayList<>();
-        if (poiTab == TAB_VILLAGES) {
+        if (poiTab == TAB_AREAS) {
             for (var p : all) {
                 if (p.type().startsWith("bed") && p.claimed() == 1) result.add(p);
                 else if (p.type().startsWith("job") && p.claimed() == 1) result.add(p);
@@ -2014,7 +2014,7 @@ public class MapScreen extends Screen {
             // pinned legend. Uses the exact bounds renderSidebar drew this frame so the
             // wheel always drives what is actually on screen.
             if (mouseY >= lastListStartY && mouseY < lastListBottomY) {
-                int listSize = poiTab == TAB_VILLAGES ? data.uniquePois.size() : data.villagers.size();
+                int listSize = poiTab == TAB_AREAS ? data.uniquePois.size() : data.villagers.size();
                 int maxStart = lastListMaxStart;
                 listStartIndex = (int) Math.max(0, Math.min(maxStart,
                         listStartIndex + (scrollY > 0 ? -1 : 1)));
@@ -2272,9 +2272,13 @@ public class MapScreen extends Screen {
                 RegionView rv = regionForId(editingRegionId);
                 if (rv != null) {
                     RegionRecord cur = rv.region();
+                    // Use the client's best-known name (custom override if set, else server
+                    // name) so a pending rename isn't overwritten by a stale server value.
+                    String displayName = BensVillagersMod.CLIENT_DATA.regionName(
+                            editingRegionId, cur.name());
                     BensVillagersMod.sendPendingRegionEdit(new RegionEditPayload(
-                            editingRegionId, 2, cur.name(), wx, wz, cur.radius()));
-                    BensVillagersMod.CLIENT_DATA.setRegionName(editingRegionId, cur.name()); // optimistic
+                            editingRegionId, 2, displayName, wx, wz, cur.radius()));
+                    BensVillagersMod.CLIENT_DATA.setRegionName(editingRegionId, displayName);
                 }
                 java.util.UUID movedId = editingRegionId;
                 editingRegionId = null;
