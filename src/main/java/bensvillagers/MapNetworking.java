@@ -29,5 +29,13 @@ public class MapNetworking {
         // Server -> client: acknowledges whether a name edit was persisted (ok=true)
         // or could not be stored (ok=false). Drives the client's save/retry logic.
         PayloadTypeRegistry.clientboundPlay().register(NameChangeAckPayload.TYPE, NameChangeAckPayload.CODEC);
+
+        // Client -> server: edit a region (rename / recenter / resize). Server persists
+        // via VillageStore and re-broadcasts MapPayload to all open-map players.
+        PayloadTypeRegistry.serverboundPlay().register(RegionEditPayload.TYPE, RegionEditPayload.CODEC);
+
+        // Server -> client: acknowledges whether a region edit was persisted (ok=true)
+        // or could not be stored (ok=false). Drives the client's save/retry logic.
+        PayloadTypeRegistry.clientboundPlay().register(RegionEditAckPayload.TYPE, RegionEditAckPayload.CODEC);
     }
 }
