@@ -1,0 +1,32 @@
+# Gradle build outputs
+build/
+.classpath
+.settings/
+.project
+
+# Gradle cache / wrapper distribution
+.gradle/
+*.zip
+
+# Fabric / loom dev runtime
+run/
+logs/
+local-maven/
+
+# Built mods / jars (deployed separately to .minecraft/mods and dist/server-bundle)
+*.jar
+!src/**/*.json
+!src/**/*.png
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.iws
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Terrain test artifacts
+terrain-test.png
