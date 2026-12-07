@@ -54,16 +54,9 @@ public class BensVillagersMod implements ClientModInitializer {
         // Open the map overlay when the server tells us the town-map block was right-clicked.
         ClientPlayNetworking.registerGlobalReceiver(OpenMapPayload.TYPE, (payload, context) -> {
             context.client().submit(() -> {
-                // Ignore duplicate OpenMapPayloads (repeated block right-clicks while
-                // the map is already open) — re-creating the screen would reset the
-                // view and make it look like terrain only appears after many clicks.
-                if (BensVillagersMod.mapOpen) {
-                    Log.event("[mapflow] client: OpenMapPayload ignored — map already open");
-                    return;
-                }
                 Log.event("[mapflow] client: OpenMapPayload received -> opening MapScreen");
                 context.client().setScreenAndShow(new MapScreen());
-                mapOpen = true;
+                BensVillagersMod.mapOpen = true;
                 // Tell the server this player wants map data streamed to them.
                 ClientPlayNetworking.send(new MapViewPayload(true));
                 Log.event("[mapflow] client: MapViewPayload(true) sent to server — map data requested");
