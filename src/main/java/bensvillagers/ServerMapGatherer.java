@@ -159,7 +159,7 @@ public class ServerMapGatherer {
             } catch (Throwable ignored) {}
         }
         String biome = biomeFrom(full);
-        System.out.println("[WorldMap][biome] village @ " + bx + "," + bz + " raw='" + full + "' -> " + biome);
+        Log.d("[WorldMap][biome] village @ " + bx + "," + bz + " raw='" + full + "' -> " + biome);
         return biome.equals("Village") ? "Village" : biome + " Village";
     }
 

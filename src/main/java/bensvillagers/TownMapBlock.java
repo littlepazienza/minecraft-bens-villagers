@@ -65,7 +65,7 @@ public class TownMapBlock extends Block {
     private InteractionResult openMap(Level level, Player player) {
         if (!level.isClientSide() && player instanceof ServerPlayer sp) {
             ServerPlayNetworking.send(sp, new OpenMapPayload());
-            System.out.println("[WorldMap] Town map block -> sent OpenMapPayload to " + sp.getName().getString());
+            Log.d("[WorldMap] Town map block -> sent OpenMapPayload to " + sp.getName().getString());
         }
         return InteractionResult.SUCCESS;
     }

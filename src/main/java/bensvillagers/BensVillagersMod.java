@@ -33,7 +33,7 @@ public class BensVillagersMod implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(MapPayload.TYPE, (payload, context) -> {
             // The payload arrives on the network thread; schedule application on the client thread
             context.client().submit(() -> {
-                System.out.println("[WorldMap] CLIENT received payload: "
+                Log.d("[WorldMap] CLIENT received payload: "
                         + payload.villagers().size() + " villagers, "
                         + payload.pois().size() + " POIs");
                 CLIENT_DATA.set(payload);
@@ -43,12 +43,12 @@ public class BensVillagersMod implements ClientModInitializer {
         // Open the map overlay when the server tells us the town-map block was right-clicked.
         ClientPlayNetworking.registerGlobalReceiver(OpenMapPayload.TYPE, (payload, context) -> {
             context.client().submit(() -> {
-                System.out.println("[WorldMap] CLIENT received OpenMapPayload");
+                Log.d("[WorldMap] CLIENT received OpenMapPayload");
                 context.client().setScreenAndShow(new MapScreen());
                 mapOpen = true;
                 // Tell the server this player wants map data streamed to them.
                 ClientPlayNetworking.send(new MapViewPayload(true));
-                System.out.println("[WorldMap] CLIENT map view OPEN — requesting map data from server");
+                Log.d("[WorldMap] CLIENT map view OPEN — requesting map data from server");
             });
         });
     }

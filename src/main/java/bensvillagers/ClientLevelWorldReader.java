@@ -37,7 +37,7 @@ public class ClientLevelWorldReader implements WorldReader {
         // the terrain path is actually seeing (helps diagnose "all brown" reports).
         if (++readsLogged % 50 == 0) {
             String regName = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-            System.out.println("[WorldMap][color] read(" + x + "," + y + "," + z + ") = "
+            Log.d("[WorldMap][color] read(" + x + "," + y + "," + z + ") = "
                     + state.getBlock().getClass().getSimpleName() + "/" + regName
                     + " -> mapColor=0x" + Integer.toHexString(color));
         }

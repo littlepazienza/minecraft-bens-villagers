@@ -316,7 +316,7 @@ public class MapScreen extends Screen {
         framesSincePerfLog++;
         long now = System.currentTimeMillis();
         if (frameCount % 60 == 0) {
-            System.out.println("[WorldMap][layout] screen=" + width + "x" + height
+            Log.d("[WorldMap][layout] screen=" + width + "x" + height
                     + " sidebar=[" + sidebarX + "," + SIDEBAR_Y + " -> " + sidebarRight + "," + (SIDEBAR_Y + SIDEBAR_W) + "]"
                     + " map=(" + mapLeft + "," + mapTop + " -> " + mapRight + "," + mapBottom + ") zoom=" + String.format("%.2f", zoom)
                     + " center=(" + centerX + "," + centerZ + ")");
@@ -324,7 +324,7 @@ public class MapScreen extends Screen {
         if (now - lastPerfLogTime >= 1000) {
             double fps = framesSincePerfLog * 1000.0 / (now - lastPerfLogTime);
             ClientMapData data = BensVillagersMod.CLIENT_DATA;
-            System.out.println("[WorldMap][perf] fps=" + String.format("%.1f", fps)
+            Log.d("[WorldMap][perf] fps=" + String.format("%.1f", fps)
                     + " chunksInView=" + chunksRenderedThisFrame
                     + " ringSegs=" + (ringSegmentsThisFrame / Math.max(1, framesSincePerfLog))
                     + " textCalls=" + (textCallsThisFrame / Math.max(1, framesSincePerfLog))
@@ -344,7 +344,7 @@ public class MapScreen extends Screen {
         }
         // Frame-by-frame layout logging — catch any movement immediately.
         if (frameCount - lastLayoutLogFrame >= 10) {
-            System.out.println("[WorldMap][layout] frame=" + frameCount
+            Log.d("[WorldMap][layout] frame=" + frameCount
                     + " sidebarX=" + sidebarX + " sidebarRight=" + sidebarRight
                     + " map=(" + mapLeft + "," + mapTop + " -> " + mapRight + "," + mapBottom + ")"
                     + " zoom=" + String.format("%.2f", zoom)
@@ -406,7 +406,7 @@ public class MapScreen extends Screen {
             } catch (Throwable t) {
                 terrainOverlayCache.clear();
                 overlayBaked = false;
-                System.out.println("[WorldMap][terrain] overlay bake failed: " + t);
+                Log.d("[WorldMap][terrain] overlay bake failed: " + t);
             }
         }
 
@@ -424,7 +424,7 @@ public class MapScreen extends Screen {
                 blitted = true;
             } catch (Throwable t) {
                 // Texture went stale/disposed — drop it and fall back to fills.
-                System.out.println("[WorldMap][terrain] blit failed, falling back to fills: " + t);
+                Log.d("[WorldMap][terrain] blit failed, falling back to fills: " + t);
                 terrainTextureId = null;
                 overlayBaked = false;
             }
@@ -462,7 +462,7 @@ public class MapScreen extends Screen {
         canvas.fill(paneLeft, paneTop, paneLeft + paneW, paneTop + paneH, 0xB0000000);
         canvas.outline(paneLeft, paneTop, paneLeft + paneW, paneTop + paneH, 0xFF444444);
         if (frameCount % 60 == 0) {
-            System.out.println("[WorldMap][pane] bottomPane=[" + paneLeft + "," + paneTop + " -> " + (paneLeft + paneW) + "," + (paneTop + paneH) + "] fixed");
+            Log.d("[WorldMap][pane] bottomPane=[" + paneLeft + "," + paneTop + " -> " + (paneLeft + paneW) + "," + (paneTop + paneH) + "] fixed");
         }
 
         // ================= COORDS INDICATOR (bottom center, fixed — world pos under cursor) =================
@@ -678,7 +678,7 @@ public class MapScreen extends Screen {
                     : (centerMoved ? "center-moved"
                     : (zoomChanged ? "zoom-changed"
                     : (cellSzChanged ? "cell-changed" : "timer")));
-            System.out.println("[WorldMap][terrain] refresh cellSz=" + cellSz + " scale=" + String.format("%.2f", scale)
+            Log.d("[WorldMap][terrain] refresh cellSz=" + cellSz + " scale=" + String.format("%.2f", scale)
                     + " cellsRead=" + cellsRead + " rects=" + rectsRendered + " cache=" + terrainCache.size()
                     + " dt=" + dtMs + "ms reason=" + reason);
             chunksRenderedThisFrame = rectsRendered;
@@ -719,7 +719,7 @@ public class MapScreen extends Screen {
             terrainTexture.upload();
         } catch (Throwable t) {
             // Never crash the render thread — fall back to fill replay.
-            System.out.println("[WorldMap][terrain] texture update failed, falling back to fills: " + t);
+            Log.d("[WorldMap][terrain] texture update failed, falling back to fills: " + t);
             terrainTextureId = null;
         }
     }
@@ -774,7 +774,7 @@ public class MapScreen extends Screen {
                     BensVillagersMod.MOD_ID, "terrain_cache");
             Minecraft.getInstance().getTextureManager().register(terrainTextureId, terrainTexture);
         } catch (Throwable t) {
-            System.out.println("[WorldMap][terrain] texture init failed (falling back to fills): " + t);
+            Log.d("[WorldMap][terrain] texture init failed (falling back to fills): " + t);
             terrainImage = null; terrainTexture = null; terrainTextureId = null;
             return false;
         }
@@ -809,7 +809,7 @@ public class MapScreen extends Screen {
             }
             return null;
         } catch (Throwable t) {
-            System.out.println("[WorldMap][terrain] error reading " + wx + "," + wz + ": " + t);
+            Log.d("[WorldMap][terrain] error reading " + wx + "," + wz + ": " + t);
             return null;
         }
     }
@@ -1737,7 +1737,7 @@ public class MapScreen extends Screen {
                     cbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
         }
         if (frameCount % 60 == 0) {
-            System.out.println("[WorldMap][popup] at " + x + "," + y + " btn=" + popupBtnX() + "," + popupBtnY()
+            Log.d("[WorldMap][popup] at " + x + "," + y + " btn=" + popupBtnX() + "," + popupBtnY()
                     + " renameVisible=" + renameBtnVisible);
         }
     }
@@ -1746,7 +1746,7 @@ public class MapScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        System.out.println("[WorldMap][key] key=" + event.key() + " keycode=" + event.keycode());
+        Log.d("[WorldMap][key] key=" + event.key() + " keycode=" + event.keycode());
         int key = event.key();
         // While naming: ENTER commits, ESC cancels, BACKSPACE deletes, printable keys
         // append their character. MC 26.3 does NOT invoke Screen.charTyped for this
@@ -1776,7 +1776,7 @@ public class MapScreen extends Screen {
                 namingMode = false; nameBuffer = ""; nameSelectAll = false;
                 flashMsg = "Renamed to '" + committed + "'";
                 flashUntil = System.currentTimeMillis() + 1600;
-                System.out.println("[WorldMap][name] committed: '" + committed + "'");
+                Log.d("[WorldMap][name] committed: '" + committed + "'");
                 return true;
             }
             if (key == InputConstants.KEY_ESCAPE) {
@@ -1797,7 +1797,7 @@ public class MapScreen extends Screen {
             }
             if (code >= 32 && code <= 126 && nameBuffer.length() < 32) {
                 nameBuffer += (char) code;
-                System.out.println("[WorldMap][name] typed '" + (char) code + "' buffer='" + nameBuffer + "'");
+                Log.d("[WorldMap][name] typed '" + (char) code + "' buffer='" + nameBuffer + "'");
             }
             return true;
         }
@@ -1825,7 +1825,7 @@ public class MapScreen extends Screen {
                 data.selectedVillageId = -1;
                 MapPayload.VillagerRecord v = data.villagers.get(selectedVillagerIndex);
                 centerX = v.x(); centerZ = v.z(); zoom = 4.5;
-                System.out.println("[WorldMap][key] cycled to villager idx=" + selectedVillagerIndex
+                Log.d("[WorldMap][key] cycled to villager idx=" + selectedVillagerIndex
                         + " " + v.profession());
             } else if (!data.uniquePois.isEmpty()) {
                 selectedPoiIndex = (selectedPoiIndex + 1) % data.uniquePois.size();
@@ -1861,7 +1861,7 @@ public class MapScreen extends Screen {
             centerX += panAmt; panned = true;
         }
         if (panned) {
-            System.out.println("[WorldMap][pan] key=" + key + " panAmt=" + panAmt + " center=(" + String.format("%.1f", centerX) + "," + String.format("%.1f", centerZ) + ") zoom=" + String.format("%.2f", zoom));
+            Log.d("[WorldMap][pan] key=" + key + " panAmt=" + panAmt + " center=(" + String.format("%.1f", centerX) + "," + String.format("%.1f", centerZ) + ") zoom=" + String.format("%.2f", zoom));
             return true;
         }
         return super.keyPressed(event);
@@ -1899,7 +1899,7 @@ public class MapScreen extends Screen {
         } else if (data.villages.size() == 1) {
             startNaming(1, 0);
         } else {
-            System.out.println("[WorldMap][name] nothing selected to name");
+            Log.d("[WorldMap][name] nothing selected to name");
         }
     }
 
@@ -1933,7 +1933,7 @@ public class MapScreen extends Screen {
             }
             default -> { namingMode = false; return; }
         }
-        System.out.println("[WorldMap][name] start naming kind=" + kind + " idx=" + index
+        Log.d("[WorldMap][name] start naming kind=" + kind + " idx=" + index
                 + " current='" + nameBuffer + "'");
     }
 
@@ -1950,7 +1950,7 @@ public class MapScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        System.out.println("[WorldMap][mouse] scrolled at " + (int) mouseX + "," + (int) mouseY
+        Log.d("[WorldMap][mouse] scrolled at " + (int) mouseX + "," + (int) mouseY
                 + " scrollY=" + scrollY);
 
         // --- Sidebar (right pane): scroll the village/villager list or the legend ---
@@ -1960,7 +1960,7 @@ public class MapScreen extends Screen {
         if (mouseX >= uiSidebarX && mouseX < uiSidebarRight
                 && mouseY >= uiSidebarY && mouseY < sidebarBottom) {
             ClientMapData data = BensVillagersMod.CLIENT_DATA;
-            System.out.println("[WorldMap][scroll] sidebar at " + (int) mouseX + "," + (int) mouseY
+            Log.d("[WorldMap][scroll] sidebar at " + (int) mouseX + "," + (int) mouseY
                     + " list=[" + lastListStartY + "," + lastListBottomY + "] legendTop="
                     + lastLegendTopY + " legendMaxScroll=" + lastLegendMaxScroll);
             // Scroll the list if the cursor is over the rendered list area, otherwise the
@@ -1999,7 +1999,7 @@ public class MapScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double mouseX, double mouseY) {
-        System.out.println("[WorldMap][mouse] drag-delivered button=" + event.button()
+        Log.d("[WorldMap][mouse] drag-delivered button=" + event.button()
                 + " at " + (int) mouseX + "," + (int) mouseY
                 + " panel=(" + PAD + "," + PAD + "->" + (PAD + PANEL_W) + "," + (PAD + PANEL_H) + ")");
         // Only pan on left-button drag. Consume non-left drags so Minecraft doesn't
@@ -2020,7 +2020,7 @@ public class MapScreen extends Screen {
             lastMouseX = (int) mouseX;
             lastMouseY = (int) mouseY;
             dragMoved = false;
-            System.out.println("[WorldMap][mouse] drag-start (from drag-delivered)");
+            Log.d("[WorldMap][mouse] drag-start (from drag-delivered)");
             return true;
         }
         double dx = mouseX - lastMouseX;
@@ -2031,7 +2031,7 @@ public class MapScreen extends Screen {
         double scale = zoom;
         centerX -= dx / scale;
         centerZ -= dy / scale;
-        System.out.println("[WorldMap][mouse] drag-update dx=" + (int) dx + " dy=" + (int) dy
+        Log.d("[WorldMap][mouse] drag-update dx=" + (int) dx + " dy=" + (int) dy
                 + " center=(" + String.format("%.1f", centerX) + "," + String.format("%.1f", centerZ) + ")");
         return true;
     }
@@ -2103,7 +2103,7 @@ public class MapScreen extends Screen {
         if (bestVilIdx >= 0 && vilDist <= reach && vilDist < poiDist) {
             if (selectedVillagerIndex == bestVilIdx && selectedPoiIndex < 0) {
                 selectedVillagerIndex = -1;
-                System.out.println("[WorldMap][mouse] villager deselected");
+                Log.d("[WorldMap][mouse] villager deselected");
             } else {
                 selectedVillagerIndex = bestVilIdx;
                 selectedPoiIndex = -1;
@@ -2111,7 +2111,7 @@ public class MapScreen extends Screen {
                 data.selectedVillageId = -1;
                 var v = data.villagers.get(bestVilIdx);
                 centerX = v.x(); centerZ = v.z(); zoom = 4.5;
-                System.out.println("[WorldMap][mouse] clicked villager idx=" + bestVilIdx + " " + v.profession());
+                Log.d("[WorldMap][mouse] clicked villager idx=" + bestVilIdx + " " + v.profession());
             }
             return;
         }
@@ -2127,7 +2127,7 @@ public class MapScreen extends Screen {
                 if (vilIdx >= 0) {
                     if (selectedVillagerIndex == vilIdx && selectedPoiIndex < 0) {
                         selectedVillagerIndex = -1;
-                        System.out.println("[WorldMap][mouse] villager deselected");
+                        Log.d("[WorldMap][mouse] villager deselected");
                     } else {
                         selectedVillagerIndex = vilIdx;
                         selectedPoiIndex = -1;
@@ -2138,7 +2138,7 @@ public class MapScreen extends Screen {
                         listStartIndex = Math.max(0, vilIdx - 2);
                         var v = data.villagers.get(vilIdx);
                         centerX = v.x(); centerZ = v.z(); zoom = 4.5;
-                        System.out.println("[WorldMap][mouse] clicked POI, auto-selected villager idx=" + vilIdx + " " + v.profession());
+                        Log.d("[WorldMap][mouse] clicked POI, auto-selected villager idx=" + vilIdx + " " + v.profession());
                     }
                     return;
                 }
@@ -2148,21 +2148,21 @@ public class MapScreen extends Screen {
                 selectedPoiIndex = -1;
                 Minecraft client = Minecraft.getInstance();
                 if (client.player != null) { centerX = client.player.getX(); centerZ = client.player.getZ(); zoom = 1.4; }
-                System.out.println("[WorldMap][mouse] POI deselected");
+                Log.d("[WorldMap][mouse] POI deselected");
             } else {
                 selectedPoiIndex = bestPoiIdx;
                 selectedVillagerIndex = -1;
                 selectedClusterIndex = -1;
                 data.selectedVillageId = -1;
                 centerX = bestPoi.x(); centerZ = bestPoi.z(); zoom = 3.5;
-                System.out.println("[WorldMap][mouse] clicked POI idx=" + bestPoiIdx);
+                Log.d("[WorldMap][mouse] clicked POI idx=" + bestPoiIdx);
             }
         }
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean unused) {
-        System.out.println("[WorldMap][mouse] clicked button=" + event.button()
+        Log.d("[WorldMap][mouse] clicked button=" + event.button()
                 + " at " + (int) event.x() + "," + (int) event.y()
                 + " dragging=" + dragging);
         double mouseX = event.x();
@@ -2176,7 +2176,7 @@ public class MapScreen extends Screen {
             selectedClusterIndex = -1;
             selectedPoiIndex = -1;
             BensVillagersMod.CLIENT_DATA.selectedVillageId = -1;
-            System.out.println("[WorldMap][mouse] popup closed selection");
+            Log.d("[WorldMap][mouse] popup closed selection");
             return true;
         }
 
@@ -2187,7 +2187,7 @@ public class MapScreen extends Screen {
             int bw = popupBtnW(), bh = popupBtnH();
             if (mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + bh) {
                 startNaming(renameBtnKind, renameBtnIndex);
-                System.out.println("[WorldMap][mouse] clicked popup rename button kind=" + renameBtnKind
+                Log.d("[WorldMap][mouse] clicked popup rename button kind=" + renameBtnKind
                         + " idx=" + renameBtnIndex + " at " + (int) mouseX + "," + (int) mouseY);
                 return true;
             }
@@ -2196,7 +2196,7 @@ public class MapScreen extends Screen {
         if (event.button() == 1 && vilEditVisible
                 && mouseX >= veX && mouseX < veX + veW && mouseY >= veY && mouseY < veY + veH) {
             startNaming(1, veVillageIdx);
-            System.out.println("[WorldMap][mouse] clicked village edit button idx=" + veVillageIdx);
+            Log.d("[WorldMap][mouse] clicked village edit button idx=" + veVillageIdx);
             return true;
         }
 
@@ -2215,7 +2215,7 @@ public class MapScreen extends Screen {
             dragStartY = (int) mouseY;
             lastMouseX = (int) mouseX;
             lastMouseY = (int) mouseY;
-            System.out.println("[WorldMap][mouse] press at " + (int) mouseX + "," + (int) mouseY);
+            Log.d("[WorldMap][mouse] press at " + (int) mouseX + "," + (int) mouseY);
             return true; // capture so mouseDragged follows while the button is held
         }
 
@@ -2228,7 +2228,7 @@ public class MapScreen extends Screen {
             for (var btn : tabButtons) {
                 if (mouseX >= btn.x0 && mouseX < btn.x1 && mouseY >= btn.y0 && mouseY < btn.y1) {
                     poiTab = -100 - btn.index;
-                    System.out.println("[WorldMap][mouse] switched to tab " + poiTab);
+                    Log.d("[WorldMap][mouse] switched to tab " + poiTab);
                     return true;
                 }
             }
@@ -2247,14 +2247,14 @@ public class MapScreen extends Screen {
                         if (clIdx >= 0 && clIdx < cls.size()) {
                             if (selectedClusterIndex == clIdx) {
                                 selectedClusterIndex = -1;
-                                System.out.println("[WorldMap][mouse] group deselected");
+                                Log.d("[WorldMap][mouse] group deselected");
                             } else {
                                 selectedClusterIndex = clIdx;
                                 selectedPoiIndex = -1;
                                 selectedVillagerIndex = -1;
                                 Cluster c = cls.get(clIdx);
                                 centerX = c.centerX; centerZ = c.centerZ; zoom = 3.5;
-                                System.out.println("[WorldMap][mouse] group selected idx=" + clIdx + " name=" + c.name()
+                                Log.d("[WorldMap][mouse] group selected idx=" + clIdx + " name=" + c.name()
                                         + " cx=" + String.format("%.1f", c.centerX) + " cz=" + String.format("%.1f", c.centerZ)
                                         + " pois=" + c.size() + " zoom=3.5");
                             }
@@ -2284,14 +2284,14 @@ public class MapScreen extends Screen {
                                 selectedPoiIndex = -1;
                                 Minecraft client = Minecraft.getInstance();
                                 if (client.player != null) { centerX = client.player.getX(); centerZ = client.player.getZ(); zoom = 1.4; }
-                                System.out.println("[WorldMap][mouse] villager deselected");
+                                Log.d("[WorldMap][mouse] villager deselected");
                             } else {
                                 selectedVillagerIndex = fullIdx;
                                 selectedPoiIndex = -1;
                                 data.selectedVillageId = -1;
                                 MapPayload.VillagerRecord v = data.villagers.get(fullIdx);
                                 centerX = v.x(); centerZ = v.z(); zoom = 4.5;
-                                System.out.println("[WorldMap][mouse] villager selected idx=" + fullIdx + " " + v.profession());
+                                Log.d("[WorldMap][mouse] villager selected idx=" + fullIdx + " " + v.profession());
                             }
                         }
                         return true;
@@ -2301,13 +2301,13 @@ public class MapScreen extends Screen {
                         selectedPoiIndex = -1;
                         Minecraft client = Minecraft.getInstance();
                         if (client.player != null) { centerX = client.player.getX(); centerZ = client.player.getZ(); zoom = 1.4; }
-                        System.out.println("[WorldMap][mouse] POI deselected");
+                        Log.d("[WorldMap][mouse] POI deselected");
                     } else {
                         selectedPoiIndex = btn.index;
                         selectedVillagerIndex = -1;
                         MapPayload.PoiRecord sp = btn.poi;
                         centerX = sp.x(); centerZ = sp.z(); zoom = 3.5;
-                        System.out.println("[WorldMap][mouse] clicked POI idx=" + btn.index);
+                        Log.d("[WorldMap][mouse] clicked POI idx=" + btn.index);
                     }
                     return true;
                 }
@@ -2328,7 +2328,7 @@ public class MapScreen extends Screen {
         hoverMouseX = (int) mouseX;
         hoverMouseY = (int) mouseY;
         if (frameCount % 10 == 0) {
-            System.out.println("[WorldMap][mouse] moved to " + (int) mouseX + "," + (int) mouseY);
+            Log.d("[WorldMap][mouse] moved to " + (int) mouseX + "," + (int) mouseY);
         }
         hoveredButton = -1;
         int sh3 = screenH > 0 ? screenH : Minecraft.getInstance().getWindow().getGuiScaledHeight();
