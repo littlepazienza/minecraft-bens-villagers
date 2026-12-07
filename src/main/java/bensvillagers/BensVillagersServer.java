@@ -45,7 +45,7 @@ public class BensVillagersServer implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        System.out.println("[WorldMap] BensVillagersServer.onInitialize() called");
+        Log.d("[WorldMap] BensVillagersServer.onInitialize() called");
 
         // Register the payload type on the server too (clients call it in their own
         // initializer). Without this, ServerPlayNetworking.send has no codec for
@@ -61,26 +61,26 @@ public class BensVillagersServer implements ModInitializer {
                 output.accept(new ItemStack(ModBlocks.TOWN_MAP));
             });
         } catch (Throwable t) {
-            System.out.println("[WorldMap] creative tab registration skipped: " + t);
+            Log.d("[WorldMap] creative tab registration skipped: " + t);
         }
 
         ServerPlayConnectionEvents.JOIN.register(
                 (ServerGamePacketListenerImpl handler, PacketSender sender, MinecraftServer server) -> {
                     ensureNames(server);
                     String name = handler.player.getName().getString();
-                    System.out.println("[WorldMap] JOIN event fired for " + name);
+                    Log.d("[WorldMap] JOIN event fired for " + name);
                     try {
                         ServerLevel world = server.overworld();
                         if (world == null) {
-                            System.out.println("[WorldMap] JOIN: overworld is null for " + name);
+                            Log.d("[WorldMap] JOIN: overworld is null for " + name);
                             return;
                         }
                         MapPayload payload = gatherAndSend(world, handler.player);
-                        System.out.println("[WorldMap] JOIN: sent " + payload.villagers().size()
+                        Log.d("[WorldMap] JOIN: sent " + payload.villagers().size()
                                 + " villagers, " + payload.pois().size() + " POIs to " + name);
                     } catch (Throwable t) {
-                        System.out.println("[WorldMap] JOIN: EXCEPTION gathering data for " + name + ": " + t);
-                        t.printStackTrace();
+                        Log.d("[WorldMap] JOIN: EXCEPTION gathering data for " + name + ": " + t);
+                        Log.t(t);
                     }
                 });
 
@@ -91,11 +91,11 @@ public class BensVillagersServer implements ModInitializer {
                 UUID id = context.player().getUUID();
                 if (payload.open()) {
                     openMapPlayers.add(id);
-                    System.out.println("[WorldMap] map view OPEN for " + context.player().getName().getString()
+                    Log.d("[WorldMap] map view OPEN for " + context.player().getName().getString()
                             + " (" + id + ") — will stream map data");
                 } else {
                     openMapPlayers.remove(id);
-                    System.out.println("[WorldMap] map view CLOSED for " + context.player().getName().getString()
+                    Log.d("[WorldMap] map view CLOSED for " + context.player().getName().getString()
                             + " (" + id + ") — stopping map updates");
                 }
             });
@@ -110,15 +110,15 @@ public class BensVillagersServer implements ModInitializer {
                 String name = context.player().getName().getString();
                 if (payload.kind() == 1) {
                     names.setVillageName(payload.id(), payload.name());
-                    System.out.println("[WorldMap] NAME village id=" + payload.id() + " name='" + payload.name()
+                    Log.d("[WorldMap] NAME village id=" + payload.id() + " name='" + payload.name()
                             + "' edited by " + name);
                 } else if (payload.kind() == 2) {
                     names.setVillagerName(payload.uuid(), payload.name());
-                    System.out.println("[WorldMap] NAME villager uuid=" + payload.uuid() + " name='" + payload.name()
+                    Log.d("[WorldMap] NAME villager uuid=" + payload.uuid() + " name='" + payload.name()
                             + "' edited by " + name);
                 } else if (payload.kind() == 3) {
                     names.setClusterName(payload.key(), payload.name());
-                    System.out.println("[WorldMap] NAME group key='" + payload.key() + "' name='" + payload.name()
+                    Log.d("[WorldMap] NAME group key='" + payload.key() + "' name='" + payload.name()
                             + "' edited by " + name);
                 }
                 // Re-broadcast the updated snapshot to every player with the map open.
@@ -131,10 +131,10 @@ public class BensVillagersServer implements ModInitializer {
                     if (!openMapPlayers.contains(player.getUUID())) continue;
                     try {
                         MapPayload p = gatherAndSend(world, player);
-                        System.out.println("[WorldMap] NAME broadcast: sent " + p.villagers().size()
+                        Log.d("[WorldMap] NAME broadcast: sent " + p.villagers().size()
                                 + " villagers to " + pname);
                     } catch (Throwable t) {
-                        System.out.println("[WorldMap] NAME broadcast EXCEPTION for " + pname + ": " + t);
+                        Log.d("[WorldMap] NAME broadcast EXCEPTION for " + pname + ": " + t);
                     }
                 }
             });
@@ -156,10 +156,10 @@ public class BensVillagersServer implements ModInitializer {
                         ServerLevel world = server.overworld();
                         if (world == null) continue;
                         MapPayload payload = gatherAndSend(world, player);
-                        System.out.println("[WorldMap] re-sync: sent " + payload.villagers().size()
+                        Log.d("[WorldMap] re-sync: sent " + payload.villagers().size()
                                 + " villagers to " + pname);
                     } catch (Throwable t) {
-                        System.out.println("[WorldMap] re-sync: EXCEPTION for " + pname + ": " + t);
+                        Log.d("[WorldMap] re-sync: EXCEPTION for " + pname + ": " + t);
                     }
                 }
             }
@@ -169,7 +169,7 @@ public class BensVillagersServer implements ModInitializer {
     private void ensureNames(MinecraftServer server) {
         if (names == null) {
             names = new VillageStore(server.getServerDirectory().resolve("worldmap_names.properties"));
-            System.out.println("[WorldMap] VillageStore at " + names);
+            Log.d("[WorldMap] VillageStore at " + names);
         }
     }
 

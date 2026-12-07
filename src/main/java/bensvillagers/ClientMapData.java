@@ -132,7 +132,7 @@ public class ClientMapData {
             payload.villageNames().forEach((id, name) -> villageNames.put(String.valueOf(id), name));
             payload.villagerNames().forEach((uuid, name) -> villagerNames.put(uuid, name));
             payload.clusterNames().forEach((key, name) -> clusterNames.put(key, name));
-            System.out.println("[WorldMap][client] payload fast-path: villagers="
+            Log.d("[WorldMap][client] payload fast-path: villagers="
                     + payload.villagers().size() + " pois=" + payload.pois().size()
                     + " (connectivity rebuild skipped)");
             return;
@@ -255,7 +255,7 @@ public class ClientMapData {
 
         if (!namesLoaded) { loadNames(); namesLoaded = true; }
 
-        System.out.println("[WorldMap][villages] numGroups=" + numGroups + " villages=" + villages.size()
+        Log.d("[WorldMap][villages] numGroups=" + numGroups + " villages=" + villages.size()
                 + " pois=" + uniquePois.size()
                 + (villages.isEmpty() ? "" : " first[" + villages.get(0).pois().size() + " POI @" + Math.round(villages.get(0).cx()) + "," + Math.round(villages.get(0).cz()) + "]"));
 
