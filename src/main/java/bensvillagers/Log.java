@@ -27,20 +27,25 @@ public final class Log {
     private static final boolean DEBUG =
             Boolean.parseBoolean(System.getProperty("bensvillagers.debug", "false"));
 
+    /** Current wall-clock timestamp HH:mm:ss, so server + client logs line up. */
+    private static String ts() {
+        return java.time.LocalTime.now().toString().substring(0, 8);
+    }
+
     private Log() {
     }
 
     /** Important, low-frequency event — printed unless {@code bensvillagers.log=false}. */
     public static void event(String msg) {
         if (EVENT_LOG) {
-            System.out.println(PREFIX + msg);
+            System.out.println(PREFIX + ts() + " " + msg);
         }
     }
 
     /** Event that carries an exception — prints the message and stack trace. */
     public static void eventError(String msg, Throwable t) {
         if (EVENT_LOG) {
-            System.out.println(PREFIX + msg + (t == null ? "" : (": " + t)));
+            System.out.println(PREFIX + ts() + " " + msg + (t == null ? "" : (": " + t)));
             if (t != null) {
                 t.printStackTrace(System.out);
             }
@@ -50,7 +55,7 @@ public final class Log {
     /** Verbose per-frame diagnostic — only when {@code bensvillagers.debug=true}. */
     public static void d(String msg) {
         if (DEBUG) {
-            System.out.println(PREFIX + msg);
+            System.out.println(PREFIX + ts() + " " + msg);
         }
     }
 

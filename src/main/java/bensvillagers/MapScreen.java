@@ -2439,6 +2439,9 @@ public class MapScreen extends Screen {
      *  Returns null when nothing claims it or no villager matches the position. */
     private String claimantFor(ClientMapData data, MapPayload.PoiRecord poi) {
         if (poi.claimed() != 1) return null;
+        // Bells are shared meeting points — not claimed by a single villager — so a bell
+        // click selects the bell itself and never a specific villager.
+        if (poi.type().startsWith("bell")) return null;
         String type = poi.type();
         int px = (int) Math.round(poi.x()), pz = (int) Math.round(poi.z());
         for (var v : data.villagers) {
@@ -2447,16 +2450,17 @@ public class MapScreen extends Screen {
                 if (v.bedX() != null && (int) Math.round(v.bedX()) == px && (int) Math.round(v.bedZ()) == pz) return prof;
             } else if (type.startsWith("job")) {
                 if (v.jobX() != null && (int) Math.round(v.jobX()) == px && (int) Math.round(v.jobZ()) == pz) return prof;
-            } else if (type.startsWith("bell")) {
-                if (v.bellX() != null && (int) Math.round(v.bellX()) == px && (int) Math.round(v.bellZ()) == pz) return prof;
             }
         }
         return null;
     }
 
-    /** Returns the VillagerRecord that claims this POI (matching bed/job/bell position), or null. */
+    /** Returns the VillagerRecord that claims this POI (matching bed/job position), or null. */
     private MapPayload.VillagerRecord claimingVillager(ClientMapData data, MapPayload.PoiRecord poi) {
         if (poi.claimed() != 1) return null;
+        // Bells are shared by all villagers at that meeting point — never claim a bell
+        // to a single villager.
+        if (poi.type().startsWith("bell")) return null;
         String type = poi.type();
         int px = (int) Math.round(poi.x()), pz = (int) Math.round(poi.z());
         for (var v : data.villagers) {
@@ -2464,8 +2468,6 @@ public class MapScreen extends Screen {
                 if (v.bedX() != null && (int) Math.round(v.bedX()) == px && (int) Math.round(v.bedZ()) == pz) return v;
             } else if (type.startsWith("job")) {
                 if (v.jobX() != null && (int) Math.round(v.jobX()) == px && (int) Math.round(v.jobZ()) == pz) return v;
-            } else if (type.startsWith("bell")) {
-                if (v.bellX() != null && (int) Math.round(v.bellX()) == px && (int) Math.round(v.bellZ()) == pz) return v;
             }
         }
         return null;
