@@ -1,0 +1,5 @@
+{
+  "variants": {
+    "": { "model": "bens-villagers:block/town_map" }
+  }
+}

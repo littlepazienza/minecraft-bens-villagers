@@ -1,0 +1,2565 @@
+package bensvillagers;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.network.chat.Component;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.ToDoubleFunction;
+
+/**
+ * Pausing map overlay mirroring the HTML village map (bens-villagers.html).
+ *
+ * Opens when the player right-clicks the Town Map block (M keybinding removed);
+ * the world keeps running (non-pausing, crafting-style) and the mouse is visible.
+ * The map fills the screen; a fixed left sidebar holds Villages/Villagers tabs
+ * with a search filter. Layout is fully deterministic — nothing moves with the
+ * cursor or window size.
+ *
+ * Rendering is O(n): terrain is one rect per 16x16 chunk (cached), POIs/links
+ * are pre-computed in {@link ClientMapData}.
+ */
+public class MapScreen extends Screen {
+
+    // ---- Fixed geometry (pixels) ----
+    private static final int PAD = 14;
+    private static final int PANEL_W = 520;
+    private static final int PANEL_H = 400;
+    private static final int GAP = 20; // gap between map panel edge and sidebar
+    private static final int SIDEBAR_X = 12;
+    private static final int SIDEBAR_Y = 12;
+    private static final int SIDEBAR_W = 260;
+    private static final int SIDEBAR_GAP = 10; // gap between sidebar and map content edge
+
+    // ---- Map detail LOD thresholds (non-linear spread so details don't turn on while
+    // still squished). Cluster groupings stay until 3.2x; individual POI labels appear
+    // at 3.2x; x,z coords only once zoomed well in at 6.0. Villagers follow the same. ----
+    private static final double ZOOM_CLUSTERS = 3.2;
+    private static final double ZOOM_LABELS = 3.2;
+    private static final double ZOOM_COORDS = 6.0;
+    // Village aggregation: at/below this zoom, individual POIs/clusters give way to one
+    // dot per village; at/below the super zoom, nearby villages merge into one dot.
+    private static final double VILLAGE_AGG_ZOOM = 1.0;
+    private static final double VILLAGE_SUPER_ZOOM = 0.45;
+
+    // ---- Sidebar tabs ----
+    private static final int TAB_VILLAGES = 0;
+    private static final int TAB_VILLAGERS = 1;
+
+    // View state (camera model: matches HTML)
+    private double centerX = 0, centerZ = 0;
+    private double zoom = 1.4; // HTML default zoom
+    private boolean initialized = false;
+    private int selectedPoiIndex = -1;
+    private int selectedVillagerIndex = -1; // -1 = none
+    private int selectedClusterIndex = -1; // selected group row in the Villages tab
+    private long lastGTime = 0; // debounce G so key-repeat can't spam terrain rebuilds
+
+    // ---- In-game naming input ----
+    // N key names the selected village (preferred) or villager. Names persist to
+    // config/bens-villagers/names.properties via ClientMapData.
+    private boolean namingMode = false;
+    private int namingTargetKind = 0; // 0 none, 1 village, 2 villager, 3 cluster/group
+    private int namingTargetIndex = -1;
+    private String namingClusterKey = null; // cluster center key when kind==3
+    private String nameBuffer = "";
+    // Select-all-on-open (Windows F2 style): the first typed char replaces the pre-filled name;
+    // set true when naming opens, cleared on the first keystroke / backspace / navigation.
+    private boolean nameSelectAll = false;
+    // Brief one-line flash feedback shown over the map after a rename commit / cancel.
+    private String flashMsg = "";
+    private long flashUntil = 0;
+    private int poiTab = TAB_VILLAGES;
+    private String searchFilter = "";
+
+    // Sidebar bounds for the current frame (computed in extractRenderState, read by input handlers).
+    // The sidebar sits to the right of the fixed panel at panelRight + GAP.
+    private int sidebarX;
+
+    // GUI-scaled screen dimensions for this frame — used to pin fixed UI (bottom pane,
+    // sidebar bottom clamp) to the visible canvas, not raw window pixels.
+    private int screenW, screenH;
+
+    // ---- Display-scaled UI geometry ----
+    // The fixed map panel + right sidebar have a design size (≈828x428 px). On
+    // smaller displays (e.g. a laptop with a high GUI scale) that design exceeds
+    // the visible canvas, which pushed the sidebar (the Villages/Villagers tab
+    // panel) off-screen. uiScale shrinks/grows the on-screen geometry so the
+    // panel + sidebar always fit the display. Zoom (blocks per pixel) is
+    // unaffected by uiScale.
+    private float uiScale = 1f;
+    // Fixed map panel bounds (scaled).
+    private int uiLeft, uiTop, uiRight, uiBottom;
+    private int uiCx, uiCy;          // panel center (for cursor->world math)
+    // Sidebar bounds (scaled).
+    private int uiSidebarX, uiSidebarRight, uiSidebarY, uiSidebarBottom;
+    private int uiSidebarW;         // = uiSidebarRight - uiSidebarX
+
+    // Drag state
+    private boolean dragging = false;
+    private boolean mouseDown = false; // left button currently held (set on press, cleared on release)
+    private int lastMouseX = 0, lastMouseY = 0;
+    private int dragStartX = 0, dragStartY = 0;
+    private boolean dragMoved = false;
+
+    // Mouse hover position (screen px) — used for the fixed bottom coords readout (world pos under cursor).
+    private int hoverMouseX = 0, hoverMouseY = 0;
+
+    // Sidebar button layouts (recomputed each render)
+    private final List<PoiButton> tabButtons = new ArrayList<>();
+    private final List<PoiButton> listButtons = new ArrayList<>();
+    private int hoveredButton = -1;
+
+    // "Rename" button in the selection popup — bounds recomputed each frame.
+    private boolean renameBtnVisible = false;
+    private int rbX, rbY, rbW, rbH;
+    // What the popup rename button targets (1 village / 2 villager / 3 group).
+    private int renameBtnKind = 0;
+    private int renameBtnIndex = -1;
+    // Popup close (×) button bounds — clears the current selection.
+    private int cbX, cbY, cbW, cbH;
+
+    // "Edit" button next to the village name header in the Villages tab.
+    private boolean vilEditVisible = false;
+    private int veX, veY, veW, veH;
+    private int veVillageIdx = -1;
+
+    // Legend scroll offset (entries)
+    private int legendScroll = 0;
+    // List scroll offset (index) for the village / villager lists — lets you scroll past the visible window.
+    private int listStartIndex = 0;
+
+    // Exact vertical bounds of the rendered list / legend for this frame — mouseScrolled uses
+    // these (not recomputed guesses) so the wheel scrolls exactly what is on screen.
+    private int lastListStartY = 0, lastListBottomY = 0, lastLegendTopY = 0, lastLegendMaxScroll = 0;
+    private int lastListMaxStart = 0;
+
+    // Terrain cache: packed (chunkX << 32) | (chunkZ & 0xFFFFFFFF) -> int color
+    private final Map<Long, Integer> terrainCache = new HashMap<>();
+    private long lastTerrainRefreshTime = 0;
+    private double lastRenderCenterX = 0, lastRenderCenterZ = 0;
+    private double lastTerrainScale = -1;
+    private int lastTerrainCellSz = -1;
+
+    // Cached terrain fill commands: [sx0, sz0, sx1, sz1, color] per run.
+    // Rebuilt only when terrain changes (center/zoom/cellSz), not every frame —
+    // replaying these is pure canvas.fill with no world reads or hashmap lookups.
+    private final List<int[]> terrainDrawCache = new ArrayList<>();
+
+    // Terrain texture cache: terrain is drawn ONCE into a NativeImage (per rebuild)
+    // and blitted as a SINGLE textured quad every frame — replacing hundreds/thousands
+    // of per-cell fill() calls with one draw call. This is the real FPS fix: fine
+    // detail preserved, per-frame cost O(1). Null until first rebuild (headless has
+    // no texture, falls back to fill replay).
+    private com.mojang.blaze3d.platform.NativeImage terrainImage;
+    private net.minecraft.client.renderer.texture.DynamicTexture terrainTexture;
+    private net.minecraft.resources.Identifier terrainTextureId;
+    private int terrainTexW, terrainTexH;
+
+    // Map-overlay geometry baked INTO the terrain texture at rebuild time so each
+    // steady-state frame draws ONE blit instead of hundreds of per-frame fill()
+    // calls (bell rings up to 240 segment fills, POI/village dots, links). Filled
+    // with alpha blending so rings/dots composite over terrain exactly like the
+    // old per-frame canvas.draw path.
+    private final List<int[]> terrainOverlayCache = new ArrayList<>();
+    // True when the last successful bake put fresh overlay geometry into the
+    // terrain texture; then steady-state frames draw labels only.
+    private boolean overlayBaked;
+    // Values baked into the last texture; any change forces a rebake (selection
+    // highlights move, village/POI data updates via network).
+    private int bakedSelV = Integer.MIN_VALUE, bakedSelP = Integer.MIN_VALUE, bakedSelC = Integer.MIN_VALUE;
+    private ClientMapData bakedData;
+    // Records overlay fills (map-relative) so drawMapOverlays() can emit into
+    // terrainOverlayCache at rebuild time instead of the live canvas.
+    private final OverlayRecorder overlayRecorder = new OverlayRecorder();
+
+    // Screen-space rects already occupied by a label this frame — used to prevent
+    // labels from overlapping each other (village/cluster names stay readable).
+    private final List<int[]> labelRects = new ArrayList<>();
+    private boolean terrainDrawDirty = true;
+
+    // Per-frame draw-call instrumentation — logged once per second in the [WorldMap][perf]
+    // line so we can see what's costing FPS (rings, bordered text, etc.).
+    private int ringSegmentsThisFrame = 0;
+    private int textCallsThisFrame = 0;
+
+    // Performance monitoring
+    private long lastPerfLogTime = 0;
+    private int framesSincePerfLog = 0;
+    private int frameCount = 0;
+    private int chunksRenderedThisFrame = 0;
+    private double lastTerrainMs = 0;
+    // Frame-by-frame layout logging (every 10 frames while map is open)
+    private int lastLayoutLogFrame = -10;
+
+    // Pre-computed clusters (recomputed when data changes)
+    private List<Cluster> clusters = new ArrayList<>();
+    private long clustersDataHash = 0;
+
+    public MapScreen() {
+        super(Component.literal("Bens Villagers"));
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        // Crafting-style: world keeps running while the map is open (players move,
+        // chat stays live, nothing pauses). Opened by right-clicking the Town Map
+        // block; M keybinding removed.
+        return false;
+    }
+
+    @Override
+    public void onClose() {
+        BensVillagersMod.mapOpen = false;
+        // Free native terrain texture memory.
+        if (terrainImage != null) {
+            try { terrainImage.close(); } catch (Throwable t) {}
+            terrainImage = null;
+        }
+        if (terrainTexture != null) {
+            try { terrainTexture.close(); } catch (Throwable t) {}
+            terrainTexture = null;
+        }
+        terrainTextureId = null;
+        // Reset terrain state so the next open always rebuilds from scratch. Without
+        // this, overlayBaked stays true from the previous session and the terrain
+        // texture is never rebaked — on reopen the chunks may not be loaded yet (or
+        // the panel size changed), leaving partial/gray terrain until a pan/zoom.
+        overlayBaked = false;
+        terrainDrawDirty = true;
+        lastRenderCenterX = 0;
+        lastRenderCenterZ = 0;
+        lastTerrainScale = -1;
+        lastTerrainCellSz = -1;
+        super.onClose();
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor ctx, int width, int height, float tickDelta) {
+        if (!initialized) {
+            Minecraft client = Minecraft.getInstance();
+            if (client.player != null) {
+                centerX = client.player.getX();
+                centerZ = client.player.getZ();
+            }
+            initialized = true;
+        }
+        Minecraft client = Minecraft.getInstance();
+        if (client.player == null) return;
+        render(new GuiGraphicsCanvas(ctx), width, height, tickDelta);
+    }
+
+    /** Full render, decoupled from Minecraft's concrete GuiGraphicsExtractor so it can run headlessly. */
+    private void render(MapCanvas canvas, int width, int height, float tickDelta) {
+        Minecraft client = Minecraft.getInstance();
+        labelRects.clear(); // reset per-frame label occupancy for overlap avoidance
+        double px = client.player.getX();
+        double pz = client.player.getZ();
+
+        // ---- Stable screen dimensions. Use the window's gui-scaled size: it is
+        // mouse-independent (only changes on window resize) and matches the
+        // coordinate space that mouse events are delivered in. Do NOT use the
+        // width/height params passed to extractRenderState — in MC 26.3 they vary
+        // with mouse position, which made the whole HUD rescale as the mouse moved.
+        // The sidebarFitScale clamp below guarantees panel + gap + sidebar fit
+        // within screenW, so the sidebar/Edit/Rename buttons stay on-screen.
+        screenW = client.getWindow().getGuiScaledWidth();
+        screenH = client.getWindow().getGuiScaledHeight();
+
+        // ---- Display-scaled layout ----
+        // Design size of the fixed map panel + right sidebar (panel + GAP + sidebar +
+        // margins). On narrow/low screens this exceeds the viewport, so uiScale
+        // shrinks the geometry so the sidebar always fits.
+        int designW = PAD + PANEL_W + GAP + SIDEBAR_W + PAD;
+        int designH = Math.max(PAD + PANEL_H + PAD, SIDEBAR_Y + 400 + 24);
+        uiScale = Math.min(1.0f, Math.max(0.15f,
+                Math.min((float) screenW / designW, (float) screenH / designH)));
+        // Extra clamp: force uiScale down until panel + gap + sidebar fit within
+        // screenW, so the sidebar and its buttons are never off-screen.
+        float sidebarFitScale = (float) (screenW - PAD * 2 - GAP) / (PANEL_W + GAP + SIDEBAR_W);
+        uiScale = Math.min(uiScale, Math.max(0.15f, sidebarFitScale));
+        uiLeft = Math.round(PAD * uiScale);
+        uiTop = Math.round(PAD * uiScale);
+        uiRight = uiLeft + Math.round(PANEL_W * uiScale);
+        uiBottom = uiTop + Math.round(PANEL_H * uiScale);
+        uiCx = uiLeft + (uiRight - uiLeft) / 2;
+        uiCy = uiTop + (uiBottom - uiTop) / 2;
+        uiSidebarX = uiRight + Math.round(GAP * uiScale);
+        uiSidebarRight = uiSidebarX + Math.round(SIDEBAR_W * uiScale);
+        uiSidebarW = uiSidebarRight - uiSidebarX;
+        uiSidebarY = Math.round(SIDEBAR_Y * uiScale);
+        uiSidebarBottom = uiSidebarY + Math.round(400 * uiScale);
+        sidebarTextScale = uiScale * sidebarFontScale;
+        // Map panel bounds (scaled).
+        int mapLeft = uiLeft;
+        int mapTop = uiTop;
+        int mapRight = uiRight;
+        int mapBottom = uiBottom;
+        // Sidebar: fixed beside the panel at panelRight + GAP.
+        int sidebarX = uiSidebarX;
+        int sidebarRight = uiSidebarRight;
+        this.sidebarX = sidebarX;
+
+        // EVIDENCE: log layout once per ~60 frames.
+        frameCount++;
+        framesSincePerfLog++;
+        long now = System.currentTimeMillis();
+        if (frameCount % 60 == 0) {
+            System.out.println("[WorldMap][layout] screen=" + width + "x" + height
+                    + " sidebar=[" + sidebarX + "," + SIDEBAR_Y + " -> " + sidebarRight + "," + (SIDEBAR_Y + SIDEBAR_W) + "]"
+                    + " map=(" + mapLeft + "," + mapTop + " -> " + mapRight + "," + mapBottom + ") zoom=" + String.format("%.2f", zoom)
+                    + " center=(" + centerX + "," + centerZ + ")");
+        }
+        if (now - lastPerfLogTime >= 1000) {
+            double fps = framesSincePerfLog * 1000.0 / (now - lastPerfLogTime);
+            ClientMapData data = BensVillagersMod.CLIENT_DATA;
+            System.out.println("[WorldMap][perf] fps=" + String.format("%.1f", fps)
+                    + " chunksInView=" + chunksRenderedThisFrame
+                    + " ringSegs=" + (ringSegmentsThisFrame / Math.max(1, framesSincePerfLog))
+                    + " textCalls=" + (textCallsThisFrame / Math.max(1, framesSincePerfLog))
+                    + " pois=" + data.uniquePois.size()
+                    + " villagers=" + data.villagers.size()
+                    + " clusters=" + clusters.size()
+                    + " terrainCache=" + terrainCache.size());
+            MapProfiler.record(fps, chunksRenderedThisFrame,
+                    ringSegmentsThisFrame / Math.max(1, framesSincePerfLog),
+                    textCallsThisFrame / Math.max(1, framesSincePerfLog), lastTerrainMs);
+            MapProfiler.maybeTrim();
+            framesSincePerfLog = 0;
+            lastPerfLogTime = now;
+            chunksRenderedThisFrame = 0;
+            ringSegmentsThisFrame = 0;
+            textCallsThisFrame = 0;
+        }
+        // Frame-by-frame layout logging — catch any movement immediately.
+        if (frameCount - lastLayoutLogFrame >= 10) {
+            System.out.println("[WorldMap][layout] frame=" + frameCount
+                    + " sidebarX=" + sidebarX + " sidebarRight=" + sidebarRight
+                    + " map=(" + mapLeft + "," + mapTop + " -> " + mapRight + "," + mapBottom + ")"
+                    + " zoom=" + String.format("%.2f", zoom)
+                    + " center=(" + String.format("%.1f", centerX) + "," + String.format("%.1f", centerZ) + ")");
+            lastLayoutLogFrame = frameCount;
+        }
+
+        double scale = zoom; // blocks -> screen pixels (1 block = zoom pixels at zoom 1)
+        // Center the world view on the fixed panel center (not the screen center),
+        // so the map renders inside the fixed 520x400 panel regardless of window size.
+        int cx = uiCx;
+        int cy = uiCy;
+
+        // world block -> screen pixel
+        ToDoubleFunction<Double> wx = w -> cx + (w - centerX) * scale;
+        ToDoubleFunction<Double> wz = w -> cy + (w - centerZ) * scale;
+
+        // ---- Dim nothing: fullscreen map (HTML does not dim) ----
+
+        // ================= TERRAIN (adaptive: chunk cells zoomed out, 4x4-block cells zoomed in) =================
+        // Gray panel background (the whole map area) — terrain is then drawn only inside
+        // the circular lens below, giving the telescope effect: real terrain in a circle,
+        // gray background on the edges.
+        canvas.fill(mapLeft, mapTop, mapRight, mapBottom, 0xFF2A2A2A);
+        renderTerrain(canvas, mapLeft, mapTop, mapRight, mapBottom, wx, wz, scale, client);
+
+        // ================= GRID LINES + X/Z AXIS LABELS =================
+        renderGrid(canvas, mapLeft, mapTop, mapRight, mapBottom, wx, wz, scale, client);
+
+        ClientMapData data = BensVillagersMod.CLIENT_DATA;
+
+        // Rebuild clusters if data changed
+        rebuildClusters(data);
+
+        // ================= MAP OVERLAYS (baked into the terrain texture) =================
+        // Overlay geometry (links, bell rings, village/POI/villager dots, home marker)
+        // is baked into the terrain texture at rebuild time so steady-state frames draw
+        // ONE blit instead of hundreds of per-frame fill() calls (bell rings alone were
+        // up to 240 segment fills/frame). Text labels stay per-frame — they can't be
+        // baked without the font atlas.
+        boolean villageAgg = zoom <= VILLAGE_AGG_ZOOM;
+        boolean selectionChanged = selectedVillagerIndex != bakedSelV
+                || selectedPoiIndex != bakedSelP || selectedClusterIndex != bakedSelC;
+        if (!overlayBaked || selectionChanged || data != bakedData) {
+            terrainOverlayCache.clear();
+            overlayRecorder.bLeft = mapLeft; overlayRecorder.bTop = mapTop;
+            overlayRecorder.bRight = mapRight; overlayRecorder.bBottom = mapBottom;
+            try {
+                drawMapOverlays(overlayRecorder, data, clusters, wx, wz, scale,
+                        mapLeft, mapTop, mapRight, mapBottom, villageAgg,
+                        selectedVillagerIndex, selectedPoiIndex, selectedClusterIndex,
+                        true, false);
+                rebuildTerrainTexture(mapLeft, mapTop, mapRight, mapBottom);
+                overlayBaked = terrainTextureId != null;
+                bakedSelV = selectedVillagerIndex;
+                bakedSelP = selectedPoiIndex;
+                bakedSelC = selectedClusterIndex;
+                bakedData = data;
+            } catch (Throwable t) {
+                terrainOverlayCache.clear();
+                overlayBaked = false;
+                System.out.println("[WorldMap][terrain] overlay bake failed: " + t);
+            }
+        }
+
+        // Present terrain: one blit when the texture is ready (in-game), otherwise
+        // replay the cached fills (headless tests / texture unavailable).
+        boolean blitted = false;
+        if (terrainTextureId != null) {
+            try {
+                // blit takes corners as (left, top, right, bottom) — GuiGraphicsExtractor.blit
+                // swaps the middle two args before innerBlit (bytecode-verified). Passing
+                // (left, right, top, bottom) drew a degenerate rect (right=mapTop < left=mapLeft)
+                // and produced a gray screen; this order is correct.
+                canvas.blit(terrainTextureId, mapLeft, mapTop, mapRight, mapBottom);
+                chunksRenderedThisFrame = 1;
+                blitted = true;
+            } catch (Throwable t) {
+                // Texture went stale/disposed — drop it and fall back to fills.
+                System.out.println("[WorldMap][terrain] blit failed, falling back to fills: " + t);
+                terrainTextureId = null;
+                overlayBaked = false;
+            }
+        }
+        if (!blitted) {
+            for (int[] cmd : terrainDrawCache) {
+                canvas.fill(cmd[0], cmd[1], cmd[2], cmd[3], cmd[4] | 0xFF000000);
+            }
+            chunksRenderedThisFrame = terrainDrawCache.size();
+        }
+
+        // Overlay labels (per-frame text). Geometry is already in the texture when
+        // baked; when the texture path is unavailable we draw geometry + labels.
+        drawMapOverlays(canvas, data, clusters, wx, wz, scale,
+                mapLeft, mapTop, mapRight, mapBottom, villageAgg,
+                selectedVillagerIndex, selectedPoiIndex, selectedClusterIndex,
+                !blitted, true);
+
+        // ================= SELECTION POPUP (HTML-style: shows selected villager info) =================
+        // Show the popup when a villager, POI, OR group (cluster) is selected.
+        if (selectedVillagerIndex >= 0 || selectedPoiIndex >= 0 || selectedClusterIndex >= 0) {
+            renderSelectedVillagerPopup(canvas, data, screenW, screenH);
+        }
+
+        // ================= FIXED BOTTOM PANE =================
+        // Coords + zoom live in a fixed pane pinned to the screen bottom center.
+        // Its position is derived only from screen width/height (never the mouse);
+        // only the coords content tracks the cursor (world pos under the cursor when
+        // over the map). The pane is deliberately narrow (~10% of window width) and
+        // centered so it reads as one compact pane, not a full-width strip.
+        int paneH = 32;
+        int paneW = Math.max(260, screenW / 6);
+        int paneLeft = (screenW - paneW) / 2;
+        int paneTop = screenH - paneH - 4;
+        canvas.fill(paneLeft, paneTop, paneLeft + paneW, paneTop + paneH, 0xB0000000);
+        canvas.outline(paneLeft, paneTop, paneLeft + paneW, paneTop + paneH, 0xFF444444);
+        if (frameCount % 60 == 0) {
+            System.out.println("[WorldMap][pane] bottomPane=[" + paneLeft + "," + paneTop + " -> " + (paneLeft + paneW) + "," + (paneTop + paneH) + "] fixed");
+        }
+
+        // ================= COORDS INDICATOR (bottom center, fixed — world pos under cursor) =================
+        boolean overMap = hoverMouseX >= uiLeft && hoverMouseX < uiRight
+                && hoverMouseY >= uiTop && hoverMouseY < uiBottom;
+        String coordTxt;
+        if (overMap) {
+            double hhx = centerX + (hoverMouseX - cx) / scale;
+            double hhz = centerZ + (hoverMouseY - cy) / scale;
+            coordTxt = String.format("x %d , z %d", (int) hhx, (int) hhz);
+        } else {
+            coordTxt = String.format("x %d , z %d (home)", (int) centerX, (int) centerZ);
+        }
+        int coordX = paneLeft + 6;
+        canvas.text(clientFont(), coordTxt, coordX, paneTop + paneH / 2 + 3, 0xFFBBBBBB, false);
+
+        // ================= ZOOM INDICATOR (bottom center, fixed — plain text, no box) =================
+        String zoomTxt = String.format("zoom %.1fx", zoom);
+        int zoomX = paneLeft + paneW - clientFont().width(zoomTxt) - 6;
+        canvas.text(clientFont(), zoomTxt, zoomX, paneTop + paneH / 2 + 3, 0xFFFFD447, false);
+
+        // ================= SIDEBAR =================
+        renderSidebar(canvas, width, height, data, sidebarX, uiSidebarY, uiSidebarW);
+
+        // ================= NAMING INPUT OVERLAY (drawn on top) =================
+        // A small modal form: title, inset text field (with select-all highlight on open),
+        // placeholder, character counter and a key-hint line. All geometry scales with uiScale.
+        if (namingMode) {
+            String title = namingTargetKind == 1 ? "RENAME VILLAGE"
+                    : (namingTargetKind == 2 ? "RENAME VILLAGER" : "RENAME GROUP");
+            int bw = Math.round(340 * uiScale), bh = Math.round(54 * uiScale);
+            int bx = uiLeft + Math.max(0, (uiRight - uiLeft - bw) / 2);
+            int by = uiTop + Math.round(10 * uiScale);
+            int pad = Math.round(8 * uiScale);
+            // Panel + drop shadow
+            canvas.fill(bx + 2, by + 2, bx + bw + 2, by + bh + 2, 0x66000000);
+            canvas.fill(bx, by, bx + bw, by + bh, 0xF0121214);
+            canvas.outline(bx, by, bx + bw, by + bh, 0xFFFFD447);
+            // Title
+            sidebarText(canvas, title, bx + pad, by + Math.round(5 * uiScale), 0xFF9AA0A6, false);
+            // Inset text field
+            int inX = bx + pad, inY = by + Math.round(17 * uiScale);
+            int inW = bw - pad * 2, inH = Math.round(18 * uiScale);
+            canvas.fill(inX, inY, inX + inW, inY + inH, 0xFF0A0A0A);
+            canvas.outline(inX, inY, inX + inW, inY + inH, 0xFF777777);
+            int textX = inX + Math.round(5 * uiScale);
+            int textY = inY + Math.round(5 * uiScale);
+            if (nameBuffer.isEmpty()) {
+                sidebarText(canvas, "type a name…", textX, textY, 0xFF666666, false);
+            } else if (nameSelectAll) {
+                // Select-all-on-open: first keystroke replaces the pre-filled name.
+                // No blue box — a highlighted selection implies typing deletes everything,
+                // which isn't the intent here.
+                sidebarText(canvas, nameBuffer, textX, textY, 0xFFFFFFFF, false);
+            } else {
+                sidebarText(canvas, nameBuffer + "_", textX, textY, 0xFFFFFFFF, false);
+            }
+            // Key hint + character counter
+            int hintY = by + Math.round(39 * uiScale);
+            sidebarText(canvas, "Enter save · Esc cancel · Backspace delete",
+                    bx + pad, hintY, 0xFF8A8A8A, false);
+            String cc = nameBuffer.length() + "/32";
+            int ccW = Math.round(clientFont().width(cc) * uiScale);
+            sidebarText(canvas, cc, bx + bw - pad - ccW, hintY, 0xFF8A8A8A, false);
+        }
+
+        // ================= FLASH FEEDBACK (rename saved / canceled) =================
+        long nowMs = System.currentTimeMillis();
+        if (nowMs < flashUntil && !flashMsg.isEmpty()) {
+            int fw = clientFont().width(flashMsg);
+            int fx = uiLeft + (uiRight - uiLeft - fw) / 2;
+            int fy = uiTop + Math.round(4 * uiScale);
+            canvas.fill(fx - 5, fy - 3, fx + fw + 5, fy + 10, 0xCC000000);
+            canvas.text(clientFont(), flashMsg, fx, fy, 0xFF7CFC00, false);
+        }
+    }
+
+    // ---- Terrain rendering (adaptive granularity for perf) ----
+
+    private void renderTerrain(MapCanvas canvas,
+                               int mapLeft, int mapTop, int mapRight, int mapBottom,
+                               ToDoubleFunction<Double> wx, ToDoubleFunction<Double> wz,
+                               double scale, Minecraft client) {
+        ClientLevel level = client.level;
+        if (level == null) return;
+        WorldReader world = new ClientLevelWorldReader(level);
+
+        // Cell size: fine detail (small cells) for quality. The per-frame cost is now
+        // a single texture blit (see renderTerrain), so cell count only affects the
+        // occasional rebuild, not steady-state FPS. Keep cells small for crisp terrain.
+        int cellSz = Math.max(1, Math.min(8, (int) Math.ceil(3.0 / scale)));
+
+        int worldLeft = (int) (centerX - (double) (uiCx - mapLeft) / scale);
+        int worldRight = (int) (centerX + (double) (mapRight - uiCx) / scale);
+        int worldTop = (int) (centerZ - (double) (uiCy - mapTop) / scale);
+        int worldBottom = (int) (centerZ + (double) (mapBottom - uiCy) / scale);
+
+        long now = System.currentTimeMillis();
+        // Rebuild the terrain screen-rect cache on zoom/cellSz change (immediate, so
+        // zooming is reactive), on center moves throttled to ~50ms (smooth panning
+        // without rebuilding every frame), or on a slow 2s safety tick. World reads
+        // only happen for cells not already in terrainCache.
+        double dx = centerX - lastRenderCenterX, dz = centerZ - lastRenderCenterZ;
+        boolean centerMoved = Math.abs(dx) > 1 || Math.abs(dz) > 1;
+        boolean zoomChanged = scale != lastTerrainScale;
+        boolean cellSzChanged = cellSz != lastTerrainCellSz;
+        long sinceRefresh = now - lastTerrainRefreshTime;
+        boolean refreshTerrain = terrainDrawDirty || zoomChanged || cellSzChanged
+                || (centerMoved && sinceRefresh >= 50)
+                || sinceRefresh >= 2000;
+
+        // Evict distant cache entries once a minute, based on distance from the map
+        // center (not the player) so terrain under the current view is never evicted
+        // just because the player is far away.
+        if (now - lastTerrainRefreshTime > 60000) {
+            terrainCache.entrySet().removeIf(e -> {
+                long key = e.getKey();
+                int bxCell = (int) ((key >> 32) & 0xFFFFL);
+                int bzCell = (int) (key & 0xFFFFFFFFL);
+                int cellCx = bxCell + cellSz / 2;
+                int cellCz = bzCell + cellSz / 2;
+                return Math.abs(cellCx - centerX) > 1024 || Math.abs(cellCz - centerZ) > 1024;
+            });
+            lastTerrainRefreshTime = now;
+        }
+
+        if (refreshTerrain) {
+            long t0 = System.nanoTime();
+            terrainDrawCache.clear();
+            int rectsRendered = 0;
+            int cellsRead = 0;
+            int cellLeft = Math.floorDiv(worldLeft, cellSz);
+            int cellRight = Math.floorDiv(worldRight, cellSz);
+            int cellTop = Math.floorDiv(worldTop, cellSz);
+            int cellBottom = Math.floorDiv(worldBottom, cellSz);
+            // Horizontal run-length batching: adjacent same-color cells in a row merge
+            // into one fill rect, so steady-state replay is far fewer draw calls than
+            // one rect per cell (the main FPS cost at high zoom where cellSz=1).
+            for (int cz = cellTop; cz <= cellBottom; cz++) {
+                int runSx0 = 0, runSz0 = 0, runSx1 = 0, runSz1 = 0, runColor = 0;
+                boolean inRun = false;
+                for (int cx2 = cellLeft; cx2 <= cellRight; cx2++) {
+                    int bxCell = cx2 * cellSz;
+                    int bzCell = cz * cellSz;
+                    // Fixed-screen-radius telescope lens: the circle stays the same size
+                    // on screen at every zoom, so zooming out reveals MORE blocks inside
+                    // the same lens instead of shrinking the lens. Centered on the map
+                    // panel, gray background fills everything outside the lens.
+                    int lensCx = (mapLeft + mapRight) / 2;
+                    int lensCy = (mapTop + mapBottom) / 2;
+                    int lensR = Math.min(mapRight - mapLeft, mapBottom - mapTop) / 2 - 6;
+                    int scx = (int) apply(wx, (double) bxCell + cellSz / 2.0);
+                    int scy = (int) apply(wz, (double) bzCell + cellSz / 2.0);
+                    double ddx = scx - lensCx, ddy = scy - lensCy;
+                    if (ddx * ddx + ddy * ddy > lensR * lensR) {
+                        if (inRun) {
+                            terrainRun(runSx0, runSz0, runSx1, runSz1, runColor);
+                            rectsRendered++;
+                            inRun = false;
+                        }
+                        continue;
+                    }
+                    long key = ((long) cellSz << 48) | ((long) (bxCell & 0xFFFF) << 32) | (bzCell & 0xFFFFFFFFL);
+                    // Village bounds gate: never read (generate) terrain outside the
+                    // village boundaries. Outside -> gray placeholder, no world read.
+                    double cellCx = (double) cx2 * cellSz + cellSz / 2.0;
+                    double cellCz = (double) cz * cellSz + cellSz / 2.0;
+                    Integer color;
+                    if (!insideVillageBounds(cellCx, cellCz)) {
+                        color = 0xFF333333;
+                    } else {
+                        color = terrainCache.get(key);
+                        if (color == null) {
+                            color = readCellColor(world, cx2, cz, cellSz);
+                            if (color == null) color = 0xFF333333; // unloaded/unknown = dark gray, never empty
+                            terrainCache.put(key, color);
+                        }
+                        cellsRead++;
+                    }
+
+                    int sx0 = (int) apply(wx, (double) (cx2 * cellSz));
+                    int sz0 = (int) apply(wz, (double) (cz * cellSz));
+                    int sx1 = (int) apply(wx, (double) ((cx2 + 1) * cellSz));
+                    int sz1 = (int) apply(wz, (double) ((cz + 1) * cellSz));
+                    if (sx1 < mapLeft || sx0 > mapRight || sz1 < mapTop || sz0 > mapBottom) {
+                        if (inRun) {
+                            terrainRun(runSx0, runSz0, runSx1, runSz1, runColor);
+                            rectsRendered++;
+                            inRun = false;
+                        }
+                        continue;
+                    }
+                    sx0 = Math.max(sx0, mapLeft); sz0 = Math.max(sz0, mapTop);
+                    sx1 = Math.min(sx1, mapRight); sz1 = Math.min(sz1, mapBottom);
+                    if (!inRun || color.intValue() != runColor || sx0 != runSx1 || sz0 != runSz0 || sz1 != runSz1) {
+                        if (inRun) {
+                            terrainRun(runSx0, runSz0, runSx1, runSz1, runColor);
+                            rectsRendered++;
+                        }
+                        runSx0 = sx0; runSz0 = sz0; runSx1 = sx1; runSz1 = sz1; runColor = color.intValue(); inRun = true;
+                    } else {
+                        runSx1 = sx1; runSz1 = sz1;
+                    }
+                }
+                if (inRun) {
+                    terrainRun(runSx0, runSz0, runSx1, runSz1, runColor);
+                    rectsRendered++;
+                }
+            }
+            long dtMs = (System.nanoTime() - t0) / 1_000_000L;
+            lastTerrainMs = dtMs;
+            String reason = terrainDrawDirty ? "initial"
+                    : (centerMoved ? "center-moved"
+                    : (zoomChanged ? "zoom-changed"
+                    : (cellSzChanged ? "cell-changed" : "timer")));
+            System.out.println("[WorldMap][terrain] refresh cellSz=" + cellSz + " scale=" + String.format("%.2f", scale)
+                    + " cellsRead=" + cellsRead + " rects=" + rectsRendered + " cache=" + terrainCache.size()
+                    + " dt=" + dtMs + "ms reason=" + reason);
+            chunksRenderedThisFrame = rectsRendered;
+            lastTerrainRefreshTime = now;
+            lastRenderCenterX = centerX;
+            lastRenderCenterZ = centerZ;
+            lastTerrainScale = scale;
+            lastTerrainCellSz = cellSz;
+            terrainDrawDirty = false;
+            // Terrain runs changed: the texture (terrain + baked overlay) is rebuilt
+            // and re-uploaded in render() once overlay geometry is recorded. Mark it
+            // dirty so render() bakes on this frame (terrain + overlay must stay in
+            // sync since both live in one texture).
+            overlayBaked = false;
+        }
+    }
+
+    /** Fill the NativeImage from the cached runs and upload it (once per rebuild). */
+    private void rebuildTerrainTexture(int mapLeft, int mapTop, int mapRight, int mapBottom) {
+        int w = mapRight - mapLeft, h = mapBottom - mapTop;
+        if (!ensureTerrainTexture(w, h)) return;
+        try {
+            // Clear to transparent so cells outside the telescope lens show panel background.
+            terrainImage.fillRect(0, 0, w, h, 0x00000000);
+            // Terrain cells: opaque runs from the run-length cache.
+            for (int[] cmd : terrainDrawCache) {
+                int x0 = cmd[0] - mapLeft, y0 = cmd[1] - mapTop;
+                int x1 = cmd[2] - mapLeft, y1 = cmd[3] - mapTop;
+                terrainImage.fillRect(x0, y0, x1 - x0, y1 - y0, cmd[4] | 0xFF000000);
+            }
+            // Overlay geometry (bell rings, POI/village dots, links) recorded map-relative:
+            // alpha-blend onto terrain so rings/dots composite over terrain exactly like
+            // the old per-frame canvas.draw path did. Direct fillRect would draw over the
+            // panel background instead — visibly different over terrain.
+            for (int[] cmd : terrainOverlayCache) {
+                blendRect(terrainImage, cmd[0], cmd[1], cmd[2], cmd[3], cmd[4]);
+            }
+            terrainTexture.upload();
+        } catch (Throwable t) {
+            // Never crash the render thread — fall back to fill replay.
+            System.out.println("[WorldMap][terrain] texture update failed, falling back to fills: " + t);
+            terrainTextureId = null;
+        }
+    }
+
+    /** Alpha-blend one solid rect onto dstImage so it composites over existing pixels
+     *  (terrain underneath). Opaque src writes straight through; translucent src (rings,
+     *  dots, cluster circles) blends per-pixel. Drawn at rebuild time so steady state
+     *  costs zero per-frame draw calls. */
+    private static void blendRect(com.mojang.blaze3d.platform.NativeImage img,
+                                  int x0, int y0, int x1, int y1, int color) {
+        int sx = color >>> 24;           // src alpha
+        int sr = (color >> 16) & 0xFF, sg = (color >> 8) & 0xFF, sb = color & 0xFF;
+        if (sx == 0) return;
+        int w = img.getWidth(), h = img.getHeight();
+        x0 = Math.max(0, x0); y0 = Math.max(0, y0);
+        x1 = Math.min(w, x1); y1 = Math.min(h, y1);
+        for (int y = y0; y < y1; y++) {
+            for (int x = x0; x < x1; x++) {
+                int dst = img.getPixel(x, y);
+                int da = dst >>> 24;
+                int oa = sx + da * (255 - sx) / 255;
+                if (oa == 0) continue;
+                int dr = (dst >> 16) & 0xFF, dg = (dst >> 8) & 0xFF, db = dst & 0xFF;
+                int or = (sr * sx + dr * da * (255 - sx) / 255) / oa;
+                int og = (sg * sx + dg * da * (255 - sx) / 255) / oa;
+                int ob = (sb * sx + db * da * (255 - sx) / 255) / oa;
+                img.setPixel(x, y, (oa << 24) | (or << 16) | (og << 8) | ob);
+            }
+        }
+    }
+
+    /** Create/reuse the DynamicTexture for this panel size. Returns false if unavailable. */
+    private boolean ensureTerrainTexture(int width, int height) {
+        if (width <= 0 || height <= 0) return false;
+        if (terrainImage != null && terrainTexW == width && terrainTexH == height
+                && terrainTextureId != null && !terrainImage.isClosed()) {
+            return true;
+        }
+        // Size changed (or first build): free the old texture (it owns/closes its image).
+        terrainTextureId = null;
+        if (terrainTexture != null) { try { terrainTexture.close(); } catch (Throwable t) {} terrainTexture = null; }
+        terrainImage = null;
+        try {
+            // alpha=true so cells outside the telescope lens (cleared to 0x00000000)
+            // stay transparent and the gray panel background shows through.
+            terrainImage = new com.mojang.blaze3d.platform.NativeImage(width, height, true);
+            // Share OUR image with the texture (canonical pattern: DynamicTexture keeps
+            // the passed image as its pixel store; we fill + upload() it each rebuild).
+            terrainTexture = new net.minecraft.client.renderer.texture.DynamicTexture(
+                    () -> "worldmap_terrain", terrainImage);
+            terrainTextureId = net.minecraft.resources.Identifier.fromNamespaceAndPath(
+                    BensVillagersMod.MOD_ID, "terrain_cache");
+            Minecraft.getInstance().getTextureManager().register(terrainTextureId, terrainTexture);
+        } catch (Throwable t) {
+            System.out.println("[WorldMap][terrain] texture init failed (falling back to fills): " + t);
+            terrainImage = null; terrainTexture = null; terrainTextureId = null;
+            return false;
+        }
+        terrainTexW = width; terrainTexH = height;
+        return true;
+    }
+
+    private void terrainRun(int sx0, int sz0, int sx1, int sz1, int color) {
+        terrainDrawCache.add(new int[]{sx0, sz0, sx1, sz1, color});
+    }
+
+    static Integer readCellColor(WorldReader world, int cellX, int cellZ, int cellSz) {
+        // Center-only sample (matches SeedSight: one sample per block column).
+        // Every block turns into its vanilla MapColor — no speckle beyond terrain
+        // reality, no special-casing of any block type.
+        int cx = cellX * cellSz + cellSz / 2;
+        int cz = cellZ * cellSz + cellSz / 2;
+        return readTopBlockColor(world, cx, cz);
+    }
+
+    /** Top block vanilla map color at (wx, wz) via bird's-eye heightmap lookup; null if air/void. */
+    static Integer readTopBlockColor(WorldReader world, int wx, int wz) {
+        try {
+            // Level.getHeight(MOTION_BLOCKING) lands at/above the first air block; its exact
+            // offset varies by MC version. Rather than guess the offset, scan DOWN a few
+            // blocks from it and return the first non-air block — that is the true surface.
+            int topY = world.getHeight(wx, wz);
+            if (topY < 0) return null;
+            for (int y = topY; y >= topY - 4 && y >= -64; y--) {
+                Integer color = world.getBlockColor(wx, y, wz);
+                if (color != null) return color;
+            }
+            return null;
+        } catch (Throwable t) {
+            System.out.println("[WorldMap][terrain] error reading " + wx + "," + wz + ": " + t);
+            return null;
+        }
+    }
+
+    // ---- Grid lines with X/Z axis labels (world coordinates) ----
+
+    private void renderGrid(MapCanvas canvas,
+                            int mapLeft, int mapTop, int mapRight, int mapBottom,
+                            ToDoubleFunction<Double> wx, ToDoubleFunction<Double> wz,
+                            double scale, Minecraft client) {
+        int cx = uiCx;
+        int cy = uiCy;
+        int worldLeft = (int) (centerX - (cx - mapLeft) / scale);
+        int worldRight = (int) (centerX + (mapRight - cx) / scale);
+        int worldTop = (int) (centerZ - (cy - mapTop) / scale);
+        int worldBottom = (int) (centerZ + (mapBottom - cy) / scale);
+
+        // Cell size matches terrain so grid cells align with color cells.
+        int cellSz = Math.max(1, Math.min(8, (int) Math.ceil(2.5 / scale)));
+
+        // Spacing adapts to zoom so lines stay ~60-120 screen px apart.
+        int spacing = Math.max(cellSz, (int) Math.ceil(60.0 / scale));
+
+        Font f = clientFont();
+        int gx0 = (worldLeft / spacing) * spacing;
+        int gx1 = ((worldRight + spacing - 1) / spacing) * spacing;
+        int gz0 = (worldTop / spacing) * spacing;
+        int gz1 = ((worldBottom + spacing - 1) / spacing) * spacing;
+
+        // Vertical grid lines (constant world X) + X axis labels along bottom inside edge.
+        for (int gx = gx0; gx <= gx1; gx += spacing) {
+            int sx = apply(wx, (double) gx);
+            if (sx < mapLeft || sx > mapRight) continue;
+            canvas.fill(sx, mapTop, sx + 1, mapBottom, 0x22000000);
+            String label = String.valueOf(gx);
+            int lw = f.width(label);
+            int lx = sx - lw / 2;
+            int ly = mapBottom - 9;
+            canvas.fill(lx - 2, ly - 1, lx + lw + 2, ly + 9, 0x92000000);
+            canvas.text(f, label, lx, ly, 0xFFCCCCCC, false);
+        }
+        // Horizontal grid lines (constant world Z) + Z axis labels along left inside edge.
+        for (int gz = gz0; gz <= gz1; gz += spacing) {
+            int sz = apply(wz, (double) gz);
+            if (sz < mapTop || sz > mapBottom) continue;
+            canvas.fill(mapLeft, sz, mapRight, sz + 1, 0x22000000);
+            String label = String.valueOf(gz);
+            int lw = f.width(label);
+            int lx = mapLeft + 3;
+            int ly = sz - 3;
+            canvas.fill(lx - 2, ly - 1, lx + lw + 2, ly + 9, 0x92000000);
+            canvas.text(f, label, lx, ly, 0xFFCCCCCC, false);
+        }
+    }
+
+    private static int applyAlpha(int color, double alpha) {
+        if (alpha >= 1.0) return color;
+        int a = (int) (((color >>> 24) & 0xFF) * alpha);
+        int rgb = color & 0xFFFFFF;
+        return (a << 24) | rgb;
+    }
+
+    // ---- Clustering ----
+
+    private void rebuildClusters(ClientMapData data) {
+        long hash = data.uniquePois.size() + data.totalBeds * 1000 + data.totalJobs * 1000000L;
+        if (hash == clustersDataHash && !clusters.isEmpty()) return;
+        clustersDataHash = hash;
+        clusters.clear();
+
+        // Group uniquePois by 64-block grid cell (matches HTML)
+        Map<String, List<MapPayload.PoiRecord>> cells = new HashMap<>();
+        for (var p : data.uniquePois) {
+            int gx = (int) Math.floor(p.x() / 64.0);
+            int gz = (int) Math.floor(p.z() / 64.0);
+            String key = gx + "," + gz;
+            cells.computeIfAbsent(key, k -> new ArrayList<>()).add(p);
+        }
+
+        int entryIndex = 0;
+        for (var entry : cells.entrySet()) {
+            List<MapPayload.PoiRecord> members = entry.getValue();
+            double ax = 0, az = 0;
+            int beds = 0, jobs = 0, bells = 0;
+            for (var p : members) {
+                ax += p.x(); az += p.z();
+                if (p.type().startsWith("bed")) beds++;
+                else if (p.type().startsWith("job")) jobs++;
+                else if (p.type().startsWith("bell")) bells++;
+            }
+            ax /= members.size(); az /= members.size();
+            // Default group names: "Area 1", "Area 2", etc. Only applies when there is
+            // no existing custom name for this cluster (user-set names survive across
+            // recomputation via ClientMapData.clusterNames / data.clusterName()).
+            String ckey = ClientMapData.clusterKey(ax, az);
+            String existingName = data.clusterName(ckey, null);
+            String name;
+            if (existingName != null && !existingName.isEmpty()) {
+                name = existingName; // user-set name survives
+            } else {
+                name = "Area " + (entryIndex + 1);
+            }
+            clusters.add(new Cluster(name, ax, az, members, beds, jobs, bells));
+            entryIndex++;
+        }
+    }
+
+    // ---- Sidebar rendering ----
+
+    private void renderSidebar(MapCanvas canvas, int width, int height,
+                               ClientMapData data, int sidebarX, int sidebarY, int sidebarW) {
+        tabButtons.clear();
+        listButtons.clear();
+        int sy = sidebarY;
+        int sidebarBottom = Math.min(uiSidebarBottom, screenH - 24);
+        // Sidebar background
+        canvas.fill(sidebarX - 2, sidebarY - 2, sidebarX + sidebarW + 2, sidebarBottom + 2, 0x921E1F22);
+        canvas.outline(sidebarX, sidebarY, sidebarX + sidebarW, sidebarBottom, 0xFF111111);
+
+        sidebarText(canvas, "⛏ Bens Villagers", sidebarX + 6, sy, 0xFFFFD447, false);
+        sy += Math.max(8, Math.round(16 * uiScale));
+
+        // ---- Village name header (visible on BOTH tabs; Edit opens naming) ----
+        // Shows the selected village, else the first village, so village naming is
+        // always reachable regardless of which tab is open.
+        int headerH = 0;
+        if (!data.villages.isEmpty()) {
+            ClientMapData.Village v = currentVillage(data);
+            int vi = data.villages.indexOf(v);
+            // LIVE name while editing this village, else committed name.
+            String vname = (namingMode && namingTargetKind == 1 && namingTargetIndex == vi)
+                    ? nameBuffer : data.villageName(v);
+            Font f = clientFont();
+            int headerTextOff = Math.max(2, Math.round(3 * uiScale));
+            // All header geometry scales with uiScale so it stays inside the (possibly
+            // shrunken) sidebar and on-screen — unscaled offsets pushed the Edit button
+            // past the sidebar edge / off-screen on small displays, where it couldn't be
+            // clicked.
+            int labelW = Math.max(12, Math.round(38 * uiScale)); // "Village:" reserve
+            sidebarText(canvas, "Village:", sidebarX + 6, sy + headerTextOff, 0xFFCCCCCC, false);
+            int nameX = sidebarX + 6 + labelW;
+            sidebarText(canvas, vname, nameX, sy + headerTextOff, 0xFFFFD447, false);
+            int namePx = Math.round(f.width(vname) * uiScale); // scaled name width
+            int ew = Math.max(18, Math.round(40 * uiScale));
+            int eh = Math.max(10, Math.round(12 * uiScale));
+            int ex = nameX + namePx + Math.max(4, Math.round(8 * uiScale));
+            int ey = sy + Math.max(0, Math.round(2 * uiScale));
+            // Clamp the Edit button to the sidebar's right edge so it is always reachable.
+            int maxEx = sidebarX + sidebarW - ew - 2;
+            if (ex > maxEx) ex = maxEx;
+            boolean veHover = hoverMouseX >= ex && hoverMouseX < ex + ew
+                    && hoverMouseY >= ey && hoverMouseY < ey + eh;
+            canvas.fill(ex, ey, ex + ew, ey + eh, veHover ? 0xFF6A5A28 : 0xFF4A4218);
+            canvas.outline(ex, ey, ex + ew, ey + eh, 0xFFFFD447);
+            sidebarText(canvas, "Edit", ex + Math.max(2, Math.round(3 * uiScale)),
+                    ey + Math.max(1, Math.round(2 * uiScale)), veHover ? 0xFFFFFFFF : 0xFFFFD447, false);
+            veX = ex; veY = ey; veW = ew; veH = eh; veVillageIdx = vi;
+            vilEditVisible = true;
+            headerH = Math.max(10, Math.round(18 * uiScale));
+        } else {
+            vilEditVisible = false;
+        }
+        sy += headerH;
+
+        // ---- Tabs ----
+        int tabH = Math.max(8, Math.round(14 * uiScale));
+        int tabGap = Math.max(2, Math.round(4 * uiScale));
+        int tabW = (sidebarW - 12 - tabGap) / 2;
+        String[] tabLabels = {"Villages", "Villagers"};
+        for (int t = 0; t < 2; t++) {
+            int tx = sidebarX + 6 + t * (tabW + tabGap);
+            boolean active = poiTab == t;
+            // Hover state for inactive tabs
+            boolean thover = !active && hoverMouseX >= tx && hoverMouseX < tx + tabW
+                    && hoverMouseY >= sy && hoverMouseY < sy + tabH;
+            int tcolor = active ? 0xFF333333 : (thover ? 0xFF3A3A3A : 0xFF2A2A2A);
+            int ttext = active ? 0xFFFFD447 : (thover ? 0xFFFFFFFF : 0xFFCCCCCC);
+            int tborder = active ? 0xFFFFD447 : (thover ? 0xFF888888 : 0xFF222222);
+            canvas.fill(tx, sy, tx + tabW, sy + tabH, tcolor);
+            canvas.outline(tx, sy, tx + tabW, sy + tabH, tborder);
+            sidebarText(canvas, tabLabels[t], tx + 4, sy + 4, ttext, false);
+            tabButtons.add(new PoiButton(tx, sy, tx + tabW, sy + tabH, -100 - t, null));
+        }
+        sy += tabH + tabGap + Math.max(2, Math.round(6 * uiScale));
+
+        // ---- Search ----
+        int searchH = Math.max(8, Math.round(14 * uiScale));
+        int searchOff = Math.max(2, Math.round(4 * uiScale));
+        boolean searchHover = hoverMouseX >= sidebarX + 6 && hoverMouseX < sidebarX + 6 + sidebarW - 12
+                && hoverMouseY >= sy && hoverMouseY < sy + searchH;
+        canvas.fill(sidebarX + 6, sy, sidebarX + 6 + sidebarW - 12, sy + searchH, searchHover ? 0xFF2A2A2A : 0xFF111111);
+        canvas.outline(sidebarX + 6, sy, sidebarX + 6 + sidebarW - 12, sy + searchH, searchHover ? 0xFFFFD447 : 0xFF444444);
+        String searchDisplay = searchFilter.isEmpty() ? "Filter…" : searchFilter;
+        int searchColor = searchFilter.isEmpty() ? 0xFF888888 : 0xFFFFFFFF;
+        sidebarText(canvas, searchDisplay, sidebarX + 10, sy + searchOff, searchColor, false);
+        sy += searchH + 8;
+
+        // ---- List area ----
+        // The legend is pinned to the sidebar bottom so it is ALWAYS visible; the list gets
+        // whatever vertical space remains above the compact status + legend blocks. All
+        // vertical measurements scale with uiScale so the same content fits on small
+        // displays (e.g. a laptop at high GUI scale where the sidebar previously ran
+        // off-screen).
+        sy += 4;
+        int legendCount = 8;
+        int legendLineH = Math.max(5, Math.round(8 * uiScale));   // compact, scales with uiScale
+        int legendTitleH = Math.max(8, Math.round(10 * uiScale));
+        int legendTotal = legendTitleH + legendCount * legendLineH + Math.round(6 * uiScale); // scales with uiScale
+        int statusTitleH = Math.max(8, Math.round(10 * uiScale));
+        int statusLineH = Math.max(6, Math.round(8 * uiScale)); // compact
+        int statusTotal = statusTitleH + statusLineH * 3 + Math.round(8 * uiScale); // STATUS + 3 lines + pad
+        int legendTop = sidebarBottom - legendTotal;
+        int listBottom = (int) Math.max(sy + 30 * uiScale, legendTop - statusTotal - Math.round(8 * uiScale));
+        int remaining = listBottom - sy;
+        lastListStartY = sy;
+        lastListBottomY = listBottom;
+        lastLegendTopY = legendTop;
+        if (poiTab == TAB_VILLAGES) {
+            renderVillageTab(canvas, data, sidebarX, sy, sidebarW, remaining);
+        } else {
+            renderVillagerList(canvas, data, sidebarX, sy, sidebarW, remaining, villagersToShow(data));
+        }
+        sy = listBottom; // status/legend start below the list
+
+        // ---- Status panel (bottom of sidebar) ----
+        int statusBottom = (int) (sy + statusTitleH + statusLineH * 3 + Math.round(8 * uiScale));
+        boolean drawStatus = statusBottom <= legendTop - Math.round(4 * uiScale);
+        if (drawStatus) {
+        sidebarText(canvas, "STATUS", sidebarX + 6, sy, 0xFFFFD447, false);
+        sy += statusTitleH;
+        String groupStatus = data.numGroups == 1 ? "✔ ALL CONNECTED" : "✖ " + data.numGroups + " GROUPS";
+        sidebarText(canvas, groupStatus,
+                sidebarX + 6, sy, data.numGroups == 1 ? 0xFF7CFC5A : 0xFFff6b5a, false);
+        sy += statusLineH;
+        // Villager count: only the current village (the one the map is centered on),
+        // not a server-wide total that spans villages the player isn't looking at.
+        ClientMapData.Village curV = currentVillage(data);
+        int curVilCount = curV != null ? curV.villagers().size() : data.villagers.size();
+        sidebarText(canvas, "Beds: " + data.totalBeds + "  Jobs: " + data.totalJobs + "  Bells: " + data.totalBells
+                + "  Villagers: " + curVilCount,
+                sidebarX + 6, sy, 0xFFFFFFFF, false);
+        sy += statusLineH;
+        if (!data.deadEnds.isEmpty()) {
+            String de = "Dead ends: " + String.join(", ", data.deadEnds);
+            sidebarText(canvas, de, sidebarX + 6, sy, 0xFFffd447, false);
+            sy += statusLineH;
+        }
+        sy += Math.round(4 * uiScale);
+        }
+        // NOTE: CRITICAL LINKS / BORDERLINE (33-48) sections are omitted from the sidebar:
+        // with the legend now pinned to the bottom, no vertical space remains between the
+        // status block and the legend, and unguarded draws made them overlap the legend.
+
+        // ---- Legend (pinned to the sidebar bottom so it is always visible) ----
+        // legendLineH already declared above (scales with uiScale).
+        List<LegendEntry> legendEntries = List.of(
+                new LegendEntry(0xFF7CFC5A, "Link ≤ 32"),
+                new LegendEntry(0xFFffd447, "Link 33-48 (dashed)"),
+                new LegendEntry(0xFF5AB0FF, "Bed (claimed)"),
+                new LegendEntry(0xFFE0A860, "Job site"),
+                new LegendEntry(0xFFFFD700, "Bell (~48 ring)"),
+                new LegendEntry(0xFF999999, "Landmark (no link)"),
+                new LegendEntry(0xFFFFFFFF, "Player"),
+                new LegendEntry(0xFF00FF00, "Villager (red = farthest)")
+        );
+        // legendTop was computed earlier as sidebarBottom - legendTotal; draw the legend
+        // inside that pinned zone: title line at legendTop, entries from legendTop+10.
+        int ly = legendTop;
+        sidebarText(canvas, "LEGEND", sidebarX + 6, ly, 0xFFFFD447, false);
+        ly += legendLineH;
+        int maxLegendLines = Math.max(1, (sidebarBottom - ly) / legendLineH);
+        int maxLegendScroll = Math.max(0, legendEntries.size() - maxLegendLines);
+        lastLegendMaxScroll = maxLegendScroll;
+        legendScroll = Math.max(0, Math.min(maxLegendScroll, legendScroll));
+        for (int i = 0; i < legendEntries.size(); i++) {
+            int displayIdx = i - legendScroll;
+            if (displayIdx < 0 || displayIdx >= maxLegendLines) continue;
+            LegendEntry e = legendEntries.get(i);
+            int lyy = ly + displayIdx * legendLineH;
+            if (lyy > sidebarBottom - 4) break;
+            if (e.label().contains("ring")) {
+                // Bell entry: gold fill swatch plus a small ring outline so the legend
+                // actually shows what the ~48-block bell ring looks like.
+                drawLegendSwatch(canvas, sidebarX + 6, lyy, e.color());
+                drawCircleOutline(canvas, sidebarX + 10, lyy + 4, 3, 0xB0FFD447);
+            } else {
+                drawLegendSwatch(canvas, sidebarX + 6, lyy, e.color());
+            }
+            sidebarText(canvas, e.label(), sidebarX + 20, lyy + 3, 0xFFFFFFFF, false);
+        }
+        if (legendEntries.size() > maxLegendLines) {
+            sidebarText(canvas, "↓ scroll (" + (legendEntries.size() - maxLegendLines) + " more)",
+                    sidebarX + 6, sidebarBottom - 4, 0xFFAAAAAA, false);
+        }
+    }
+
+    // Helper to get font (Screen.client is private in some versions, use Minecraft.getInstance())
+    private static Font clientFont() {
+        return Minecraft.getInstance().font;
+    }
+
+    // Sidebar-scaled text: same call as text(), but shrunk with sidebarTextScale so
+    // labels stay readable (and fit inside the shrunken sidebar boxes) on small displays.
+    // sidebarTextScale is refreshed each frame from uiScale before renderSidebar runs.
+    private static float sidebarTextScale = 1f;
+    // Sidebar text multiplier on top of uiScale — keeps entries compact on small windows.
+    private static final float sidebarFontScale = 0.85f;
+
+    private static void sidebarText(MapCanvas canvas, String text, int x, int y, int color, boolean shadow) {
+        canvas.textScaled(clientFont(), text, x, y, color, shadow, sidebarTextScale);
+    }
+
+    // Draw text with a black outline (1px offsets) so white text stays readable
+    // over arbitrary terrain on the map. Drawn at full size (no textScaled) so the
+    // 1px border stays perfectly aligned around the glyphs — scaling the passes made
+    // the border asymmetric/misaligned.
+    private void textWithBorder(MapCanvas canvas, Font font, String text, int x, int y, int color) {
+        canvas.text(font, text, x - 1, y, 0xFF000000, false);
+        canvas.text(font, text, x + 1, y, 0xFF000000, false);
+        canvas.text(font, text, x, y - 1, 0xFF000000, false);
+        canvas.text(font, text, x, y + 1, 0xFF000000, false);
+        canvas.text(font, text, x, y, color, false);
+        textCallsThisFrame += 5;
+    }
+
+    // True if a label rect at (x,y,w,h) would overlap an already-drawn label this frame.
+    private boolean labelFits(int x, int y, int w, int h) {
+        int right = x + w, bottom = y + h;
+        for (int[] r : labelRects) {
+            if (x < r[2] && right > r[0] && y < r[3] && bottom > r[1]) return false;
+        }
+        return true;
+    }
+
+    // Mark a label rect as occupied so subsequent labels won't overlap it.
+    private void registerLabel(int x, int y, int w, int h) {
+        labelRects.add(new int[]{x, y, x + w, y + h});
+    }
+
+    // Workaround: Java doesn't allow passing int by reference. Recompute sy after list.
+    private int renderVillageTab(MapCanvas canvas, ClientMapData data,
+                                  int sidebarX, int syStart, int sidebarW, int remaining) {
+        int sy = syStart;
+        // Row heights scale with uiScale so the same number of entries fit regardless
+        // of display size (the sidebar box itself is scaled by uiScale).
+        int btnH = Math.max(8, Math.round(14 * uiScale));
+        int btnGap = Math.max(1, Math.round(2 * uiScale));
+        int textOff1 = Math.max(2, Math.round(4 * uiScale));
+        int textOff2 = Math.max(6, Math.round(11 * uiScale));
+        int btnMaxW = sidebarW - 14;
+        // The Villages tab shows groups (clusters) of the CURRENT village only.
+        ClientMapData.Village curVillage = currentVillage(data);
+        double villageRadius = curVillage != null ? curVillage.radius() + 64 : -1;
+        // Count clusters within radius (for scroll bounds). Iterating clusters directly
+        // keeps the loop index as an index into clusters, so selectedClusterIndex stays
+        // consistent across render and click handling (fixes group rename targeting the
+        // wrong cluster when some clusters are outside the village radius).
+        int inRadiusCount = 0;
+        for (int ci = 0; ci < clusters.size(); ci++) {
+            Cluster c = clusters.get(ci);
+            if (villageRadius < 0 || Math.hypot(c.centerX - curVillage.cx(), c.centerZ - curVillage.cz()) <= villageRadius) {
+                inRadiusCount++;
+            }
+        }
+        int maxVisibleBySpace = Math.max(1, remaining / (btnH + btnGap));
+        int visible = Math.max(1, Math.min(maxVisibleBySpace, inRadiusCount));
+        int maxStart = Math.max(0, inRadiusCount - visible);
+        lastListMaxStart = maxStart;
+        listStartIndex = Math.max(0, Math.min(maxStart, listStartIndex));
+        // Guard: if clusters were recomputed and selectedClusterIndex is now stale,
+        // clear it so we don't index into the wrong cluster.
+        if (selectedClusterIndex >= clusters.size()) {
+            selectedClusterIndex = -1;
+        }
+        int rendered = 0;
+        for (int ci = 0; ci < clusters.size() && rendered < visible; ci++) {
+            Cluster c = clusters.get(ci);
+            if (villageRadius >= 0 && Math.hypot(c.centerX - curVillage.cx(), c.centerZ - curVillage.cz()) > villageRadius) continue;
+            if (rendered < listStartIndex) { rendered++; continue; }
+            // Group label: custom override if the user renamed this cluster, else the
+            // computed cluster label (dominant POI type, e.g. "Bed", "Job Site").
+            String ckey = ClientMapData.clusterKey(c.centerX, c.centerZ);
+            String name = data.clusterName(ckey, c.name());
+            if (name == null || name.isEmpty()) name = "Group " + (ci + 1);
+            String meta = " · " + c.size() + " POI · " + c.beds() + "b " + c.jobs() + "j " + c.bells() + "bell";
+            int w = Math.min(btnMaxW, 6 + clientFont().width(name + meta) + 6);
+            int bx = sidebarX + 6;
+            int by = sy;
+            boolean hover = hoveredButton == ci;
+            boolean selected = selectedClusterIndex == ci;
+            int fillColor = selected ? 0xFF4A4218 : (hover ? 0xFF444444 : 0xFF333333);
+            int outlineColor = selected ? 0xFFFFD447 : (hover ? 0xFFFFD447 : 0xFF222222);
+            canvas.fill(bx, by, bx + w, by + btnH, fillColor);
+            canvas.outline(bx, by, bx + w, by + btnH, outlineColor);
+            if (selected) {
+                canvas.outline(bx - 1, by - 1, bx + w + 1, by + btnH + 1, 0xFFFFD447);
+            }
+            sidebarText(canvas, name, bx + 4, by + textOff1, selected ? 0xFFFFD447 : 0xFFFFFFFF, false);
+            sidebarText(canvas, meta, bx + 4, by + textOff2, 0xFF888888, false);
+            // Group buttons use index offset -20000 (distinct from POI ≥0 and villager -1000-i).
+            // The index is ci — an index into clusters — so click handling stays consistent.
+            listButtons.add(new PoiButton(bx, by, bx + w, by + btnH, -20000 - ci, null));
+            rendered++;
+            sy += btnH + btnGap;
+        }
+        // Scroll bar: thin track on the right edge of the list area, thumb shows scroll position.
+        if (inRadiusCount > visible) {
+            int trackX = sidebarX + sidebarW - 3;
+            int trackTop = (int) syStart;
+            int trackBottom = sy - 2;
+            int trackHeight = trackBottom - trackTop;
+            int thumbHeight = Math.max(6, trackHeight * visible / Math.max(1, inRadiusCount));
+            int thumbTop = trackTop + (int) ((trackHeight - thumbHeight) * ((double) listStartIndex / Math.max(1, inRadiusCount - visible)));
+            canvas.fill(trackX, trackTop, trackX + 2, trackBottom, 0xFF333333); // track
+            canvas.fill(trackX, thumbTop, trackX + 2, thumbTop + thumbHeight, 0xFF888888); // thumb
+        }
+        return sy;
+    }
+
+    private int renderVillagerList(MapCanvas canvas, ClientMapData data,
+                                    int sidebarX, int syStart, int sidebarW, int remaining,
+                                    List<MapPayload.VillagerRecord> villagersToShow) {
+        int sy = syStart;
+        // Card height scales with uiScale so the same number of entries fit on any display.
+        int cardH = Math.max(14, Math.round(26 * uiScale));
+        int cardGap = Math.max(2, Math.round(4 * uiScale));
+        int textOff1 = Math.max(2, Math.round(5 * uiScale));
+        int textOff2 = Math.max(8, Math.round(15 * uiScale));
+        int maxW = sidebarW - 14;
+        // Clamp visible count to what fits vertically in the remaining screen space.
+        int maxVisibleBySpace = Math.max(1, remaining / (cardH + cardGap));
+        int visible = Math.min(maxVisibleBySpace, villagersToShow.size());
+        int maxStart = Math.max(0, villagersToShow.size() - visible);
+        lastListMaxStart = maxStart;
+        listStartIndex = Math.max(0, Math.min(maxStart, listStartIndex));
+        for (int i = listStartIndex; i < listStartIndex + visible && i < villagersToShow.size(); i++) {
+            MapPayload.VillagerRecord v = villagersToShow.get(i);
+            boolean selected = selectedVillagerIndex >= 0
+                    && data.villagers.get(selectedVillagerIndex) == v;
+            // Show the custom villager name if set, else the profession.
+            String name = data.villagerName(v);
+            if (name == null || name.isEmpty()) name = v.profession();
+            name = name.substring(0, Math.min(14, name.length()));
+            int lineW = clientFont().width(name) + 4;
+            // Villagers always have a HOME memory in MC, so bedX() is never null — check
+            // for an actual claimed BED/JOB POI instead so "no bed"/"no jobsite" shows correctly.
+            boolean hasBed = villagerHasClaimedPoi(data, v, "bed");
+            boolean hasJob = villagerHasClaimedPoi(data, v, "job");
+            String bedStr = hasBed ? "[bed " + Math.round(v.bedX()) + "," + Math.round(v.bedZ()) + "]" : "no bed";
+            String jobStr = hasJob ? "[job " + Math.round(v.jobX()) + "," + Math.round(v.jobZ()) + "]" : "no job";
+            int cardW = Math.min(maxW, lineW + 60);
+            int bx = sidebarX + 6;
+            int by = sy;
+            // Hover/selection box is tight to the text content width (+ padding), not
+            // the full card width — keeps the box close to the text size.
+            String text1 = name + " (L" + v.level() + ")";
+            String text2 = bedStr + " " + jobStr;
+            int contentW = Math.max(clientFont().width(text1), clientFont().width(text2)) + 10;
+            int hoverW = Math.min(cardW, contentW);
+            boolean hover = !selected && hoverMouseX >= bx && hoverMouseX < bx + hoverW
+                    && hoverMouseY >= by && hoverMouseY < by + cardH;
+            if (selected) {
+                canvas.fill(bx, by, bx + hoverW, by + cardH, 0xFF4A4218);
+                canvas.fill(bx, by, bx + 4, by + cardH, 0xFFFFD447); // gold leading edge (HTML .v-card.selected)
+                canvas.outline(bx, by, bx + hoverW, by + cardH, 0xFFFFD447); // yellow bevel on selected
+                canvas.outline(bx - 1, by - 1, bx + hoverW + 1, by + cardH + 1, 0xFFFFD447);
+            } else if (hover) {
+                canvas.fill(bx, by, bx + hoverW, by + cardH, 0xFF444444);
+                canvas.outline(bx, by, bx + hoverW, by + cardH, 0xFF666666);
+            } else {
+                canvas.fill(bx, by, bx + hoverW, by + cardH, 0xFF333333);
+                canvas.outline(bx, by, bx + hoverW, by + cardH, 0xFF222222);
+            }
+            sidebarText(canvas, text1, bx + 8, by + textOff1, selected ? 0xFFFFD447 : (hover ? 0xFFFFFFFF : 0xFFCCCCCC), false);
+            sidebarText(canvas, text2, bx + 8, by + textOff2, 0xFFD4D4FF, false);
+            listButtons.add(new PoiButton(bx, by, bx + hoverW, by + cardH, -1000 - i, null));
+            sy += cardH + cardGap;
+        }
+        // Scroll bar: thin track on the right edge of the list area, thumb shows scroll position.
+        int totalVills = villagersToShow.size();
+        if (totalVills > visible) {
+            int trackX = sidebarX + sidebarW - 3;
+            int trackTop = (int) syStart;
+            int trackBottom = sy - 2;
+            int trackHeight = trackBottom - trackTop;
+            int thumbHeight = Math.max(6, trackHeight * visible / Math.max(1, totalVills));
+            int thumbTop = trackTop + (int) ((trackHeight - thumbHeight) * ((double) listStartIndex / Math.max(1, totalVills - visible)));
+            canvas.fill(trackX, trackTop, trackX + 2, trackBottom, 0xFF333333); // track
+            canvas.fill(trackX, thumbTop, trackX + 2, thumbTop + thumbHeight, 0xFF888888); // thumb
+        }
+        return sy;
+    }
+
+    // ---- Low-zoom village abstraction: whole groups (clusters) as single dots ----
+    // The dots on the map use the same cluster list + cluster names as the Villages
+    // tab, so a group renamed in the tab shows the same name on the map dot.
+
+    /** Draws map-overlay geometry (links, bell rings, village/POI/villager dots, home
+     *  marker) and/or labels. When {@code geometry} is true the shapes are emitted to
+     *  the canvas — at rebuild time this canvas is the {@link OverlayRecorder}, baking
+     *  the shapes into the terrain texture; when the texture path is unavailable it is
+     *  the real canvas (drawn per-frame). When {@code text} is true the labels are
+     *  drawn per-frame (text can't be baked without the font atlas). */
+    private void drawMapOverlays(MapCanvas canvas, ClientMapData data, List<Cluster> clusters,
+                                 ToDoubleFunction<Double> wx, ToDoubleFunction<Double> wz,
+                                 double scale, int mapLeft, int mapTop, int mapRight, int mapBottom,
+                                 boolean villageAgg,
+                                 int selV, int selP, int selC,
+                                 boolean geometry, boolean text) {
+        // Focus mode: when a villager or POI is selected, show ONLY that entity and its
+        // connections (villager → bed, villager → jobsite), hiding the rest of the map
+        // so the user can drill into a single villager/POI. Deselecting restores the full map.
+        boolean focusMode = (selV >= 0 && selV < data.villagers.size())
+                || (selP >= 0 && selP < data.uniquePois.size());
+
+        if (geometry && !focusMode) {
+            // ================= LINKS (drawn first, behind nodes) =================
+            // Drawn at every zoom for full connectivity detail.
+            for (ClientMapData.PoiLink link : data.poiLinks) {
+                int ax = apply(wx, link.a().x()), ay = apply(wz, link.a().z());
+                int bx = apply(wx, link.b().x()), by = apply(wz, link.b().z());
+                if (Math.min(ax, bx) < mapLeft - 50 || Math.max(ax, bx) > mapRight + 50) continue;
+                if (Math.min(ay, by) < mapTop - 50 || Math.max(ay, by) > mapBottom + 50) continue;
+                int color = link.dist() <= 32 ? 0xFF7CFC5A : 0xFFffd447;
+                drawLine(canvas, ax, ay, bx, by, color);
+                if (link.dist() > 32) drawLine(canvas, ax, ay, bx, by, 0x30ffd447);
+            }
+            // ================= BELL RINGS =================
+            // 48-block radius ring around EACH individual bell (not the cluster
+            // centroid). Segment count capped at 48/ring in RenderCostModel.
+            for (Cluster cl : clusters) {
+                if (cl.bells() <= 0) continue;
+                for (MapPayload.PoiRecord m : cl.members) {
+                    if (!m.type().startsWith("bell")) continue;
+                    int sx = apply(wx, m.x()), sy = apply(wz, m.z());
+                    int r = (int) (48 * scale);
+                    if (sx < -r - 20 || sx > mapRight + r + 20 || sy < -r - 20 || sy > mapBottom + r + 20) continue;
+                    drawRing(canvas, sx, sy, r, 0xD0FFD447);
+                }
+            }
+        }
+
+        // ================= VILLAGE AGGREGATION (zoomed out) =================
+        if (villageAgg && !focusMode) {
+            renderVillageDots(canvas, data, mapLeft, mapTop, mapRight, mapBottom,
+                    wx, wz, scale, geometry, text);
+        }
+
+        // ================= INDIVIDUAL POI DOTS (only when not village-aggregated) =================
+        if (!villageAgg && !focusMode) {
+            boolean showIndividualLabels = zoom > ZOOM_LABELS;
+            for (Cluster cl : clusters) {
+                for (MapPayload.PoiRecord m : cl.members) {
+                    int sx = apply(wx, m.x()), sy = apply(wz, m.z());
+                    if (sx < mapLeft - 20 || sx > mapRight + 20 || sy < mapTop - 20 || sy > mapBottom + 20) continue;
+                    int dotR = 3;
+                    if (geometry) {
+                        int mcol = poiColor(m);
+                        double ga = 1.0;
+                        if (selV >= 0 && selV < data.villagers.size()) {
+                            MapPayload.VillagerRecord sv = data.villagers.get(selV);
+                            boolean nearBed = sv.bedX() != null
+                                    && Math.abs(sv.bedX() - m.x()) < 1.5 && Math.abs(sv.bedZ() - m.z()) < 1.5;
+                            boolean nearJob = sv.jobX() != null
+                                    && Math.abs(sv.jobX() - m.x()) < 1.5 && Math.abs(sv.jobZ() - m.z()) < 1.5;
+                            if (!nearBed && !nearJob) ga = 0.22;
+                        }
+                        // Fixed dot size at every zoom: radius 2 fill + black border.
+                        drawFilledCircle(canvas, sx, sy, dotR, applyAlpha(mcol, ga));
+                        drawCircleOutline(canvas, sx, sy, dotR, applyAlpha(0xFF000000, ga));
+                    }
+                    if (text && showIndividualLabels) {
+                        String label = labelShort(m, claimantFor(data, m));
+                        textWithBorder(canvas, clientFont(), label, sx + dotR + 7, sy - 1, 0xFFFFFFFF);
+                    }
+                }
+            }
+        }
+
+        // ================= GROUP / CLUSTER LABELS (zoomed out, not village-aggregated) =================
+        // Group name labels (e.g. "Bed ×2 🔔") shown between the village-dot zoom and the
+        // individual-label zoom, so there is never a zoom band with no labels at all.
+        if (!villageAgg && !focusMode && zoom <= ZOOM_CLUSTERS) {
+            for (Cluster cl : clusters) {
+                int sx = apply(wx, cl.centerX), sy = apply(wz, cl.centerZ);
+                if (sx < mapLeft - 80 || sx > mapRight + 80 || sy < mapTop - 80 || sy > mapBottom + 80) continue;
+                if (text) {
+                    String ckey2 = ClientMapData.clusterKey(cl.centerX, cl.centerZ);
+                    String label;
+                    if (data.hasCustomClusterName(ckey2)) {
+                        label = data.clusterName(ckey2, cl.name);
+                    } else {
+                        String cname = cl.name;
+                        label = cname + (cl.beds > 0 ? " ×" + cl.beds : "") + (cl.bells > 0 ? " 🔔" : "");
+                    }
+                    Font cf = clientFont();
+                    int cw = cf.width(label), ch = 10;
+                    int clx = sx - cw / 2, cly = sy - 8;
+                    if (labelFits(clx, cly, cw, ch)) {
+                        textWithBorder(canvas, cf, label, clx, cly, 0xFFFFFFFF);
+                        registerLabel(clx, cly, cw, ch);
+                    }
+                }
+            }
+        }
+
+        // ================= VILLAGERS =================
+        double maxCommute = 0;
+        MapPayload.VillagerRecord maxVil = null;
+        for (var v : data.villagers) if (v.commuteDist() > maxCommute) { maxCommute = v.commuteDist(); maxVil = v; }
+        // Individual villager dots only when zoomed in enough that they won't pile up.
+        boolean showVillagers = zoom > ZOOM_LABELS && !focusMode;
+        if (showVillagers) {
+            for (int vi = 0; vi < data.villagers.size(); vi++) {
+                var v = data.villagers.get(vi);
+                int sx = apply(wx, v.x()), sy = apply(wz, v.z());
+                if (sx < mapLeft - 10 || sx > mapRight + 10 || sy < mapTop - 10 || sy > mapBottom + 10) continue;
+                boolean isMax = v == maxVil;
+                boolean isSelected = vi == selV;
+                int vcolor = villagerColor(isSelected, isMax);
+                if (geometry) {
+                    drawFilledCircle(canvas, sx, sy, 3, vcolor);
+                    drawCircleOutline(canvas, sx, sy, 3, 0xFF000000);
+                }
+                if (text && (isSelected || isMax || zoom > ZOOM_LABELS)) {
+                    String prof = data.villagerName(v);
+                    if (prof == null || prof.isEmpty()) prof = v.profession();
+                    prof = prof.substring(0, Math.min(10, prof.length()));
+                    // Label color stays consistent regardless of selection (only the dot/ring
+                    // indicates selection). Green = villager, red = farthest commute.
+                    int labelColor = isMax ? 0xFFFF2020 : 0xFF00FF00;
+                    textWithBorder(canvas, clientFont(), prof, sx + 7, sy - 4, labelColor);
+                }
+            }
+        }
+
+        // ================= FOCUS MODE: selected villager/POI + their bed + jobsite =================
+        // When a villager (or a POI claimed by a villager) is selected, draw only that
+        // villager, their claimed bed and jobsite, plus connecting edges, so the user can
+        // drill into a single villager's routine. Text labels identify each node.
+        if (focusMode) {
+            MapPayload.VillagerRecord fv = null;
+            MapPayload.PoiRecord fpoi = null;
+            if (selV >= 0 && selV < data.villagers.size()) {
+                fv = data.villagers.get(selV);
+            } else if (selP >= 0 && selP < data.uniquePois.size()) {
+                fpoi = data.uniquePois.get(selP);
+                fv = claimingVillager(data, fpoi);
+            }
+            if (geometry) {
+                if (fv != null) {
+                    int vx = apply(wx, fv.x()), vz = apply(wz, fv.z());
+                    drawFilledCircle(canvas, vx, vz, 3, 0xFF00FF00);   // villager
+                    drawCircleOutline(canvas, vx, vz, 3, 0xFF000000);
+                    if (fv.bedX() != null) {
+                        int bX = apply(wx, fv.bedX()), bZ = apply(wz, fv.bedZ());
+                        drawFilledCircle(canvas, bX, bZ, 2, 0xFF5AB0FF); // bed
+                        drawCircleOutline(canvas, bX, bZ, 2, 0xFF000000);
+                        drawLine(canvas, vx, vz, bX, bZ, 0xFF5AB0FF);   // villager -> bed
+                    }
+                    if (fv.jobX() != null) {
+                        int jX = apply(wx, fv.jobX()), jZ = apply(wz, fv.jobZ());
+                        drawFilledCircle(canvas, jX, jZ, 2, 0xFFE0A860); // jobsite
+                        drawCircleOutline(canvas, jX, jZ, 2, 0xFF000000);
+                        drawLine(canvas, vx, vz, jX, jZ, 0xFFE0A860);   // villager -> jobsite
+                    }
+                    if (fpoi != null) {
+                        int px = apply(wx, fpoi.x()), pz = apply(wz, fpoi.z());
+                        drawLine(canvas, vx, vz, px, pz, 0xFFFFFFFF);   // villager -> selected POI
+                    }
+                } else if (fpoi != null) {
+                    int px = apply(wx, fpoi.x()), pz = apply(wz, fpoi.z());
+                    drawFilledCircle(canvas, px, pz, 3, poiColor(fpoi));
+                    drawCircleOutline(canvas, px, pz, 3, 0xFF000000);
+                }
+            }
+            if (text) {
+                if (fv != null) {
+                    int vx = apply(wx, fv.x()), vz = apply(wz, fv.z());
+                    String vn = data.villagerName(fv);
+                    textWithBorder(canvas, clientFont(), vn, vx + 6, vz - 6, 0xFF00FF00);
+                    if (fv.bedX() != null) {
+                        int bX = apply(wx, fv.bedX()), bZ = apply(wz, fv.bedZ());
+                        textWithBorder(canvas, clientFont(), "Bed", bX + 6, bZ - 5, 0xFF5AB0FF);
+                    }
+                    if (fv.jobX() != null) {
+                        int jX = apply(wx, fv.jobX()), jZ = apply(wz, fv.jobZ());
+                        textWithBorder(canvas, clientFont(), "Job site", jX + 6, jZ - 5, 0xFFE0A860);
+                    }
+                } else if (fpoi != null) {
+                    int px = apply(wx, fpoi.x()), pz = apply(wz, fpoi.z());
+                    String lbl = labelShort(fpoi, claimantFor(data, fpoi));
+                    textWithBorder(canvas, clientFont(), lbl, px + 6, pz + 4, 0xFFFFFFFF);
+                }
+            }
+        }
+
+        // ================= SELECTION HIGHLIGHT (obvious on-map indicator) =================
+        // A bright ring around whatever is currently selected, so it is always clear
+        // which POI / villager / group the popup refers to.
+        if (geometry) {
+            if (selP >= 0 && selP < data.uniquePois.size()) {
+                var p = data.uniquePois.get(selP);
+                int sx = apply(wx, p.x()), sy = apply(wz, p.z());
+                drawRing(canvas, sx, sy, 6, 0xFFFFFFFF);
+            }
+            if (selV >= 0 && selV < data.villagers.size()) {
+                var v = data.villagers.get(selV);
+                int sx = apply(wx, v.x()), sy = apply(wz, v.z());
+                drawRing(canvas, sx, sy, 6, 0xFFFFFF00);
+            }
+        }
+
+        // ================= SELECTED VILLAGER COMMUTE LINE (bed -> jobsite) =================
+        if (geometry && !focusMode && selV >= 0 && selV < data.villagers.size()) {
+            MapPayload.VillagerRecord sv = data.villagers.get(selV);
+            if (sv.bedX() != null && sv.jobX() != null) {
+                int bX = apply(wx, sv.bedX()), bZ = apply(wz, sv.bedZ());
+                int jX = apply(wx, sv.jobX()), jZ = apply(wz, sv.jobZ());
+                drawLine(canvas, bX, bZ, jX, jZ, 0xFFFF00FF); // magenta commute line
+                canvas.fill(bX - 2, bZ - 2, bX + 3, bZ + 3, 0xFFFFD700); // bed marker
+                canvas.fill(jX - 2, jZ - 2, jX + 3, jZ + 3, 0xFFFFD700); // jobsite marker
+            }
+        }
+
+        // ================= HOME / PLAYER MARKER =================
+        if (geometry) {
+            int hx = apply(wx, centerX), hy = apply(wz, centerZ);
+            canvas.fill(hx - 2, hy - 2, hx + 3, hy + 3, 0xFF00FF00);
+        }
+    }
+
+    private void renderVillageDots(MapCanvas canvas, ClientMapData data,
+                                   int mapLeft, int mapTop, int mapRight, int mapBottom,
+                                   ToDoubleFunction<Double> wx, ToDoubleFunction<Double> wz,
+                                   double scale, boolean geometry, boolean text) {
+        // One dot per actual village using its biome/default name so the village
+        // name is visible when zoomed out.
+        if (data.villages.isEmpty()) return;
+        Font f = clientFont();
+        for (int vi = 0; vi < data.villages.size(); vi++) {
+            ClientMapData.Village v = data.villages.get(vi);
+            int sx = apply(wx, v.cx()), sy = apply(wz, v.cz());
+            if (sx < mapLeft - 60 || sx > mapRight + 60 || sy < mapTop - 60 || sy > mapBottom + 60) continue;
+            int r = 2;
+            if (geometry) {
+                int col = villageColor(v.beds(), v.jobs(), v.bells());
+                drawFilledCircle(canvas, sx, sy, r, col);
+                drawCircleOutline(canvas, sx, sy, r, 0xFF000000);
+            }
+            if (text) {
+                // LIVE name while editing this village, else committed name.
+                String name = (namingMode && namingTargetKind == 1 && namingTargetIndex == vi)
+                        ? nameBuffer : data.villageName(v);
+                // Far zoom out: just the name; closer: name + count summary.
+                String label = zoom <= VILLAGE_SUPER_ZOOM ? name
+                        : name + " · " + v.pois().size() + " POI · " + v.beds() + "b " + v.jobs() + "j " + v.bells() + "bell";
+                int lw = f.width(label);
+                int lh = 10;
+                int lx = sx - lw / 2, ly = sy - r - 8;
+                if (labelFits(lx, ly, lw, lh)) {
+                    textWithBorder(canvas, f, label, lx, ly, 0xFFFFFFFF);
+                    registerLabel(lx, ly, lw, lh);
+                }
+            }
+        }
+    }
+
+    private static int villageColor(int beds, int jobs, int bells) {
+        if (bells > 0) return 0xFFFFD700;
+        if (beds > 0) return 0xFF5AB0FF;
+        if (jobs > 0) return 0xFFE0A860;
+        return 0xFF999999;
+    }
+
+    // Villagers shown in the Villagers tab: only the CURRENT village's villagers
+    // (the village nearest the player / containing the used block), not nearby villages.
+    private List<MapPayload.VillagerRecord> villagersToShow(ClientMapData data) {
+        ClientMapData.Village cur = currentVillage(data);
+        if (cur == null) return data.villagers;
+        return cur.villagers();
+    }
+
+    /** The current village: selected village if any, else the village nearest the player. */
+    private ClientMapData.Village currentVillage(ClientMapData data) {
+        if (data.villages.isEmpty()) return null;
+        if (data.selectedVillageId >= 0 && data.selectedVillageId < data.villages.size())
+            return data.villages.get(data.selectedVillageId);
+        Minecraft client = Minecraft.getInstance();
+        double px = client.player != null ? client.player.getX() : 0;
+        double pz = client.player != null ? client.player.getZ() : 0;
+        ClientMapData.Village nearest = null; double best = Double.MAX_VALUE;
+        for (ClientMapData.Village v : data.villages) {
+            double d = Math.hypot(v.cx() - px, v.cz() - pz);
+            if (d < best) { best = d; nearest = v; }
+        }
+        return nearest;
+    }
+
+    private List<MapPayload.PoiRecord> filterPoisByTab(List<MapPayload.PoiRecord> all) {
+        List<MapPayload.PoiRecord> result = new ArrayList<>();
+        if (poiTab == TAB_VILLAGES) {
+            for (var p : all) {
+                if (p.type().startsWith("bed") && p.claimed() == 1) result.add(p);
+                else if (p.type().startsWith("job") && p.claimed() == 1) result.add(p);
+                else if (p.type().startsWith("bell")) result.add(p);
+            }
+        } else {
+            result.addAll(all);
+        }
+        return result;
+    }
+
+    // ---- Selection popup: center-bottom, above the zoom/x,y pane ----
+    // Neutral gray theme (no yellow) so it stands apart from map details.
+    /** Popup dimensions (base pixels, scaled by uiScale at render time). */
+    private static final int POPUP_W = 300, POPUP_H = 60;
+    private static final int POPUP_BTN_W = 74, POPUP_BTN_H = 14;
+
+    /** Screen-space rect of the popup this frame (center-bottom, above the bottom pane). */
+    private int popupX() {
+        int sw = screenW > 0 ? screenW : Minecraft.getInstance().getWindow().getGuiScaledWidth();
+        int pw = Math.round(POPUP_W * uiScale);
+        return (sw - pw) / 2;
+    }
+    private int popupY() {
+        int sh = screenH > 0 ? screenH : Minecraft.getInstance().getWindow().getGuiScaledHeight();
+        int ph = Math.round(POPUP_H * uiScale);
+        return sh - Math.round(32 * uiScale) - Math.round(4 * uiScale) - ph - Math.round(8 * uiScale);
+    }
+    private int popupBtnX() { return popupX() + Math.round(POPUP_W * uiScale) - Math.round(POPUP_BTN_W * uiScale) - Math.round(8 * uiScale); }
+    private int popupBtnY() { return popupY() + Math.round(8 * uiScale); }
+    private int popupBtnW() { return Math.round(POPUP_BTN_W * uiScale); }
+    private int popupBtnH() { return Math.round(POPUP_BTN_H * uiScale); }
+
+    private void renderSelectedVillagerPopup(MapCanvas canvas, ClientMapData data, int screenW, int screenH) {
+        int x = popupX(), y = popupY();
+        int w = Math.round(POPUP_W * uiScale), h = Math.round(POPUP_H * uiScale);
+        // Neutral dark panel with gray outline (no yellow).
+        canvas.fill(x, y, x + w, y + h, 0xE01E1F22);
+        canvas.outline(x, y, x + w, y + h, 0xFF666666);
+
+        if (selectedVillagerIndex >= 0) {
+            MapPayload.VillagerRecord v = data.villagers.get(selectedVillagerIndex);
+            canvas.text(clientFont(), "VILLAGER SELECTED", x + 6, y + 8, 0xFFFF60FF, false);
+            // LIVE name while editing (buffer), else committed name.
+            String vilName = (namingMode && namingTargetKind == 2 && namingTargetIndex == selectedVillagerIndex)
+                    ? nameBuffer : data.villagerName(v);
+            canvas.text(clientFont(), vilName, x + 6, y + 20, 0xFFFFFFFF, false);
+            String prof = data.villagerName(v);
+            if (prof == null || prof.isEmpty()) prof = v.profession();
+            // Villagers always have a HOME memory in MC, so bedX() is never null — check
+            // for an actual claimed BED/JOB POI instead so "no bed"/"no jobsite" shows correctly.
+            boolean hasBed = villagerHasClaimedPoi(data, v, "bed");
+            boolean hasJob = villagerHasClaimedPoi(data, v, "job");
+            String bedStr = hasBed ? prof + "'s bed" : "no bed";
+            String jobStr = hasJob ? prof + "'s jobsite" : "no jobsite";
+            canvas.text(clientFont(), bedStr + "   " + jobStr, x + 6, y + 32, 0xFFCCCCCC, false);
+            canvas.text(clientFont(), "click villager again to clear", x + 6, y + 44, 0xFF888888, false);
+            // Rename button (neutral colors).
+            int bx = popupBtnX(), by = popupBtnY();
+            int bw = popupBtnW(), bh = popupBtnH();
+            rbX = bx; rbY = by; rbW = bw; rbH = bh; // store for hit-test / hover
+            boolean rbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
+                    && hoverMouseY >= by && hoverMouseY < by + bh;
+            canvas.fill(bx, by, bx + bw, by + bh, rbHover ? 0xFF505050 : 0xFF3A3A3A);
+            canvas.outline(bx, by, bx + bw, by + bh, rbHover ? 0xFFFFFFFF : 0xFF888888);
+            canvas.text(clientFont(), "Rename", bx + 5, by + 3, rbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
+            renameBtnVisible = true; renameBtnKind = 2; renameBtnIndex = selectedVillagerIndex;
+        } else if (selectedClusterIndex >= 0) {
+            Cluster c = clusters.get(selectedClusterIndex);
+            String ckey = ClientMapData.clusterKey(c.centerX, c.centerZ);
+            String gname = (namingMode && namingTargetKind == 3 && namingClusterKey != null
+                    && namingClusterKey.equals(ckey)) ? nameBuffer : data.clusterName(ckey, c.name());
+            canvas.text(clientFont(), "GROUP SELECTED", x + 6, y + 8, 0xFF00FFFF, false);
+            canvas.text(clientFont(), gname, x + 6, y + 20, 0xFFFFFFFF, false);
+            canvas.text(clientFont(), c.size() + " POI · " + c.beds() + "b " + c.jobs() + "j " + c.bells() + "bell",
+                    x + 6, y + 32, 0xFFCCCCCC, false);
+            canvas.text(clientFont(), "click group again to clear", x + 6, y + 44, 0xFF888888, false);
+            int bx = popupBtnX(), by = popupBtnY();
+            int bw = popupBtnW(), bh = popupBtnH();
+            rbX = bx; rbY = by; rbW = bw; rbH = bh; // store for hit-test / hover
+            boolean rbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
+                    && hoverMouseY >= by && hoverMouseY < by + bh;
+            canvas.fill(bx, by, bx + bw, by + bh, rbHover ? 0xFF505050 : 0xFF3A3A3A);
+            canvas.outline(bx, by, bx + bw, by + bh, rbHover ? 0xFFFFFFFF : 0xFF888888);
+            canvas.text(clientFont(), "Rename", bx + 5, by + 3, rbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
+            renameBtnVisible = true; renameBtnKind = 3; renameBtnIndex = selectedClusterIndex;
+        } else if (selectedPoiIndex >= 0) {
+            MapPayload.PoiRecord p = data.uniquePois.get(selectedPoiIndex);
+            canvas.text(clientFont(), "POI SELECTED", x + 6, y + 8, 0xFFFFFFFF, false);
+            int ci = clusterIndexForPoi(data, p);
+            String groupStr = ci >= 0
+                    ? "  ·  group: " + data.clusterName(
+                            ClientMapData.clusterKey(clusters.get(ci).centerX, clusters.get(ci).centerZ),
+                            clusters.get(ci).name())
+                    : "  ·  no group";
+            String claimant = claimantFor(data, p);
+            canvas.text(clientFont(), labelShort(p, claimant) + groupStr, x + 6, y + 20, 0xFFFFFFFF, false);
+            String claimStr = claimant != null
+                    ? "claimed by " + claimant + " (" + p.type() + ")"
+                    : (p.claimed() == 1 ? "claimed (" + p.type() + ")" : "unclaimed " + p.type());
+            canvas.text(clientFont(), claimStr,
+                    x + 6, y + 32, 0xFFCCCCCC, false);
+            canvas.text(clientFont(), "x " + Math.round(p.x()) + ", z " + Math.round(p.z()) + "   ·  click POI again to clear",
+                    x + 6, y + 44, 0xFF888888, false);
+            renameBtnVisible = false;
+        } else {
+            canvas.text(clientFont(), "SELECTION", x + 6, y + 8, 0xFFCCCCCC, false);
+            canvas.text(clientFont(), "Click a POI or villager to view details here", x + 6, y + 24, 0xFFCCCCCC, false);
+            renameBtnVisible = false;
+        }
+        // Close (×) button — bottom-right of the popup, clears the current selection.
+        boolean hasSel = selectedVillagerIndex >= 0 || selectedClusterIndex >= 0 || selectedPoiIndex >= 0;
+        if (hasSel) {
+            int cs = Math.max(11, Math.round(13 * uiScale));
+            cbX = x + w - cs - Math.round(4 * uiScale);
+            cbY = y + h - cs - Math.round(4 * uiScale);
+            cbW = cs; cbH = cs;
+            boolean cbHover = hoverMouseX >= cbX && hoverMouseX < cbX + cbW
+                    && hoverMouseY >= cbY && hoverMouseY < cbY + cbH;
+            canvas.fill(cbX, cbY, cbX + cbW, cbY + cbH, cbHover ? 0xFF7A2A2A : 0xFF3A3A3A);
+            canvas.outline(cbX, cbY, cbX + cbW, cbY + cbH, cbHover ? 0xFFFFFFFF : 0xFF888888);
+            canvas.text(clientFont(), "x", cbX + Math.round(4 * uiScale), cbY + Math.round(2 * uiScale),
+                    cbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
+        }
+        if (frameCount % 60 == 0) {
+            System.out.println("[WorldMap][popup] at " + x + "," + y + " btn=" + popupBtnX() + "," + popupBtnY()
+                    + " renameVisible=" + renameBtnVisible);
+        }
+    }
+
+    // ---- Input ----
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        System.out.println("[WorldMap][key] key=" + event.key() + " keycode=" + event.keycode());
+        int key = event.key();
+        // While naming: ENTER commits, ESC cancels, BACKSPACE deletes, printable keys
+        // append their character. MC 26.3 does NOT invoke Screen.charTyped for this
+        // screen (verified in-game: pressing 'f' produced a KeyEvent with keycode=102 but
+        // no CharacterEvent), so decode the printable ASCII character from the keycode
+        // directly. Every other key is consumed so map actions (pan / recenter / close)
+        // never fire while the user is typing a name.
+        if (namingMode) {
+            if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
+                ClientMapData data = BensVillagersMod.CLIENT_DATA;
+                String committed = nameBuffer;
+                if (namingTargetKind == 1 && namingTargetIndex >= 0 && namingTargetIndex < data.villages.size()) {
+                    int vid = data.villages.get(namingTargetIndex).id();
+                    data.setVillageName(vid, committed);
+                    net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
+                            new NameChangePayload(1, vid, null, "", committed));
+                } else if (namingTargetKind == 2 && namingTargetIndex >= 0 && namingTargetIndex < data.villagers.size()) {
+                    java.util.UUID vuuid = data.villagers.get(namingTargetIndex).uuid();
+                    data.setVillagerName(vuuid, committed);
+                    net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
+                            new NameChangePayload(2, 0, vuuid, "", committed));
+                } else if (namingTargetKind == 3 && namingClusterKey != null) {
+                    data.setClusterName(namingClusterKey, committed);
+                    net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
+                            new NameChangePayload(3, 0, null, namingClusterKey, committed));
+                }
+                namingMode = false; nameBuffer = ""; nameSelectAll = false;
+                flashMsg = "Renamed to '" + committed + "'";
+                flashUntil = System.currentTimeMillis() + 1600;
+                System.out.println("[WorldMap][name] committed: '" + committed + "'");
+                return true;
+            }
+            if (key == InputConstants.KEY_ESCAPE) {
+                flashMsg = "Canceled"; flashUntil = System.currentTimeMillis() + 1000;
+                namingMode = false; nameBuffer = ""; nameSelectAll = false; return true;
+            }
+            if (key == InputConstants.KEY_BACKSPACE) {
+                nameSelectAll = false;
+                if (!nameBuffer.isEmpty()) nameBuffer = nameBuffer.substring(0, nameBuffer.length() - 1);
+                return true;
+            }
+            // Printable key: append its ASCII char from keycode() and stop here.
+            int code = event.keycode();
+            if (nameSelectAll) {
+                // First keystroke replaces the pre-filled name (select-all-on-open).
+                nameSelectAll = false;
+                nameBuffer = "";
+            }
+            if (code >= 32 && code <= 126 && nameBuffer.length() < 32) {
+                nameBuffer += (char) code;
+                System.out.println("[WorldMap][name] typed '" + (char) code + "' buffer='" + nameBuffer + "'");
+            }
+            return true;
+        }
+
+        // Not naming — map actions (gated so they cannot fire mid-edit).
+        if (key == InputConstants.KEY_M || key == InputConstants.KEY_ESCAPE) {
+            Minecraft.getInstance().setScreenAndShow(null);
+            return true;
+        }
+        if (key == InputConstants.KEY_R) {
+            Minecraft client = Minecraft.getInstance();
+            if (client.player != null) { centerX = client.player.getX(); centerZ = client.player.getZ(); }
+            return true;
+        }
+        if (key == InputConstants.KEY_G) {
+            // Debounce: key-repeat fires G every frame while held, and each press recenters
+            // the camera + rebuilds the terrain cache (expensive) → multi-second freeze.
+            long nowG = System.currentTimeMillis();
+            if (nowG - lastGTime < 200) return true;
+            lastGTime = nowG;
+            ClientMapData data = BensVillagersMod.CLIENT_DATA;
+            if (selectedVillagerIndex >= 0 && !data.villagers.isEmpty()) {
+                selectedVillagerIndex = (selectedVillagerIndex + 1) % data.villagers.size();
+                selectedPoiIndex = -1;
+                data.selectedVillageId = -1;
+                MapPayload.VillagerRecord v = data.villagers.get(selectedVillagerIndex);
+                centerX = v.x(); centerZ = v.z(); zoom = 4.5;
+                System.out.println("[WorldMap][key] cycled to villager idx=" + selectedVillagerIndex
+                        + " " + v.profession());
+            } else if (!data.uniquePois.isEmpty()) {
+                selectedPoiIndex = (selectedPoiIndex + 1) % data.uniquePois.size();
+                MapPayload.PoiRecord sp = data.uniquePois.get(selectedPoiIndex);
+                selectedVillagerIndex = -1;
+                data.selectedVillageId = -1;
+                centerX = sp.x(); centerZ = sp.z(); zoom = 3.5;
+            }
+            return true;
+        }
+        if (key == InputConstants.KEY_F) {
+            // Focus search (toggle a flag; search is handled via charTyped below)
+            return true;
+        }
+        if (key == InputConstants.KEY_N) {
+            startNamingForSelected();
+            return true;
+        }
+        // Keyboard pan (mouseDragged is not delivered by this Minecraft version, so
+        // WASD / arrow keys pan the map reliably). Amount is in blocks, scaled with zoom
+        // so fine centering stays possible at high zoom. Panning is UNBOUNDED — you can
+        // pan anywhere; terrain outside the village boundaries simply renders as gray
+        // (see renderTerrain) so no chunks are read/generated out there.
+        int panAmt = Math.max(1, (int) (24.0 / zoom));
+        boolean panned = false;
+        if (key == InputConstants.KEY_W || key == InputConstants.KEY_UP) {
+            centerZ -= panAmt; panned = true;
+        } else if (key == InputConstants.KEY_S || key == InputConstants.KEY_DOWN) {
+            centerZ += panAmt; panned = true;
+        } else if (key == InputConstants.KEY_A || key == InputConstants.KEY_LEFT) {
+            centerX -= panAmt; panned = true;
+        } else if (key == InputConstants.KEY_D || key == InputConstants.KEY_RIGHT) {
+            centerX += panAmt; panned = true;
+        }
+        if (panned) {
+            System.out.println("[WorldMap][pan] key=" + key + " panAmt=" + panAmt + " center=(" + String.format("%.1f", centerX) + "," + String.format("%.1f", centerZ) + ") zoom=" + String.format("%.2f", zoom));
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+
+    /**
+     * True if the world coordinate (wx, wz) lies within a village boundary (any
+     * village's center ± radius + padding). Terrain reads are gated on this so the
+     * map never reads/generates chunks outside the villages — out there renders gray.
+     * Panning itself is unbounded; this only controls what terrain gets drawn.
+     */
+    private boolean insideVillageBounds(double wx, double wz) {
+        ClientMapData data = BensVillagersMod.CLIENT_DATA;
+        if (data.villages.isEmpty()) return true; // no village data yet -> don't block
+        double pad = 64; // padding beyond member POIs
+        for (ClientMapData.Village v : data.villages) {
+            double dx = wx - v.cx(), dz = wz - v.cz();
+            double r = v.radius() + pad;
+            if (dx * dx + dz * dz <= r * r) return true;
+        }
+        return false;
+    }
+
+    /** Start naming whatever is currently selected (village, villager, or group). */
+    private void startNamingForSelected() {
+        ClientMapData data = BensVillagersMod.CLIENT_DATA;
+        if (data.selectedVillageId >= 0 && data.selectedVillageId < data.villages.size()) {
+            startNaming(1, data.selectedVillageId);
+        } else if (selectedVillagerIndex >= 0 && selectedVillagerIndex < data.villagers.size()) {
+            startNaming(2, selectedVillagerIndex);
+        } else if (selectedClusterIndex >= 0 && selectedClusterIndex < clusters.size()) {
+            startNaming(3, selectedClusterIndex);
+        } else if (!clusters.isEmpty()) {
+            startNaming(3, 0);
+        } else if (data.villages.size() == 1) {
+            startNaming(1, 0);
+        } else {
+            System.out.println("[WorldMap][name] nothing selected to name");
+        }
+    }
+
+    /**
+     * Begin the naming overlay for a target, pre-filling the buffer with the CURRENT
+     * display name so edits start from the existing name (fixes "Name group:" showing
+     * nothing). kind: 1 village, 2 villager, 3 group/cluster.
+     */
+    private void startNaming(int kind, int index) {
+        ClientMapData data = BensVillagersMod.CLIENT_DATA;
+        namingMode = true;
+        namingClusterKey = null;
+        nameSelectAll = true; // Windows F2 style: first keystroke replaces the pre-filled name
+        switch (kind) {
+            case 1 -> {
+                if (index < 0 || index >= data.villages.size()) { namingMode = false; return; }
+                namingTargetKind = 1; namingTargetIndex = index;
+                nameBuffer = data.villageName(data.villages.get(index));
+            }
+            case 2 -> {
+                if (index < 0 || index >= data.villagers.size()) { namingMode = false; return; }
+                namingTargetKind = 2; namingTargetIndex = index;
+                nameBuffer = data.villagerName(data.villagers.get(index));
+            }
+            case 3 -> {
+                if (index < 0 || index >= clusters.size()) { namingMode = false; return; }
+                Cluster c = clusters.get(index);
+                namingTargetKind = 3; namingTargetIndex = index;
+                namingClusterKey = ClientMapData.clusterKey(c.centerX, c.centerZ);
+                nameBuffer = data.clusterName(namingClusterKey, c.name());
+            }
+            default -> { namingMode = false; return; }
+        }
+        System.out.println("[WorldMap][name] start naming kind=" + kind + " idx=" + index
+                + " current='" + nameBuffer + "'");
+    }
+
+    @Override
+    public boolean charTyped(CharacterEvent event) {
+        if (namingMode) {
+            // Typing is handled in keyPressed via event.keycode() (charTyped is not
+            // delivered for this screen in MC 26.3). Swallow here so a stray
+            // CharacterEvent can never double-append.
+            return true;
+        }
+        return super.charTyped(event);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        System.out.println("[WorldMap][mouse] scrolled at " + (int) mouseX + "," + (int) mouseY
+                + " scrollY=" + scrollY);
+
+        // --- Sidebar (right pane): scroll the village/villager list or the legend ---
+        Minecraft client = Minecraft.getInstance();
+        int sh = screenH > 0 ? screenH : client.getWindow().getGuiScaledHeight();
+        int sidebarBottom = Math.min(uiSidebarBottom, sh - 24);
+        if (mouseX >= uiSidebarX && mouseX < uiSidebarRight
+                && mouseY >= uiSidebarY && mouseY < sidebarBottom) {
+            ClientMapData data = BensVillagersMod.CLIENT_DATA;
+            System.out.println("[WorldMap][scroll] sidebar at " + (int) mouseX + "," + (int) mouseY
+                    + " list=[" + lastListStartY + "," + lastListBottomY + "] legendTop="
+                    + lastLegendTopY + " legendMaxScroll=" + lastLegendMaxScroll);
+            // Scroll the list if the cursor is over the rendered list area, otherwise the
+            // pinned legend. Uses the exact bounds renderSidebar drew this frame so the
+            // wheel always drives what is actually on screen.
+            if (mouseY >= lastListStartY && mouseY < lastListBottomY) {
+                int listSize = poiTab == TAB_VILLAGES ? data.uniquePois.size() : data.villagers.size();
+                int maxStart = lastListMaxStart;
+                listStartIndex = (int) Math.max(0, Math.min(maxStart,
+                        listStartIndex + (scrollY > 0 ? -1 : 1)));
+            } else if (lastLegendMaxScroll > 0) {
+                legendScroll = (int) Math.max(0, Math.min(lastLegendMaxScroll,
+                        legendScroll - (scrollY > 0 ? 1 : -1)));
+            }
+            return true;
+        }
+
+        // --- Map panel: zoom toward cursor (fixed panel bounds) ---
+        if (mouseX >= uiLeft && mouseX < uiRight
+                && mouseY >= uiTop && mouseY < uiBottom) {
+            double delta = scrollY > 0 ? 1.15 : (1.0 / 1.15);
+            double oldZoom = zoom;
+            zoom = Math.max(0.25, Math.min(12.0, zoom * delta));
+            int cx = uiCx;
+            int cy = uiCy;
+            double beforeX = centerX + (mouseX - cx) / oldZoom;
+            double beforeZ = centerZ + (mouseY - cy) / oldZoom;
+            double afterX = centerX + (mouseX - cx) / zoom;
+            double afterZ = centerZ + (mouseY - cy) / zoom;
+            centerX += beforeX - afterX;
+            centerZ += beforeZ - afterZ;
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double mouseX, double mouseY) {
+        System.out.println("[WorldMap][mouse] drag-delivered button=" + event.button()
+                + " at " + (int) mouseX + "," + (int) mouseY
+                + " panel=(" + PAD + "," + PAD + "->" + (PAD + PANEL_W) + "," + (PAD + PANEL_H) + ")");
+        // Only pan on left-button drag. Consume non-left drags so Minecraft doesn't
+        // interpret them as window resize gestures (which made the HUD slide around).
+        // MC 26.3 reports left-click as button=1 (not 0).
+        if (event.button() != 1) {
+            dragging = false;
+            mouseDown = false;
+            return true;
+        }
+        if (!mouseDown) return false; // button went up before we saw a drag — ignore
+        // Drag-to-pan: initiate on first drag event over the panel, keep panning while held.
+        if (!dragging) {
+            if (mouseX < uiLeft || mouseX > uiRight || mouseY < uiTop || mouseY > uiBottom) {
+                return false;
+            }
+            dragging = true;
+            lastMouseX = (int) mouseX;
+            lastMouseY = (int) mouseY;
+            dragMoved = false;
+            System.out.println("[WorldMap][mouse] drag-start (from drag-delivered)");
+            return true;
+        }
+        double dx = mouseX - lastMouseX;
+        double dy = mouseY - lastMouseY;
+        lastMouseX = (int) mouseX;
+        lastMouseY = (int) mouseY;
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) dragMoved = true;
+        double scale = zoom;
+        centerX -= dx / scale;
+        centerZ -= dy / scale;
+        System.out.println("[WorldMap][mouse] drag-update dx=" + (int) dx + " dy=" + (int) dy
+                + " center=(" + String.format("%.1f", centerX) + "," + String.format("%.1f", centerZ) + ")");
+        return true;
+    }
+
+    /** Index of the cluster that contains the given POI, or -1. Used to show which
+     *  group a selected POI belongs to (or that it belongs to none). */
+    private int clusterIndexForPoi(ClientMapData data, MapPayload.PoiRecord p) {
+        List<Cluster> cls = clusters;
+        for (int i = 0; i < cls.size(); i++) {
+            for (var m : cls.get(i).members) {
+                if (m.type().equals(p.type())
+                        && Math.round(m.x()) == Math.round(p.x())
+                        && Math.round(m.z()) == Math.round(p.z())) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        // Finalize a press: if the left button went down and came up without moving,
+        // it was a genuine click → select the nearest POI. If we dragged (dragMoved),
+        // the pan already happened; just end the drag.
+        if (mouseDown && event.button() == 1 && !dragging && !dragMoved) {
+            selectNearestAt((int) mouseX, (int) mouseY);
+        }
+        mouseDown = false;
+        dragging = false;
+        dragMoved = false;
+        return super.mouseReleased(event);
+    }
+
+    /** Select the POI or villager nearest to screen position (mx, my), centering the map on it.
+     *  Clicking the same target again deselects. Villagers are only pickable when zoomed in
+     *  enough that individual villager dots are drawn (zoom > ZOOM_LABELS). */
+    private void selectNearestAt(int mx, int my) {
+        ClientMapData data = BensVillagersMod.CLIENT_DATA;
+        double scale = zoom;
+        int cx = uiCx;
+        int cy = uiCy;
+        double worldX = centerX + (mx - cx) / scale;
+        double worldZ = centerZ + (my - cy) / scale;
+        double reach = 10.0; // world-block click radius
+
+        // Nearest POI
+        MapPayload.PoiRecord bestPoi = null;
+        int bestPoiIdx = -1;
+        double poiDist = Double.MAX_VALUE;
+        for (int i = 0; i < data.uniquePois.size(); i++) {
+            MapPayload.PoiRecord p = data.uniquePois.get(i);
+            double d = Math.hypot(p.x() - worldX, p.z() - worldZ);
+            if (d < poiDist) { poiDist = d; bestPoi = p; bestPoiIdx = i; }
+        }
+        // Nearest villager (only when individual dots are visible)
+        int bestVilIdx = -1;
+        double vilDist = Double.MAX_VALUE;
+        if (zoom > ZOOM_LABELS) {
+            for (int i = 0; i < data.villagers.size(); i++) {
+                var v = data.villagers.get(i);
+                double d = Math.hypot(v.x() - worldX, v.z() - worldZ);
+                if (d < vilDist) { vilDist = d; bestVilIdx = i; }
+            }
+        }
+
+        if (bestVilIdx >= 0 && vilDist <= reach && vilDist < poiDist) {
+            if (selectedVillagerIndex == bestVilIdx && selectedPoiIndex < 0) {
+                selectedVillagerIndex = -1;
+                System.out.println("[WorldMap][mouse] villager deselected");
+            } else {
+                selectedVillagerIndex = bestVilIdx;
+                selectedPoiIndex = -1;
+                selectedClusterIndex = -1;
+                data.selectedVillageId = -1;
+                var v = data.villagers.get(bestVilIdx);
+                centerX = v.x(); centerZ = v.z(); zoom = 4.5;
+                System.out.println("[WorldMap][mouse] clicked villager idx=" + bestVilIdx + " " + v.profession());
+            }
+            return;
+        }
+        if (bestPoiIdx >= 0 && poiDist <= reach) {
+            // If this POI is claimed by a villager, select the villager instead — the
+            // villager selection path switches to the Villagers tab and shows who owns it.
+            var cv = claimingVillager(data, bestPoi);
+            if (cv != null) {
+                int vilIdx = -1;
+                for (int i = 0; i < data.villagers.size(); i++) {
+                    if (data.villagers.get(i).equals(cv)) { vilIdx = i; break; }
+                }
+                if (vilIdx >= 0) {
+                    if (selectedVillagerIndex == vilIdx && selectedPoiIndex < 0) {
+                        selectedVillagerIndex = -1;
+                        System.out.println("[WorldMap][mouse] villager deselected");
+                    } else {
+                        selectedVillagerIndex = vilIdx;
+                        selectedPoiIndex = -1;
+                        selectedClusterIndex = -1;
+                        data.selectedVillageId = -1;
+                        poiTab = TAB_VILLAGERS; // switch to Villagers tab
+                        // Scroll the list so this villager's entry is visible.
+                        listStartIndex = Math.max(0, vilIdx - 2);
+                        var v = data.villagers.get(vilIdx);
+                        centerX = v.x(); centerZ = v.z(); zoom = 4.5;
+                        System.out.println("[WorldMap][mouse] clicked POI, auto-selected villager idx=" + vilIdx + " " + v.profession());
+                    }
+                    return;
+                }
+            }
+            // No villager claims this POI — select the POI itself.
+            if (selectedPoiIndex == bestPoiIdx && selectedVillagerIndex < 0) {
+                selectedPoiIndex = -1;
+                Minecraft client = Minecraft.getInstance();
+                if (client.player != null) { centerX = client.player.getX(); centerZ = client.player.getZ(); zoom = 1.4; }
+                System.out.println("[WorldMap][mouse] POI deselected");
+            } else {
+                selectedPoiIndex = bestPoiIdx;
+                selectedVillagerIndex = -1;
+                selectedClusterIndex = -1;
+                data.selectedVillageId = -1;
+                centerX = bestPoi.x(); centerZ = bestPoi.z(); zoom = 3.5;
+                System.out.println("[WorldMap][mouse] clicked POI idx=" + bestPoiIdx);
+            }
+        }
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean unused) {
+        System.out.println("[WorldMap][mouse] clicked button=" + event.button()
+                + " at " + (int) event.x() + "," + (int) event.y()
+                + " dragging=" + dragging);
+        double mouseX = event.x();
+        double mouseY = event.y();
+
+        // Popup close (×) button — clears the current selection.
+        if (event.button() == 1
+                && mouseX >= cbX && mouseX < cbX + cbW
+                && mouseY >= cbY && mouseY < cbY + cbH) {
+            selectedVillagerIndex = -1;
+            selectedClusterIndex = -1;
+            selectedPoiIndex = -1;
+            BensVillagersMod.CLIENT_DATA.selectedVillageId = -1;
+            System.out.println("[WorldMap][mouse] popup closed selection");
+            return true;
+        }
+
+        // Rename button in the selection popup (bounds computed directly, not from render fields).
+        // MC 26.3 reports left-click as button=1.
+        if (event.button() == 1 && renameBtnVisible) {
+            int bx = popupBtnX(), by = popupBtnY();
+            int bw = popupBtnW(), bh = popupBtnH();
+            if (mouseX >= bx && mouseX < bx + bw && mouseY >= by && mouseY < by + bh) {
+                startNaming(renameBtnKind, renameBtnIndex);
+                System.out.println("[WorldMap][mouse] clicked popup rename button kind=" + renameBtnKind
+                        + " idx=" + renameBtnIndex + " at " + (int) mouseX + "," + (int) mouseY);
+                return true;
+            }
+        }
+        // Edit button next to the village name header (shown on both tabs).
+        if (event.button() == 1 && vilEditVisible
+                && mouseX >= veX && mouseX < veX + veW && mouseY >= veY && mouseY < veY + veH) {
+            startNaming(1, veVillageIdx);
+            System.out.println("[WorldMap][mouse] clicked village edit button idx=" + veVillageIdx);
+            return true;
+        }
+
+        // Left button over the fixed map panel: record a press. Actual panning happens in
+        // mouseDragged (button held + move); a pure click (press + release without moving)
+        // selects the nearest POI, finalized in mouseReleased. We capture the button here so
+        // mouseDragged is delivered while the button is held.
+        // MC 26.3 reports left-click as button=1.
+        if (event.button() == 1
+                && mouseX >= uiLeft && mouseX < uiRight
+                && mouseY >= uiTop && mouseY < uiBottom) {
+            mouseDown = true;
+            dragging = false;
+            dragMoved = false;
+            dragStartX = (int) mouseX;
+            dragStartY = (int) mouseY;
+            lastMouseX = (int) mouseX;
+            lastMouseY = (int) mouseY;
+            System.out.println("[WorldMap][mouse] press at " + (int) mouseX + "," + (int) mouseY);
+            return true; // capture so mouseDragged follows while the button is held
+        }
+
+        // Sidebar tabs
+        int sh2 = screenH > 0 ? screenH : Minecraft.getInstance().getWindow().getGuiScaledHeight();
+        int sidebarBottom2 = Math.min(uiSidebarBottom, sh2 - 24);
+        if (mouseX >= uiSidebarX && mouseX < uiSidebarRight
+                && mouseY >= uiSidebarY && mouseY < sidebarBottom2) {
+            // Tabs
+            for (var btn : tabButtons) {
+                if (mouseX >= btn.x0 && mouseX < btn.x1 && mouseY >= btn.y0 && mouseY < btn.y1) {
+                    poiTab = -100 - btn.index;
+                    System.out.println("[WorldMap][mouse] switched to tab " + poiTab);
+                    return true;
+                }
+            }
+            // Search box
+            if (mouseY >= uiSidebarY + 16 + 14 + 4 + 4 && mouseY < uiSidebarY + 16 + 14 + 4 + 4 + 14) {
+                // Search clicked — typing handled by charTyped
+                return true;
+            }
+            // List buttons
+            for (var btn : listButtons) {
+                if (mouseX >= btn.x0 && mouseX < btn.x1 && mouseY >= btn.y0 && mouseY < btn.y1) {
+                    if (btn.index <= -10000) {
+                        // Group row — select/deselect a whole group (centers the map on it).
+                        int clIdx = -20000 - btn.index;
+                        List<Cluster> cls = clusters;
+                        if (clIdx >= 0 && clIdx < cls.size()) {
+                            if (selectedClusterIndex == clIdx) {
+                                selectedClusterIndex = -1;
+                                System.out.println("[WorldMap][mouse] group deselected");
+                            } else {
+                                selectedClusterIndex = clIdx;
+                                selectedPoiIndex = -1;
+                                selectedVillagerIndex = -1;
+                                Cluster c = cls.get(clIdx);
+                                centerX = c.centerX; centerZ = c.centerZ; zoom = 3.5;
+                                System.out.println("[WorldMap][mouse] group selected idx=" + clIdx + " name=" + c.name()
+                                        + " cx=" + String.format("%.1f", c.centerX) + " cz=" + String.format("%.1f", c.centerZ)
+                                        + " pois=" + c.size() + " zoom=3.5");
+                            }
+                        }
+                        return true;
+                    }
+                    if (btn.index <= -1000) {
+                        // Villager card — click the already-selected card to deselect (back to main map)
+                        int vilIdx = -1000 - btn.index;
+                        ClientMapData data = BensVillagersMod.CLIENT_DATA;
+                        List<MapPayload.VillagerRecord> vills = villagersToShow(data);
+                        if (vilIdx >= 0 && vilIdx < vills.size()) {
+                            // villagersToShow() may return a subset (the current village's
+                            // villagers); map the chosen record back to its index in the
+                            // full villagers list so selectNearestAt/popup stay consistent.
+                            MapPayload.VillagerRecord target = vills.get(vilIdx);
+                            int fullIdx = -1;
+                            for (int i = 0; i < data.villagers.size(); i++) {
+                                if (data.villagers.get(i).uuid().equals(target.uuid())) {
+                                    fullIdx = i;
+                                    break;
+                                }
+                            }
+                            if (fullIdx < 0) fullIdx = vilIdx; // fallback (no filtering)
+                            if (selectedVillagerIndex == fullIdx) {
+                                selectedVillagerIndex = -1;
+                                selectedPoiIndex = -1;
+                                Minecraft client = Minecraft.getInstance();
+                                if (client.player != null) { centerX = client.player.getX(); centerZ = client.player.getZ(); zoom = 1.4; }
+                                System.out.println("[WorldMap][mouse] villager deselected");
+                            } else {
+                                selectedVillagerIndex = fullIdx;
+                                selectedPoiIndex = -1;
+                                data.selectedVillageId = -1;
+                                MapPayload.VillagerRecord v = data.villagers.get(fullIdx);
+                                centerX = v.x(); centerZ = v.z(); zoom = 4.5;
+                                System.out.println("[WorldMap][mouse] villager selected idx=" + fullIdx + " " + v.profession());
+                            }
+                        }
+                        return true;
+                    }
+                    // POI button — click the already-selected POI to deselect
+                    if (selectedPoiIndex == btn.index && selectedVillagerIndex < 0) {
+                        selectedPoiIndex = -1;
+                        Minecraft client = Minecraft.getInstance();
+                        if (client.player != null) { centerX = client.player.getX(); centerZ = client.player.getZ(); zoom = 1.4; }
+                        System.out.println("[WorldMap][mouse] POI deselected");
+                    } else {
+                        selectedPoiIndex = btn.index;
+                        selectedVillagerIndex = -1;
+                        MapPayload.PoiRecord sp = btn.poi;
+                        centerX = sp.x(); centerZ = sp.z(); zoom = 3.5;
+                        System.out.println("[WorldMap][mouse] clicked POI idx=" + btn.index);
+                    }
+                    return true;
+                }
+            }
+        }
+
+        // POI selection on the map is finalized in mouseReleased (a press + release
+        // without movement), so there is nothing more to do here.
+        return super.mouseClicked(event, unused);
+    }
+
+    @Override
+    public void mouseMoved(double mouseX, double mouseY) {
+        // Track hover for the fixed bottom coords readout (world position under the cursor).
+        // NOTE: do NOT pan here. Panning is driven by mouseDragged (button held) so that
+        // merely moving the mouse after a click does not drag the map around; a pure
+        // click selects a POI (finalized in mouseReleased).
+        hoverMouseX = (int) mouseX;
+        hoverMouseY = (int) mouseY;
+        if (frameCount % 10 == 0) {
+            System.out.println("[WorldMap][mouse] moved to " + (int) mouseX + "," + (int) mouseY);
+        }
+        hoveredButton = -1;
+        int sh3 = screenH > 0 ? screenH : Minecraft.getInstance().getWindow().getGuiScaledHeight();
+        int sidebarBottom3 = Math.min(uiSidebarBottom, sh3 - 24);
+        if (mouseX >= uiSidebarX && mouseX < uiSidebarRight
+                && mouseY >= uiSidebarY && mouseY < sidebarBottom3) {
+            for (int i = 0; i < listButtons.size(); i++) {
+                var btn = listButtons.get(i);
+                if (mouseX >= btn.x0 && mouseX < btn.x1 && mouseY >= btn.y0 && mouseY < btn.y1) {
+                    // btn.index = -20000 - ci where ci is the cluster index; recover ci.
+                    hoveredButton = -20000 - btn.index;
+                    break;
+                }
+            }
+        }
+        super.mouseMoved(mouseX, mouseY);
+    }
+
+    // ---- Helpers ----
+
+    private static int apply(ToDoubleFunction<Double> f, double v) {
+        return (int) f.applyAsDouble(v);
+    }
+
+    /** Returns the villager (custom name or profession) who claims this POI, so a bed or
+     *  jobsite shows "Elena's Bed" / "Toolsmith Job Site" instead of just "BED"/"JOB".
+     *  Returns null when nothing claims it or no villager matches the position. */
+    private String claimantFor(ClientMapData data, MapPayload.PoiRecord poi) {
+        if (poi.claimed() != 1) return null;
+        String type = poi.type();
+        int px = (int) Math.round(poi.x()), pz = (int) Math.round(poi.z());
+        for (var v : data.villagers) {
+            String prof = data.villagerName(v);
+            if (type.startsWith("bed")) {
+                if (v.bedX() != null && (int) Math.round(v.bedX()) == px && (int) Math.round(v.bedZ()) == pz) return prof;
+            } else if (type.startsWith("job")) {
+                if (v.jobX() != null && (int) Math.round(v.jobX()) == px && (int) Math.round(v.jobZ()) == pz) return prof;
+            } else if (type.startsWith("bell")) {
+                if (v.bellX() != null && (int) Math.round(v.bellX()) == px && (int) Math.round(v.bellZ()) == pz) return prof;
+            }
+        }
+        return null;
+    }
+
+    /** Returns the VillagerRecord that claims this POI (matching bed/job/bell position), or null. */
+    private MapPayload.VillagerRecord claimingVillager(ClientMapData data, MapPayload.PoiRecord poi) {
+        if (poi.claimed() != 1) return null;
+        String type = poi.type();
+        int px = (int) Math.round(poi.x()), pz = (int) Math.round(poi.z());
+        for (var v : data.villagers) {
+            if (type.startsWith("bed")) {
+                if (v.bedX() != null && (int) Math.round(v.bedX()) == px && (int) Math.round(v.bedZ()) == pz) return v;
+            } else if (type.startsWith("job")) {
+                if (v.jobX() != null && (int) Math.round(v.jobX()) == px && (int) Math.round(v.jobZ()) == pz) return v;
+            } else if (type.startsWith("bell")) {
+                if (v.bellX() != null && (int) Math.round(v.bellX()) == px && (int) Math.round(v.bellZ()) == pz) return v;
+            }
+        }
+        return null;
+    }
+
+    /** True if this villager has a claimed POI of the given type prefix (bed/job/bell). */
+    private boolean villagerHasClaimedPoi(ClientMapData data, MapPayload.VillagerRecord v, String typePrefix) {
+        for (var p : data.uniquePois) {
+            if (p.type().startsWith(typePrefix) && p.claimed() == 1) {
+                var cv = claimingVillager(data, p);
+                if (cv != null && cv.equals(v)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static String labelShort(MapPayload.PoiRecord poi) {
+        return labelShort(poi, null);
+    }
+
+    private static String labelShort(MapPayload.PoiRecord poi, String claimant) {
+        String base;
+        if (poi.type().startsWith("bed")) base = claimant != null ? claimant + "'s Bed" : "BED";
+        else if (poi.type().startsWith("job")) base = claimant != null ? claimant + " Job Site" : "JOB";
+        else if (poi.type().startsWith("bell")) base = claimant != null ? claimant + "'s Bell" : "BELL";
+        else base = poi.type();
+        return base;
+    }
+
+    private static String linkShort(ClientMapData.PoiLink lk) {
+        return labelShort(lk.a()) + "↔" + labelShort(lk.b());
+    }
+
+    private static int poiColor(MapPayload.PoiRecord poi) {
+        // Distinct color per POI type so beds, jobsites, bells read differently on the map.
+        if (poi.type().startsWith("bell")) return poi.claimed() == 1 ? 0xFFFFD700 : 0xFF888888;
+        if (poi.type().startsWith("bed")) return poi.claimed() == 1 ? 0xFF5AB0FF : 0xFF2F5F8F;
+        return poi.claimed() == 1 ? 0xFFE0A860 : 0xFF6F5430;
+    }
+
+    /** Distinct villager dot color (green) so villagers stand apart from POIs. */
+    private static int villagerColor(boolean selected, boolean maxCommute) {
+        if (selected) return 0xFFFFFF00;    // bright yellow = selected
+        if (maxCommute) return 0xFFFF2020;   // red = longest commute
+        return 0xFF00FF00;                    // green = ordinary villager
+    }
+
+    private static int clusterColor(Cluster cl) {
+        if (cl.bells() > 0) return 0xFFFFD700;
+        if (cl.beds() > 0) return 0xFF5AB0FF;
+        if (cl.jobs() > 0) return 0xFFE0A860;
+        return 0xFF999999;
+    }
+
+    private static void drawLegendSwatch(MapCanvas canvas, int x, int y, int color) {
+        canvas.fill(x, y, x + 8, y + 8, color);
+        canvas.outline(x, y, x + 8, y + 8, 0xFF000000);
+    }
+
+    private static void drawLine(MapCanvas canvas, int x1, int y1, int x2, int y2, int color) {
+        int dx = Math.abs(x2 - x1), dy = Math.abs(y2 - y1);
+        int steps = Math.max(dx, dy);
+        if (steps == 0) return;
+        for (int i = 0; i <= steps; i += 3) {
+            int x = x1 + (x2 - x1) * i / steps;
+            int y = y1 + (y2 - y1) * i / steps;
+            canvas.fill(x, y, x + 1, y + 1, color);
+        }
+    }
+
+    private void drawCircleOutline(MapCanvas canvas, int cx, int cy, int r, int color) {
+        // Tiny radii (POI dots): draw a thin black border around the edge so the colored
+        // fill underneath stays visible — a full fill would overwrite the dot color.
+        if (r <= 4) {
+            canvas.fill(cx - 1, cy - 1, cx + 2, cy, color);      // top edge
+            canvas.fill(cx - 1, cy + 1, cx + 2, cy + 2, color);  // bottom edge
+            canvas.fill(cx - 1, cy, cx, cy + 1, color);          // left edge
+            canvas.fill(cx + 1, cy, cx + 2, cy + 1, color);      // right edge
+            return;
+        }
+        // Plot points around the circle instead of stepping pixel-by-pixel:
+        // each segment was previously one drawLine (~steps/2 fill calls), so a
+        // bell ring (r≈180px) cost ~500+ fill calls. Segment count is the single
+        // source of truth in RenderCostModel so the offline model matches.
+        int segments = RenderCostModel.ringSegments(r);
+        for (int i = 0; i < segments; i++) {
+            double a = 2 * Math.PI * i / segments;
+            int px = cx + (int) Math.round(r * Math.cos(a));
+            int py = cy + (int) Math.round(r * Math.sin(a));
+            canvas.fill(px, py, px + 1, py + 1, color);
+            ringSegmentsThisFrame++;
+        }
+    }
+
+    private void drawThickRing(MapCanvas canvas, int cx, int cy, int r, int color) {
+        // Single pass now: the old 3 concentric passes tripled the fill count (3 x
+        // circumference) which dominated frame time (ringSegs=3-6 per fps at 2-5 fps).
+        // A single bright stroke is still clearly visible over terrain.
+        drawCircleOutline(canvas, cx, cy, r, color);
+    }
+
+    /** Approximates a filled circle with horizontal 1px scanline fills. */
+    private static void drawFilledCircle(MapCanvas canvas, int cx, int cy, int r, int color) {
+        // Tiny radii (POI dots) collapse to one fill instead of ~9 scanline fills.
+        if (r <= 2) {
+            canvas.fill(cx - 1, cy - 1, cx + 2, cy + 2, color);
+            return;
+        }
+        for (int dy = -r; dy <= r; dy++) {
+            int dx = (int) Math.sqrt(Math.max(0, r * r - dy * dy));
+            canvas.fill(cx - dx, cy + dy, cx + dx + 1, cy + dy + 1, color);
+        }
+    }
+
+    // Legacy name kept for call sites; draws a thick 3-pass ring (bell rings).
+    private void drawRing(MapCanvas canvas, int cx, int cy, int r, int color) {
+        drawThickRing(canvas, cx, cy, r, color);
+    }
+
+    /** Records overlay {@code fill()} ops (map-relative, clipped to the panel) for
+     *  baking into the terrain texture: instead of drawing POI/village dots, links and
+     *  bell rings per-frame, drawMapOverlays() emits them here at rebuild time and
+     *  rebuildTerrainTexture() composites them into the texture. Text/blit are no-ops
+     *  (labels stay per-frame). */
+    private final class OverlayRecorder implements MapCanvas {
+        int bLeft, bTop, bRight, bBottom;
+
+        @Override
+        public void fill(int x1, int y1, int x2, int y2, int color) {
+            if (x2 <= bLeft || x1 >= bRight || y2 <= bTop || y1 >= bBottom) return;
+            int cx0 = Math.max(x1, bLeft) - bLeft, cy0 = Math.max(y1, bTop) - bTop;
+            int cx1 = Math.min(x2, bRight) - bLeft, cy1 = Math.min(y2, bBottom) - bTop;
+            terrainOverlayCache.add(new int[]{cx0, cy0, cx1, cy1, color});
+        }
+
+        @Override
+        public void outline(int x1, int y1, int x2, int y2, int color) {
+            // 1px stroke as four thin fills (the overlay path doesn't use outline,
+            // but keep it correct anyway).
+            fill(x1, y1, x2, Math.min(y2, y1 + 1), color);
+            fill(x1, Math.max(y1, y2 - 1), x2, y2, color);
+            fill(x1, y1, Math.min(x2, x1 + 1), y2, color);
+            fill(Math.max(x1, x2 - 1), y1, x2, y2, color);
+        }
+
+        @Override
+        public void text(Font font, String text, int x, int y, int color, boolean shadow) {
+            // No-op: labels stay per-frame and can't be baked without the font atlas.
+        }
+
+        @Override
+        public void textScaled(Font font, String text, int x, int y, int color, boolean shadow, float scale) {
+            // No-op: labels stay per-frame.
+        }
+
+        @Override
+        public void blit(net.minecraft.resources.Identifier texture, int left, int top, int right, int bottom) {
+            // No-op.
+        }
+    }
+
+    // ---- Helper class: cluster of POIs ----
+    private record Cluster(String name, double centerX, double centerZ,
+                           List<MapPayload.PoiRecord> members,
+                           int beds, int jobs, int bells) {
+        public int size() { return members.size(); }
+        public boolean curated() { return false; }
+    }
+
+    /** A clickable button in the sidebar list. */
+    private record PoiButton(int x0, int y0, int x1, int y1, int index, MapPayload.PoiRecord poi) {}
+
+    /** A legend entry. */
+    private record LegendEntry(int color, String label) {}
+
+    // Workaround holder for passing int by reference in renderVillageList/renderVillagerList
+    private static int ref(int v) { return v; }
+}

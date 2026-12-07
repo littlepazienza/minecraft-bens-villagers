@@ -1,4 +1,4 @@
-# Minecraft World Map — Fabric Mod (26.3)
+# Bens Villagers — Fabric Mod (26.3)
 
 Press **M** for an in-game top-down world map: villagers, claimed beds, jobsites,
 bells, and the bed→jobsite commute line. Works in **single-player and multiplayer**
@@ -24,9 +24,9 @@ VillagerEntity                          MapHudRenderer
 
 - `MapPayload` — the packet record (villagers + POIs) with a `PacketCodec`
 - `MapNetworking` — registers the payload type for S2C
-- `MinecraftWorldMapServer` — on player join, gathers and sends the snapshot
+- `BensVillagersServer` — on player join, gathers and sends the snapshot
 - `ServerMapGatherer` — reads villager brain memories + builds the payload
-- `MinecraftWorldMapMod` — client init: keybind M, packet receiver, HUD register
+- `BensVillagersMod` — client init: keybind M, packet receiver, HUD register
 - `ClientMapData` — client-side cache of the last snapshot
 - `MapHudRenderer` — draws the map overlay
 
@@ -46,12 +46,12 @@ VillagerEntity                          MapHudRenderer
 Easiest: use the official Fabric example mod template and copy our `src/` over it.
 
 ```bash
-git clone https://github.com/FabricMC/fabric-example-mod.git minecraft-world-map
-cd minecraft-world-map
+git clone https://github.com/FabricMC/fabric-example-mod.git bens-villagers
+cd bens-villagers
 ```
 
 Then **replace**:
-- `src/main/java/` with the files in this folder's `src/main/java/minecraftworldmap/`
+- `src/main/java/` with the files in this folder's `src/main/java/bensvillagers/`
 - `src/main/resources/fabric.mod.json` with our `fabric.mod.json`
 - `build.gradle` — either keep the template's `build.gradle` and just add our
   dependencies, or use ours (you may need to adjust `minecraft`, `mappings`,
@@ -75,7 +75,7 @@ If your 26.3 install uses different exact versions, update these to match
 ./gradlew build
 ```
 
-The JAR lands in `build/libs/minecraft-world-map-1.0.0.jar`.
+The JAR lands in `build/libs/bens-villagers-1.0.0.jar`.
 
 ### 5. Run a dev client (recommended for testing)
 
@@ -91,7 +91,7 @@ The Gradle template gives you run configs:
 
 ### 6. Install into your real game (optional)
 
-Drop `build/libs/minecraft-world-map-1.0.0.jar` **and** `fabric-api-0.160.6+26.3.jar`
+Drop `build/libs/bens-villagers-1.0.0.jar` **and** `fabric-api-0.160.6+26.3.jar`
 into `.minecraft/mods/`.
 
 ---

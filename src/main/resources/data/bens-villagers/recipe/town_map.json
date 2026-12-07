@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "P": "#minecraft:planks",
+    "I": "minecraft:iron_ingot",
+    "M": "minecraft:map"
+  },
+  "pattern": [
+    "PIP",
+    "IMI",
+    "PIP"
+  ],
+  "result": {
+    "id": "bens-villagers:town_map"
+  }
+}
