@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "id": "minecraft_world_map",
+  "id": "bens-villagers",
   "version": "1.0.0",
-  "name": "Minecraft World Map",
+  "name": "Bens Villagers",
   "description": "Press M for an in-game world map (villagers, beds, jobsites, bells). Works singleplayer AND multiplayer via server sync.",
-  "authors": ["You"],
+  "authors": ["Ben Pazienza"],
   "environment": "*",
   "entrypoints": {
-    "client": ["minecraftworldmap.MinecraftWorldMapMod"],
-    "main": ["minecraftworldmap.MinecraftWorldMapServer"]
+    "client": ["bensvillagers.BensVillagersMod"],
+    "main": ["bensvillagers.BensVillagersServer"]
   },
   "depends": {
     "fabricloader": ">=0.20.1",

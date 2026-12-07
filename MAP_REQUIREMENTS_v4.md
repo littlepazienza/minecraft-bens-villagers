@@ -43,11 +43,11 @@
 4. No test coverage for the sync gating, client fast path, or the new `MapViewPayload` codec.
 
 ### Fixes applied
-- **`MapViewPayload` (client→server, `boolean open`)**: client tells the server when the map opens/closes (M-key toggle + OpenMapPayload). Registered serverbound in `MapNetworking`; handled in `MinecraftWorldMapServer` tracking `openMapPlayers` UUIDs. Logging: `[WorldMap] map view OPEN/CLOSED for <player>` and `[WorldMap] CLIENT map view OPEN/CLOSED`.
+- **`MapViewPayload` (client→server, `boolean open`)**: client tells the server when the map opens/closes (M-key toggle + OpenMapPayload). Registered serverbound in `MapNetworking`; handled in `BensVillagersServer` tracking `openMapPlayers` UUIDs. Logging: `[WorldMap] map view OPEN/CLOSED for <player>` and `[WorldMap] CLIENT map view OPEN/CLOSED`.
 - **Server sync gating**: re-sync interval 20→40 ticks (2s) and skipped entirely when `openMapPlayers` is empty; only streams to players with the map open.
 - **Biome name cache**: `ServerMapGatherer` takes a `Map<Integer,String> biomeNameCache` (lives on server); biome default names computed once per village id via `computeIfAbsent` — kills per-second biome reads + log spam.
 - **Client fast path**: `ClientMapData.set()` skips the O(n²) link/connectivity/counts rebuild when POI structure (type + rounded position, in order) is unchanged vs previous payload; only refreshes villagers, `villagerCommutes`, villager→village assignment, and names. Tracks `structureInitialized` so the first-ever payload always does a full build. Logging: `[WorldMap][client] payload fast-path`.
-- **Block polish**: `TownMapBlock` now uses `SoundType.WOOD`, strength(2.0f, 3.0f), and is added to the `minecraft:mineable/axe` tag (axes mine fastest — wood efficiency). Added `data/minecraft_world_map/loot_table/blocks/town_map.json` so the block drops itself when broken (survives explosion). Regenerated `town_map_side.png`/`town_map_bottom.png` as oak-plank wood texture (horizontal seams + vertical grain + knots) instead of flat plain color.
+- **Block polish**: `TownMapBlock` now uses `SoundType.WOOD`, strength(2.0f, 3.0f), and is added to the `minecraft:mineable/axe` tag (axes mine fastest — wood efficiency). Added `data/bens-villagers/loot_table/blocks/town_map.json` so the block drops itself when broken (survives explosion). Regenerated `town_map_side.png`/`town_map_bottom.png` as oak-plank wood texture (horizontal seams + vertical grain + knots) instead of flat plain color.
 
 ### Tests added (all pass, 28 total)
 - `MapPayloadCodecTest.mapViewPayloadRoundTrip` — open + closed codec round-trip.
@@ -95,7 +95,7 @@
 
 ### Fixes applied
 - **`NameChangePayload` (client→server)**: `kind` (1 village / 2 villager / 3 group) + target (id / uuid / cluster key) + name. Registered serverbound in `MapNetworking`.
-- **Server handler** (`MinecraftWorldMapServer`): persists the name to `VillageStore`, then re-broadcasts the full `MapPayload` to every player with the map open — so the rename appears on all clients and survives restarts. Logging: `[WorldMap] NAME village/group/villager ... edited by <player>` and `[WorldMap] NAME broadcast: sent N villagers to <player>`.
+- **Server handler** (`BensVillagersServer`): persists the name to `VillageStore`, then re-broadcasts the full `MapPayload` to every player with the map open — so the rename appears on all clients and survives restarts. Logging: `[WorldMap] NAME village/group/villager ... edited by <player>` and `[WorldMap] NAME broadcast: sent N villagers to <player>`.
 - **`MapPayload`**: added `Map<String, String> clusterNames` field (server→client). `VillageStore` gained a `clusterNames` map persisted as `cluster.<key>=<name>` in `worldmap_names.properties`.
 - **Client**: `ClientMapData.set()` now applies server `clusterNames` (and village/villager names) with `put` (server authoritative) so every player's renames propagate. `MapScreen` sends `NameChangePayload` on naming commit.
 - **Sidebar font scaling**: `sidebarText` now shrinks text with per-frame `sidebarTextScale` (=`uiScale`), and row heights (group rows, villager cards, header, tabs, search) scale with `uiScale` so the same entry count fits on any display.

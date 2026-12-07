@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "up": "bens-villagers:block/town_map",
+    "down": "bens-villagers:block/town_map_bottom",
+    "north": "bens-villagers:block/town_map_side",
+    "south": "bens-villagers:block/town_map_side",
+    "east": "bens-villagers:block/town_map_side",
+    "west": "bens-villagers:block/town_map_side",
+    "particle": "bens-villagers:block/town_map_side"
+  }
+}

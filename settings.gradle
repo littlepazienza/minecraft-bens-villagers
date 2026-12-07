@@ -6,4 +6,4 @@ pluginManagement {
     }
 }
 
-rootProject.name = "minecraft-world-map"
+rootProject.name = "bens-villagers"

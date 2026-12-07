@@ -1,6 +1,6 @@
-# Minecraft World Map Mod — Requirements (from HTML legacy)
+# Bens Villagers Mod — Requirements (from HTML legacy)
 
-Source of truth: `minecraft_world_map.html` (fullscreen canvas village map), `village_template.html`, `build_map.py`, `scan_villagers.py`.
+Source of truth: `bens-villagers.html` (fullscreen canvas village map), `village_template.html`, `build_map.py`, `scan_villagers.py`.
 
 ## Core principle
 
