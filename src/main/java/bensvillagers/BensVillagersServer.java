@@ -88,13 +88,28 @@ public class BensVillagersServer implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(MapViewPayload.TYPE, (payload, context) -> {
             context.server().execute(() -> {
                 UUID id = context.player().getUUID();
+                String who = context.player().getName().getString();
                 if (payload.open()) {
                     openMapPlayers.add(id);
-                    Log.event("map view OPEN for " + context.player().getName().getString()
+                    Log.event("[mapflow] server: map view OPEN for " + who
                             + " (" + id + ") — will stream map data");
+                    // Send a full snapshot IMMEDIATELY instead of waiting for the next
+                    // 2s re-sync tick, so the first terrain view is fully populated the
+                    // moment the map opens (no need to click the block again).
+                    try {
+                        ServerLevel world = context.server().overworld();
+                        if (world != null) {
+                            MapPayload snapshot = gatherAndSend(world, context.player());
+                            Log.event("[mapflow] server: initial snapshot sent to " + who + " ("
+                                    + snapshot.villagers().size() + " villagers, "
+                                    + snapshot.pois().size() + " POIs)");
+                        }
+                    } catch (Throwable t) {
+                        Log.eventError("[mapflow] server: initial snapshot FAILED for " + who, t);
+                    }
                 } else {
                     openMapPlayers.remove(id);
-                    Log.event("map view CLOSED for " + context.player().getName().getString()
+                    Log.event("[mapflow] server: map view CLOSED for " + who
                             + " (" + id + ") — stopping map updates");
                 }
             });
