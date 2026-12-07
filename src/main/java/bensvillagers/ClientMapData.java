@@ -53,9 +53,12 @@ public class ClientMapData {
     // Custom user names, keyed by stable village signature (rounded center) and villager UUID.
     public Map<String, String> villageNames = new HashMap<>();
     public Map<UUID, String> villagerNames = new HashMap<>();
-    // Custom names for map groups/clusters, keyed by rounded cluster center "cx,cz" so the
-    // edit survives cluster recomputation (clusters are rebuilt from scratch every payload).
-    public Map<String, String> clusterNames = new HashMap<>();
+    // Custom names for map groups/regions, keyed by stable region UUID. Server
+    // ships RegionRecord.name as authoritative; client holds optimistic overrides
+    // until the server acks persistence.
+    public Map<UUID, String> regionNames = new HashMap<>();
+    // Server-owned region definitions (center + radius + name), keyed by UUID.
+    public Map<UUID, RegionRecord> regionRecords = new HashMap<>();
     // Currently selected village (id indexes into `villages`), -1 = none / auto.
     public int selectedVillageId = -1;
     private boolean namesLoaded = false;
@@ -79,6 +82,7 @@ public class ClientMapData {
         deadEnds.clear();
         villages.clear();
         defaultVillageNames.clear();
+        regionRecords.clear();
         selectedVillageId = -1;
         totalBeds = 0;
         totalJobs = 0;
@@ -137,9 +141,10 @@ public class ClientMapData {
             payload.villagerNames().forEach((uuid, name) -> {
                 if (!NameSync.isPendingVillager(uuid)) villagerNames.put(uuid, name);
             });
-            payload.clusterNames().forEach((key, name) -> {
-                if (!NameSync.isPendingCluster(key)) clusterNames.put(key, name);
+            payload.regionRecords().forEach((id, record) -> {
+                if (!NameSync.isPendingRegion(id)) regionNames.put(id, record.name());
             });
+            payload.regionRecords().forEach(regionRecords::put);
             Log.d("[WorldMap][client] payload fast-path: villagers="
                     + payload.villagers().size() + " pois=" + payload.pois().size()
                     + " (connectivity rebuild skipped)");
@@ -194,9 +199,10 @@ public class ClientMapData {
         payload.villagerNames().forEach((uuid, name) -> {
             if (!NameSync.isPendingVillager(uuid)) villagerNames.put(uuid, name);
         });
-        payload.clusterNames().forEach((key, name) -> {
-            if (!NameSync.isPendingCluster(key)) clusterNames.put(key, name);
+        payload.regionRecords().forEach((id, record) -> {
+            if (!NameSync.isPendingRegion(id)) regionNames.put(id, record.name());
         });
+        payload.regionRecords().forEach(regionRecords::put);
     }
 
     private void computeConnectivity() {
@@ -419,7 +425,18 @@ public class ClientMapData {
                     String value = line.substring(eq + 1);
                     if (key.startsWith("village.")) villageNames.put(key.substring(8), value);
                     else if (key.startsWith("villager.")) villagerNames.put(UUID.fromString(key.substring(9)), value);
-                    else if (key.startsWith("cluster.")) clusterNames.put(key.substring(8), value);
+                    else if (key.startsWith("region.")) {
+                        // key = region.<uuid>.name | .cx | .cz | .radius
+                        String rest = key.substring(7);
+                        int dot = rest.indexOf('.');
+                        if (dot < 0) continue;
+                        String uuidStr = rest.substring(0, dot);
+                        String field = rest.substring(dot + 1);
+                        try {
+                            UUID id = UUID.fromString(uuidStr);
+                            if (field.equals("name")) regionNames.put(id, value);
+                        } catch (IllegalArgumentException ignored) {}
+                    }
                 }
             }
         } catch (IOException | IllegalArgumentException ignored) {
@@ -436,7 +453,7 @@ public class ClientMapData {
                 w.write("# bens-villagers custom village/villager/cluster names\n");
                 for (var e : villageNames.entrySet()) w.write("village." + e.getKey() + "=" + e.getValue() + "\n");
                 for (var e : villagerNames.entrySet()) w.write("villager." + e.getKey() + "=" + e.getValue() + "\n");
-                for (var e : clusterNames.entrySet()) w.write("cluster." + e.getKey() + "=" + e.getValue() + "\n");
+                for (var e : regionNames.entrySet()) w.write("region." + e.getKey() + ".name=" + e.getValue() + "\n");
             }
         } catch (IOException ignored) {}
     }
@@ -453,27 +470,23 @@ public class ClientMapData {
         saveNames();
     }
 
-    /** Stable cluster key from its rounded center position (clusters are recomputed each payload). */
-    public static String clusterKey(double cx, double cz) {
-        return Math.round(cx) + "," + Math.round(cz);
-    }
-
-    /** Resolved display name for a cluster/group (custom override, else the computed cluster label). */
-    public String clusterName(String key, String computed) {
-        String custom = clusterNames.get(key);
+    /** Resolved display name for a region/group (client custom override, else server-default name). */
+    public String regionName(UUID id, String defaultName) {
+        String custom = regionNames.get(id);
         if (custom != null && !custom.isEmpty()) return custom;
-        return computed;
+        return defaultName;
     }
 
-    /** True if this cluster/group has a user-set custom name (so counts should not be appended). */
-    public boolean hasCustomClusterName(String key) {
-        String custom = clusterNames.get(key);
+    /** True if this region/group has a user-set custom name (pending or persisted). */
+    public boolean hasRegion(UUID id) {
+        String custom = regionNames.get(id);
         return custom != null && !custom.isEmpty();
     }
 
-    public void setClusterName(String key, String name) {
-        if (name == null || name.isEmpty()) clusterNames.remove(key);
-        else clusterNames.put(key, name);
+    /** Optimistically set a region name client-side; persisted to server via NameChange-style flow. */
+    public void setRegionName(UUID id, String name) {
+        if (name == null || name.isEmpty()) regionNames.remove(id);
+        else regionNames.put(id, name);
         saveNames();
     }
 }

@@ -5,24 +5,40 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Server-side persistence of village + villager custom names.
+ * Server-side persistence of village / villager / region names and region
+ * definitions.
  *
- * Stored per-world under the server save folder so names are authoritative on
- * the server and shipped to every client via {@link MapPayload}. Null-safe when
- * the path can't be created (e.g. unit tests).
+ * <p>Stored per-world in {@code worldmap_names.properties} next to the world save
+ * as the single source of truth for named map entities:
+ * <pre>
+ *   village.<id>=...
+ *   villager.<uuid>=...
+ *   region.<uuid>.name=...
+ *   region.<uuid>.cx=...
+ *   region.<uuid>.cz=...
+ *   region.<uuid>.radius=...
+ * </pre>
+ * The file is plain text and hand-editable: rename, move (cx/cz), or resize
+ * (radius) a region by editing its lines, then restart (or reload) the server.
+ *
+ * <p>This is the ONLY class that writes {@code worldmap_names.properties}, so
+ * village, villager, and region data can never clobber each other.
+ *
+ * <p>Null-safe when the path can't be created (e.g. unit tests).
  */
 public class VillageStore {
     private final Path path;
     private final Map<Integer, String> villageNames = new HashMap<>();
     private final Map<UUID, String> villagerNames = new HashMap<>();
-    /** Cluster key -> custom name. Cluster keys are deterministic per-client (clusterKey),
-     *  so all clients looking at the same POI set see the same group name. */
-    private final Map<String, String> clusterNames = new HashMap<>();
+    /** Region id -> region definition (center + radius + name). */
+    private final Map<UUID, RegionRecord> regions = new HashMap<>();
     private boolean loaded = false;
 
     public VillageStore(Path path) {
@@ -30,20 +46,11 @@ public class VillageStore {
         Log.event("VillageStore initialized -> path=" + path);
     }
 
+    /* ---------- village names ---------- */
+
     public String villageName(int id) {
         load();
         return villageNames.getOrDefault(id, null);
-    }
-
-    public String villagerName(UUID uuid) {
-        load();
-        return villagerNames.getOrDefault(uuid, null);
-    }
-
-    /** Custom cluster name, or null if none set. */
-    public String clusterName(String key) {
-        load();
-        return clusterNames.getOrDefault(key, null);
     }
 
     public boolean setVillageName(int id, String name) {
@@ -53,6 +60,13 @@ public class VillageStore {
         return save();
     }
 
+    /* ---------- villager names ---------- */
+
+    public String villagerName(UUID uuid) {
+        load();
+        return villagerNames.getOrDefault(uuid, null);
+    }
+
     public boolean setVillagerName(UUID uuid, String name) {
         load();
         if (name == null || name.isEmpty()) villagerNames.remove(uuid);
@@ -60,27 +74,38 @@ public class VillageStore {
         return save();
     }
 
-    public boolean setClusterName(String key, String name) {
+    /* ---------- region definitions ---------- */
+
+    public RegionRecord region(UUID id) {
         load();
-        if (name == null || name.isEmpty()) clusterNames.remove(key);
-        else clusterNames.put(key, name);
+        return regions.get(id);
+    }
+
+    public List<RegionRecord> allRegions() {
+        load();
+        return new ArrayList<>(regions.values());
+    }
+
+    public int regionCount() {
+        load();
+        return regions.size();
+    }
+
+    /** Create or update a region. Returns true if persisted. */
+    public boolean setRegion(RegionRecord region) {
+        load();
+        regions.put(region.id(), region);
         return save();
     }
 
-    public Map<Integer, String> villageNames() {
+    /** Remove a region. Returns true if persisted. */
+    public boolean removeRegion(UUID id) {
         load();
-        return Map.copyOf(villageNames);
+        boolean had = regions.remove(id) != null;
+        return had && save();
     }
 
-    public Map<UUID, String> villagerNames() {
-        load();
-        return Map.copyOf(villagerNames);
-    }
-
-    public Map<String, String> clusterNames() {
-        load();
-        return Map.copyOf(clusterNames);
-    }
+    /* ---------- persistence (single file owner) ---------- */
 
     private void load() {
         if (loaded) return;
@@ -93,11 +118,11 @@ public class VillageStore {
             Log.event("VillageStore.load -> no names file at " + path + " (first run)");
             return;
         }
-        int v = 0, vil = 0, c = 0;
+        int v = 0, vil = 0, r = 0;
         try {
-            try (BufferedReader r = Files.newBufferedReader(path)) {
+            try (BufferedReader reader = Files.newBufferedReader(path)) {
                 String line;
-                while ((line = r.readLine()) != null) {
+                while ((line = reader.readLine()) != null) {
                     line = line.trim();
                     if (line.isEmpty() || line.startsWith("#")) continue;
                     int eq = line.indexOf('=');
@@ -114,15 +139,37 @@ public class VillageStore {
                             villagerNames.put(UUID.fromString(key.substring(9)), value);
                             vil++;
                         } catch (IllegalArgumentException ignored) {}
-                    } else if (key.startsWith("cluster.")) {
-                        clusterNames.put(key.substring(8), value);
-                        c++;
+                    } else if (key.startsWith("region.")) {
+                        // key = region.<uuid>.name | .cx | .cz | .radius
+                        String rest = key.substring(7);
+                        int dot = rest.indexOf('.');
+                        if (dot < 0) continue;
+                        String uuidStr = rest.substring(0, dot);
+                        String field = rest.substring(dot + 1);
+                        try {
+                            UUID id = UUID.fromString(uuidStr);
+                            RegionRecord cur = regions.getOrDefault(
+                                    id, new RegionRecord(id, "Area", 0, 0, RegionRecord.DEFAULT_RADIUS));
+                            switch (field) {
+                                case "name" ->
+                                        cur = new RegionRecord(id, value, cur.centerX(), cur.centerZ(), cur.radius());
+                                case "cx" ->
+                                        cur = new RegionRecord(id, cur.name(), Double.parseDouble(value), cur.centerZ(), cur.radius());
+                                case "cz" ->
+                                        cur = new RegionRecord(id, cur.name(), cur.centerX(), Double.parseDouble(value), cur.radius());
+                                case "radius" ->
+                                        cur = new RegionRecord(id, cur.name(), cur.centerX(), cur.centerZ(), Double.parseDouble(value));
+                                default -> {}
+                            }
+                            regions.put(id, cur);
+                            if (field.equals("name")) r++;
+                        } catch (IllegalArgumentException ignored) {}
                     }
                 }
             }
         } catch (IOException ignored) {}
-        Log.event("VillageStore.loaded from " + path + " -> " + v
-                + " village names, " + vil + " villager names, " + c + " group names");
+        Log.event("VillageStore.loaded from " + path + " -> " + villageNames.size()
+                + " village names, " + villagerNames.size() + " villager names, " + regions.size() + " regions");
     }
 
     private boolean save() {
@@ -131,17 +178,30 @@ public class VillageStore {
             return false;
         }
         try {
-            int v = 0, vil = 0, c = 0;
             if (path.getParent() != null) Files.createDirectories(path.getParent());
+            int v = 0, vil = 0, r = 0;
             try (BufferedWriter w = Files.newBufferedWriter(path)) {
                 w.write("# bens-villagers custom village/villager/group names (server)\n");
-                for (var e : villageNames.entrySet()) { w.write("village." + e.getKey() + "=" + e.getValue() + "\n"); v++; }
-                for (var e : villagerNames.entrySet()) { w.write("villager." + e.getKey() + "=" + e.getValue() + "\n"); vil++; }
-                for (var e : clusterNames.entrySet()) { w.write("cluster." + e.getKey() + "=" + e.getValue() + "\n"); c++; }
+                for (var e : villageNames.entrySet()) {
+                    w.write("village." + e.getKey() + "=" + e.getValue() + "\n");
+                    v++;
+                }
+                for (var e : villagerNames.entrySet()) {
+                    w.write("villager." + e.getKey() + "=" + e.getValue() + "\n");
+                    vil++;
+                }
+                for (var e : regions.entrySet()) {
+                    RegionRecord reg = e.getValue();
+                    w.write("region." + e.getKey() + ".name=" + reg.name() + "\n");
+                    w.write("region." + e.getKey() + ".cx=" + reg.centerX() + "\n");
+                    w.write("region." + e.getKey() + ".cz=" + reg.centerZ() + "\n");
+                    w.write("region." + e.getKey() + ".radius=" + reg.radius() + "\n");
+                    r++;
+                }
                 w.flush();
             }
             Log.event("VillageStore.saved -> " + path + " (" + v
-                    + " village, " + vil + " villager, " + c + " group names)");
+                    + " village, " + vil + " villager, " + r + " region entries)");
             return true;
         } catch (IOException e) {
             Log.eventError("VillageStore.save FAILED -> " + path, e);

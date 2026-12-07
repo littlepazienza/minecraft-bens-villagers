@@ -39,6 +39,9 @@ public class ServerMapGatherer {
     /** Biome default name per village id — village centers never move, so compute once. */
     private final Map<Integer, String> biomeNameCache;
 
+    /** Max blocks from a POI to a region center to assign it to that region. */
+    private static final double REGION_ASSIGN_RANGE = 64.0;
+
     public ServerMapGatherer(ServerLevel world, VillageStore names, Map<Integer, String> biomeNameCache) {
         this.world = world;
         this.names = names;
@@ -112,6 +115,38 @@ public class ServerMapGatherer {
         }
         pois = new ArrayList<>(dedupedPois.values());
 
+        // ---- Server-maintained regions (groups) ----
+        // Regions are durable, UUID-keyed groupings maintained by the server.
+        // Each POI is assigned to the nearest region center within range; POIs
+        // farther than REGION_ASSIGN_RANGE from every region spawn a new region
+        // with a fresh UUID. Regions are never auto-removed or auto-moved — only
+        // edited by a user (rename / recenter / resize) — so group identity is
+        // stable across POI churn and server restarts.
+        List<RegionRecord> regions = new ArrayList<>(names.allRegions());
+        int nextAreaNum = regions.size() + 1;
+        for (var p : pois) {
+            RegionRecord nearest = null;
+            double bestD = Double.MAX_VALUE;
+            for (var reg : regions) {
+                double d = Math.hypot(p.x() - reg.centerX(), p.z() - reg.centerZ());
+                if (d <= REGION_ASSIGN_RANGE && d < bestD) {
+                    bestD = d;
+                    nearest = reg;
+                }
+            }
+            if (nearest == null) {
+                UUID id = UUID.randomUUID();
+                RegionRecord reg = new RegionRecord(
+                        id, RegionRecord.defaultName(nextAreaNum++), p.x(), p.z(),
+                        RegionRecord.DEFAULT_RADIUS);
+                names.setRegion(reg); // persists to worldmap_names.properties
+                regions.add(reg);
+                Log.event("REGION created id=" + id + " name='" + reg.name()
+                        + "' center=" + Math.round(p.x()) + "," + Math.round(p.z())
+                        + " radius=" + reg.radius());
+            }
+        }
+
         // ---- Server-computed villages + names ----
         List<VillageComputer.Village> vills = VillageComputer.compute(pois, records);
         Map<Integer, String> villageNames = new HashMap<>();
@@ -134,8 +169,13 @@ public class ServerMapGatherer {
             }
         }
 
+        Map<UUID, RegionRecord> regionRecords = new HashMap<>();
+        for (var reg : regions) {
+            regionRecords.put(reg.id(), reg);
+        }
+
         return new MapPayload(records, pois, villageRecords, villageNames, villagerNames, villagerVillage,
-                names.clusterNames());
+                Map.of(), regionRecords);
     }
 
     /**
