@@ -45,25 +45,25 @@ public class VillageStore {
         return clusterNames.getOrDefault(key, null);
     }
 
-    public void setVillageName(int id, String name) {
+    public boolean setVillageName(int id, String name) {
         load();
         if (name == null || name.isEmpty()) villageNames.remove(id);
         else villageNames.put(id, name);
-        save();
+        return save();
     }
 
-    public void setVillagerName(UUID uuid, String name) {
+    public boolean setVillagerName(UUID uuid, String name) {
         load();
         if (name == null || name.isEmpty()) villagerNames.remove(uuid);
         else villagerNames.put(uuid, name);
-        save();
+        return save();
     }
 
-    public void setClusterName(String key, String name) {
+    public boolean setClusterName(String key, String name) {
         load();
         if (name == null || name.isEmpty()) clusterNames.remove(key);
         else clusterNames.put(key, name);
-        save();
+        return save();
     }
 
     public Map<Integer, String> villageNames() {
@@ -110,8 +110,8 @@ public class VillageStore {
         } catch (IOException ignored) {}
     }
 
-    private void save() {
-        if (path == null) return;
+    private boolean save() {
+        if (path == null) return false;
         try {
             if (path.getParent() != null) Files.createDirectories(path.getParent());
             try (BufferedWriter w = Files.newBufferedWriter(path)) {
@@ -119,7 +119,12 @@ public class VillageStore {
                 for (var e : villageNames.entrySet()) w.write("village." + e.getKey() + "=" + e.getValue() + "\n");
                 for (var e : villagerNames.entrySet()) w.write("villager." + e.getKey() + "=" + e.getValue() + "\n");
                 for (var e : clusterNames.entrySet()) w.write("cluster." + e.getKey() + "=" + e.getValue() + "\n");
+                w.flush();
             }
-        } catch (IOException ignored) {}
+            return true;
+        } catch (IOException e) {
+            Log.d("[WorldMap] VillageStore.save FAILED at " + path + ": " + e);
+            return false;
+        }
     }
 }

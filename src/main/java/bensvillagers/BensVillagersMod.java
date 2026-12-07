@@ -7,19 +7,30 @@ import net.minecraft.client.Minecraft;
 /**
  * Client side of the Bens Villagers mod.
  *
- * The map is opened by right-clicking the Town Map block (the server sends
+ * <p>The map is opened by right-clicking the Town Map block (the server sends
  * {@link OpenMapPayload}); it is a full-screen pausing {@link MapScreen} overlay
  * (cursor visible, scroll to zoom, drag to pan, click to select a POI). The server
  * streams map data to the client over the custom MapPayload packet.
  *
- * The M keybinding is intentionally NOT registered — the block is the only way to
- * open the map (town-building vision: map-for-sale via villager profession).
+ * <p>The M keybinding is intentionally NOT registered — the Town Map block
+ * is the only way to open the map (town-building vision: map-for-sale via
+ * villager profession). See the class javadoc.
+ *
+ * <p>Name edits are committed through {@link #sendPendingRename}, which keeps the
+ * edit pending until the server acks persistence via {@link NameChangeAckPayload}.
+ * Edits are retried automatically if the ack doesn't arrive, so a rename never
+ * requires multiple edits and never silently disappears.
  */
 public class BensVillagersMod implements ClientModInitializer {
     public static final String MOD_ID = "bens-villagers";
 
     public static final ClientMapData CLIENT_DATA = new ClientMapData();
     public static boolean mapOpen = false;
+
+    /** Latest client-facing result of the most recent rename ack (null if none pending display). */
+    public static volatile String ackMsg = null;
+    /** Absolute time the {@link #ackMsg} should remain visible. */
+    public static volatile long ackUntil = 0;
 
     public void onInitializeClient() {
         // Register custom payload type so the client knows how to decode the server's map data
@@ -51,6 +62,76 @@ public class BensVillagersMod implements ClientModInitializer {
                 Log.d("[WorldMap] CLIENT map view OPEN — requesting map data from server");
             });
         });
+
+        // Acknowledge a name edit the client committed: ok=true means the server
+        // persisted it (edit confirmed, stop retrying); ok=false means the server
+        // could not store it (show a clear failure instead of pretending success).
+        ClientPlayNetworking.registerGlobalReceiver(NameChangeAckPayload.TYPE, (payload, context) -> {
+            context.client().submit(() -> {
+                String key = NameSync.keyOf(payload.kind(), payload.id(), payload.uuid(), payload.key());
+                NameSync.clearPending(key);
+                if (payload.ok()) {
+                    ackMsg = "Saved '" + payload.name() + "'";
+                    // Apply the confirmed name authoritatively so the local view matches the server.
+                    ClientMapData d = CLIENT_DATA;
+                    if (payload.kind() == 1) {
+                        d.villageNames.put(String.valueOf(payload.id()), payload.name());
+                    } else if (payload.kind() == 2) {
+                        d.villagerNames.put(payload.uuid(), payload.name());
+                    } else {
+                        d.clusterNames.put(payload.key(), payload.name());
+                    }
+                } else {
+                    ackMsg = "Save FAILED — server could not store '" + payload.name() + "'";
+                }
+                ackUntil = System.currentTimeMillis() + (payload.ok() ? 1800 : 4000);
+                Log.d("[WorldMap][name] ack kind=" + payload.kind() + " key=" + key + " ok=" + payload.ok());
+            });
+        });
+    }
+
+    /**
+     * Commit a client-side name edit and wait for server confirmation.
+     * <p>Stores the edit locally (optimistic) and marks it pending; the server's
+     * {@link NameChangeAckPayload} confirms persistence. While pending, the edit is
+     * retried automatically every 1.5s (up to 8 times) if no ack arrives, so packet
+     * loss never forces the user to redo the edit.
+     *
+     * @return true if the send was queued (not whether the server persisted it yet)
+     */
+    public static boolean sendPendingRename(int kind, int id, java.util.UUID uuid, String key, String name) {
+        NameChangePayload p = new NameChangePayload(kind, id, uuid, key == null ? "" : key, name == null ? "" : name);
+        String k = NameSync.keyOf(kind, id, uuid, p.key());
+        NameSync.PendingEdit pe = new NameSync.PendingEdit(p, k);
+        pe.lastSentAt = System.currentTimeMillis();
+        pe.attempts = 1;
+        NameSync.PENDING.put(k, pe);
+        try {
+            ClientPlayNetworking.send(p);
+            Log.d("[WorldMap][name] sent kind=" + kind + " key=" + k + " name='" + name + "'");
+            return true;
+        } catch (Throwable t) {
+            Log.d("[WorldMap][name] send FAILED kind=" + kind + " key=" + k + ": " + t);
+            return false;
+        }
+    }
+
+    /** Resend any pending edit whose last send was more than 1.5s ago and which
+     * hasn't exhausted its retry budget. Called each frame while the map is open. */
+    public static void tickPendingRenames() {
+        long now = System.currentTimeMillis();
+        for (NameSync.PendingEdit pe : NameSync.PENDING.values()) {
+            if (pe.attempts >= 8) continue;
+            if (now - pe.lastSentAt < 1500) continue;
+            pe.attempts++;
+            pe.lastSentAt = now;
+            try {
+                ClientPlayNetworking.send(pe.payload);
+                Log.d("[WorldMap][name] retry #" + pe.attempts + " key=" + pe.key);
+            } catch (Throwable t) {
+                Log.d("[WorldMap][name] retry FAILED key=" + pe.key + ": " + t);
+            }
+        }
     }
 
     public static Minecraft getClient() {
