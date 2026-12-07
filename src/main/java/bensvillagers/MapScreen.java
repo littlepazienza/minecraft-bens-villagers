@@ -43,10 +43,10 @@ public class MapScreen extends Screen {
     private static final int SIDEBAR_GAP = 10; // gap between sidebar and map content edge
 
     // ---- Map detail LOD thresholds (non-linear spread so details don't turn on while
-    // still squished). Cluster groupings stay until 3.2x; individual POI labels appear
-    // at 3.2x; x,z coords only once zoomed well in at 6.0. Villagers follow the same. ----
-    private static final double ZOOM_CLUSTERS = 3.2;
-    private static final double ZOOM_LABELS = 3.2;
+    // still squished). Cluster groupings stay until 4.9x; individual POI labels appear
+    // at 4.9x; x,z coords only once zoomed well in at 6.0. Villagers follow the same. ----
+    private static final double ZOOM_CLUSTERS = 4.9;
+    private static final double ZOOM_LABELS = 4.9;
     private static final double ZOOM_COORDS = 6.0;
     // Village aggregation: at/below this zoom, individual POIs/clusters give way to one
     // dot per village; at/below the super zoom, nearby villages merge into one dot.
@@ -315,6 +315,14 @@ public class MapScreen extends Screen {
         frameCount++;
         framesSincePerfLog++;
         long now = System.currentTimeMillis();
+        // Apply any rename ack from the server (Saved / Save FAILED) as a transient flash,
+        // and retry any pending edit whose ack hasn't arrived yet.
+        if (BensVillagersMod.ackMsg != null && now < BensVillagersMod.ackUntil) {
+            flashMsg = BensVillagersMod.ackMsg;
+            flashUntil = BensVillagersMod.ackUntil;
+            BensVillagersMod.ackMsg = null; // one-shot
+        }
+        BensVillagersMod.tickPendingRenames();
         if (frameCount % 60 == 0) {
             Log.d("[WorldMap][layout] screen=" + width + "x" + height
                     + " sidebar=[" + sidebarX + "," + SIDEBAR_Y + " -> " + sidebarRight + "," + (SIDEBAR_Y + SIDEBAR_W) + "]"
@@ -1761,22 +1769,23 @@ public class MapScreen extends Screen {
                 if (namingTargetKind == 1 && namingTargetIndex >= 0 && namingTargetIndex < data.villages.size()) {
                     int vid = data.villages.get(namingTargetIndex).id();
                     data.setVillageName(vid, committed);
-                    net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
-                            new NameChangePayload(1, vid, null, "", committed));
+                    BensVillagersMod.sendPendingRename(1, vid, null, "", committed);
                 } else if (namingTargetKind == 2 && namingTargetIndex >= 0 && namingTargetIndex < data.villagers.size()) {
                     java.util.UUID vuuid = data.villagers.get(namingTargetIndex).uuid();
                     data.setVillagerName(vuuid, committed);
-                    net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
-                            new NameChangePayload(2, 0, vuuid, "", committed));
+                    BensVillagersMod.sendPendingRename(2, 0, vuuid, "", committed);
                 } else if (namingTargetKind == 3 && namingClusterKey != null) {
                     data.setClusterName(namingClusterKey, committed);
-                    net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
-                            new NameChangePayload(3, 0, null, namingClusterKey, committed));
+                    BensVillagersMod.sendPendingRename(3, 0, null, namingClusterKey, committed);
+                } else {
+                    flashMsg = "Nothing selected to name"; flashUntil = System.currentTimeMillis() + 1600;
+                    namingMode = false; nameBuffer = ""; nameSelectAll = false;
+                    return true;
                 }
                 namingMode = false; nameBuffer = ""; nameSelectAll = false;
-                flashMsg = "Renamed to '" + committed + "'";
-                flashUntil = System.currentTimeMillis() + 1600;
-                Log.d("[WorldMap][name] committed: '" + committed + "'");
+                flashMsg = "Saving…";
+                flashUntil = System.currentTimeMillis() + 5000; // ack overrides sooner
+                Log.d("[WorldMap][name] committed (pending): '" + committed + "'");
                 return true;
             }
             if (key == InputConstants.KEY_ESCAPE) {

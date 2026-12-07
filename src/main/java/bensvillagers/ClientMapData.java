@@ -129,9 +129,17 @@ public class ClientMapData {
             }
             assignVillagers();
             // Server-owned names: server wins so renames by any player propagate to all.
-            payload.villageNames().forEach((id, name) -> villageNames.put(String.valueOf(id), name));
-            payload.villagerNames().forEach((uuid, name) -> villagerNames.put(uuid, name));
-            payload.clusterNames().forEach((key, name) -> clusterNames.put(key, name));
+            // Edits the client committed locally but hasn't had acked yet are guarded so
+            // the server's snapshot (which may not include them yet) can't revert them.
+            payload.villageNames().forEach((id, name) -> {
+                if (!NameSync.isPendingVillage(id)) villageNames.put(String.valueOf(id), name);
+            });
+            payload.villagerNames().forEach((uuid, name) -> {
+                if (!NameSync.isPendingVillager(uuid)) villagerNames.put(uuid, name);
+            });
+            payload.clusterNames().forEach((key, name) -> {
+                if (!NameSync.isPendingCluster(key)) clusterNames.put(key, name);
+            });
             Log.d("[WorldMap][client] payload fast-path: villagers="
                     + payload.villagers().size() + " pois=" + payload.pois().size()
                     + " (connectivity rebuild skipped)");
@@ -178,9 +186,17 @@ public class ClientMapData {
         computeConnectivity();
 
         // Server-owned names: server wins so renames by any player propagate to all.
-        payload.villageNames().forEach((id, name) -> villageNames.put(String.valueOf(id), name));
-        payload.villagerNames().forEach((uuid, name) -> villagerNames.put(uuid, name));
-        payload.clusterNames().forEach((key, name) -> clusterNames.put(key, name));
+        // Edits the client committed locally but hasn't had acked yet are guarded so
+        // the server's snapshot (which may not include them yet) can't revert them.
+        payload.villageNames().forEach((id, name) -> {
+            if (!NameSync.isPendingVillage(id)) villageNames.put(String.valueOf(id), name);
+        });
+        payload.villagerNames().forEach((uuid, name) -> {
+            if (!NameSync.isPendingVillager(uuid)) villagerNames.put(uuid, name);
+        });
+        payload.clusterNames().forEach((key, name) -> {
+            if (!NameSync.isPendingCluster(key)) clusterNames.put(key, name);
+        });
     }
 
     private void computeConnectivity() {

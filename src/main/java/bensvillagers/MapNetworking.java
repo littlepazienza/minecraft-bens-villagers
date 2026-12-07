@@ -25,5 +25,9 @@ public class MapNetworking {
         // Client -> server: rename a village / villager / group. Server persists via
         // VillageStore and re-broadcasts MapPayload to all open-map players.
         PayloadTypeRegistry.serverboundPlay().register(NameChangePayload.TYPE, NameChangePayload.CODEC);
+
+        // Server -> client: acknowledges whether a name edit was persisted (ok=true)
+        // or could not be stored (ok=false). Drives the client's save/retry logic.
+        PayloadTypeRegistry.clientboundPlay().register(NameChangeAckPayload.TYPE, NameChangeAckPayload.CODEC);
     }
 }

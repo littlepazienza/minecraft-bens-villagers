@@ -103,25 +103,35 @@ public class BensVillagersServer implements ModInitializer {
 
         // Handle name edits (village / villager / group). Persist to VillageStore so
         // they survive restarts and are visible to every client, then re-broadcast the
-        // full MapPayload to every player who has the map open.
+        // full MapPayload to every player who has the map open. An ack is sent back to
+        // the editing player so the client can confirm the edit actually landed.
         ServerPlayNetworking.registerGlobalReceiver(NameChangePayload.TYPE, (payload, context) -> {
+            ServerPlayer editor = context.player();
             context.server().execute(() -> {
                 ensureNames(context.server());
-                String name = context.player().getName().getString();
+                String editorName = editor.getName().getString();
+                boolean ok;
                 if (payload.kind() == 1) {
-                    names.setVillageName(payload.id(), payload.name());
+                    ok = names.setVillageName(payload.id(), payload.name());
                     Log.d("[WorldMap] NAME village id=" + payload.id() + " name='" + payload.name()
-                            + "' edited by " + name);
+                            + "' edited by " + editorName + " -> " + ok);
                 } else if (payload.kind() == 2) {
-                    names.setVillagerName(payload.uuid(), payload.name());
+                    ok = names.setVillagerName(payload.uuid(), payload.name());
                     Log.d("[WorldMap] NAME villager uuid=" + payload.uuid() + " name='" + payload.name()
-                            + "' edited by " + name);
+                            + "' edited by " + editorName + " -> " + ok);
                 } else if (payload.kind() == 3) {
-                    names.setClusterName(payload.key(), payload.name());
+                    ok = names.setClusterName(payload.key(), payload.name());
                     Log.d("[WorldMap] NAME group key='" + payload.key() + "' name='" + payload.name()
-                            + "' edited by " + name);
+                            + "' edited by " + editorName + " -> " + ok);
+                } else {
+                    ok = false;
                 }
-                // Re-broadcast the updated snapshot to every player with the map open.
+                // Ack the editing player so the client knows the edit landed (or failed).
+                ServerPlayNetworking.send(editor, new NameChangeAckPayload(payload.kind(), payload.id(),
+                        payload.uuid(), payload.key(), payload.name(), ok));
+                // Only re-broadcast when the edit actually persisted, so clients never
+                // receive a stale snapshot that would revert a just-applied edit.
+                if (!ok) return;
                 PlayerList playerList = context.server().getPlayerList();
                 ServerLevel world = context.server().overworld();
                 if (world == null) return;
