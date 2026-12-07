@@ -1,0 +1,29 @@
+package minecraftworldmap;
+
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+
+public class MapNetworking {
+    private static boolean registered = false;
+
+    public static void register() {
+        // On a client, BOTH the main (integrated server) and client entrypoints run, so this
+        // can be invoked twice in the same JVM. The payload registry throws if a type is
+        // registered twice, so guard it.
+        if (registered) return;
+        registered = true;
+
+        PayloadTypeRegistry.serverboundPlay().register(MapPayload.TYPE, MapPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(MapPayload.TYPE, MapPayload.CODEC);
+
+        // Server -> client: tells the client to open the map overlay (block right-click).
+        PayloadTypeRegistry.clientboundPlay().register(OpenMapPayload.TYPE, OpenMapPayload.CODEC);
+
+        // Client -> server: tells the server whether this player's map overlay is open,
+        // so the server only gathers + streams map data to players who need it.
+        PayloadTypeRegistry.serverboundPlay().register(MapViewPayload.TYPE, MapViewPayload.CODEC);
+
+        // Client -> server: rename a village / villager / group. Server persists via
+        // VillageStore and re-broadcasts MapPayload to all open-map players.
+        PayloadTypeRegistry.serverboundPlay().register(NameChangePayload.TYPE, NameChangePayload.CODEC);
+    }
+}

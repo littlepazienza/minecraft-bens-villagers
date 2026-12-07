@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "minecraft_world_map",
+  "version": "1.0.0",
+  "name": "Minecraft World Map",
+  "description": "Press M for an in-game world map (villagers, beds, jobsites, bells). Works singleplayer AND multiplayer via server sync.",
+  "authors": ["You"],
+  "environment": "*",
+  "entrypoints": {
+    "client": ["minecraftworldmap.MinecraftWorldMapMod"],
+    "main": ["minecraftworldmap.MinecraftWorldMapServer"]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.3",
+    "fabric-api": "*"
+  }
+}

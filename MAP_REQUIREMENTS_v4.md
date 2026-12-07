@@ -1,0 +1,147 @@
+# Map HUD — Requirements & Root Causes (v4)
+
+## Requirements (this round)
+1. **Block texture**: the Town Map block must have a distinct TOP face (the map/parchment design) and WOODEN sides + bottom like a cartography table — not the same texture on all 6 faces.
+2. **Live edit updates**: while the naming overlay is open, the entry's name must update LIVE everywhere (map dot, tab row, header) as you type — not only after ENTER.
+3. **Rename button must work**: clicking "Rename" in the villager popup must open editing (currently it did nothing; N key worked).
+4. **Village name not tied to one tab**: the "Village: <name>" header + Edit button must be visible on BOTH the Villages and Villagers tabs (currently only on the Villages tab).
+5. **Village Edit button must work**: clicking Edit next to the village name must open editing (currently did nothing).
+6. **Default village name = biome-based**: in a plains biome it must show e.g. "Plains Village", not "Village -556".
+7. **Nearby villages**: multiple villages may show (user likes this); editing a NEARBY village should be possible (new requirement).
+8. **Group popup**: selecting a group must show a popup with rename (currently no popup for groups).
+9. **Rename button layout**: the popup Rename button must not overlap the "click again to deselect" instruction text.
+10. **Logging & testing**: improve logging so these issues are diagnosable from latest.log.
+
+## Root causes found
+- **Rename button dead (rbH shadow)**: in renderSelectedVillagerPopup, `int rbW2 = 74, rbH = 12;` declared a LOCAL `rbH` that shadowed the field `rbH`; `rbH = rbH` then assigned local-to-local, leaving the field at 0 → button height 0 → hit-test `mouseY < rbY + rbH` never true → click never matched. (Village Edit used `eh`, so it was not shadowed, but was only drawn on the Villages tab.)
+- **Village header only on Villages tab**: header/Edit drawn inside renderVillageTab, which only runs for the Villages tab → invisible/unclickable on the Villagers tab; vilEditVisible kept stale bounds.
+- **No live update**: displayed names read from ClientMapData maps (villageNames/clusterNames) which only change on COMMIT (setVillageName/setClusterName). The in-progress nameBuffer is never consulted by the render, so nothing updates until ENTER.
+- **Biome name = "Village"**: biomeDefaultName() returned "Village" (lookup failed or toString format unexpected) → villageName() fell back to "Village " + (id+1) = "Village -556". Needs logging of the raw biome key + a more robust match.
+- **No group popup**: renderSelectedVillagerPopup only handles villager/POI; selectedClusterIndex (group) never shows a popup, so no rename entry point for groups.
+- **Rename button overlap**: button placed at y+h-8 while the instruction line is at y+44; with h=60 the button (y+40..y+52) overlaps the text row.
+
+## Fixes applied (see commit)
+- Block model now uses `minecraft:block/cube` with per-face textures: top=town_map (map face), side/bottom=wood.
+- Fixed rbH shadow; popup Rename button now hit-tests correctly.
+- Moved village header + Edit to renderSidebar top (shown on both tabs); Edit click wired.
+- Live update: render paths show nameBuffer for the entry being edited.
+- Group popup added (select group → popup with Rename).
+- Biome default name: log raw biome key; robust contains-match; fallback "Village".
+- Popup Rename button moved to top-right of popup to avoid text overlap.
+- Extra logging: [WorldMap][click] for button hits, [WorldMap][biome] raw key, [WorldMap][name] start/commit.
+
+## Session 2026-12-06 — Performance fix + block polish + tests/logging
+
+### Problem observed from latest.log
+- Client map FPS 0.8–0.9 (slideshow): `[WorldMap][perf] fps=0.8`, terrain refresh `dt=42–46ms`, 3387 fill-rects replayed every frame.
+- Server re-synced the full `MapPayload` to **every player every second** even with the map closed: `[WorldMap] re-sync: sent 47 villagers` + `[WorldMap][biome] village @ 86,153` spam once per second.
+
+### Root causes
+1. Server gathered + streamed the full snapshot to all players every 20 ticks regardless of map-open state.
+2. `ServerMapGatherer.biomeDefaultName()` re-read world biomes on every sync (per-second log spam + repeated biome reads).
+3. Client `ClientMapData.set()` ran a full O(n²) POI-link + connectivity rebuild on every payload, even when only villager positions changed.
+4. No test coverage for the sync gating, client fast path, or the new `MapViewPayload` codec.
+
+### Fixes applied
+- **`MapViewPayload` (client→server, `boolean open`)**: client tells the server when the map opens/closes (M-key toggle + OpenMapPayload). Registered serverbound in `MapNetworking`; handled in `MinecraftWorldMapServer` tracking `openMapPlayers` UUIDs. Logging: `[WorldMap] map view OPEN/CLOSED for <player>` and `[WorldMap] CLIENT map view OPEN/CLOSED`.
+- **Server sync gating**: re-sync interval 20→40 ticks (2s) and skipped entirely when `openMapPlayers` is empty; only streams to players with the map open.
+- **Biome name cache**: `ServerMapGatherer` takes a `Map<Integer,String> biomeNameCache` (lives on server); biome default names computed once per village id via `computeIfAbsent` — kills per-second biome reads + log spam.
+- **Client fast path**: `ClientMapData.set()` skips the O(n²) link/connectivity/counts rebuild when POI structure (type + rounded position, in order) is unchanged vs previous payload; only refreshes villagers, `villagerCommutes`, villager→village assignment, and names. Tracks `structureInitialized` so the first-ever payload always does a full build. Logging: `[WorldMap][client] payload fast-path`.
+- **Block polish**: `TownMapBlock` now uses `SoundType.WOOD`, strength(2.0f, 3.0f), and is added to the `minecraft:mineable/axe` tag (axes mine fastest — wood efficiency). Added `data/minecraft_world_map/loot_table/blocks/town_map.json` so the block drops itself when broken (survives explosion). Regenerated `town_map_side.png`/`town_map_bottom.png` as oak-plank wood texture (horizontal seams + vertical grain + knots) instead of flat plain color.
+
+### Tests added (all pass, 28 total)
+- `MapPayloadCodecTest.mapViewPayloadRoundTrip` — open + closed codec round-trip.
+- `ClientMapDataTest.firstPayloadFullBuild` — first payload builds poiLinks + villagerCommutes.
+- `ClientMapDataTest.fastPathKeepsConnectivity` — only villagers move → connectivity kept, commutes refreshed.
+- `ClientMapDataTest.structureChangedFullRebuild` — added POI → full connectivity rebuild.
+
+### Remaining
+- User must re-upload the jar to the dedicated server (godlike.host) because network payloads changed (new `MapViewPayload` type). Client auto-installed via standing rule.
+
+## Session 2026-12-06 — FPS fix + per-display UI scaling
+
+### Problem observed from latest.log
+- Client map FPS 0.5–0.8: `[WorldMap][perf] fps=0.5`, terrain replaying **5065 fill rects every frame**, terrain refresh `dt≈94ms`, `cellSz=1` at `scale≈2.82`.
+- Server side healthy: archive `logs/latest.log` shows no map errors / no TPS warnings — only unrelated "standing on air" spam. So the remaining FPS problem is client rendering, not server sync.
+
+### Root causes
+1. `cellSz = ceil(2.5 / scale)` capped at 8 but allowed `cellSz=1` at any zoom >2.5, so a high-zoom view replayed thousands of per-cell fill rects every frame (run-length batching cut cells→runs but cellSz=1 still left ~5000 runs).
+2. The fixed map panel + right sidebar were drawn at a hard-coded 828px-wide design regardless of screen size. On narrow/low displays (e.g. a laptop at GUI scale 4, GUI canvas ~640px wide) the sidebar (Villages/Villagers tab panel) overflowed off the right edge and was invisible. Requirement: scale the UI per display dimensions.
+
+### Fixes applied
+- **`cellSz` floor raised further**: `cellSz = max(2, min(8, ceil(8.0 / scale)))` (was 6.0, min 1). At scale 3.72 → cellSz=3 (~4x fewer cells/runs vs cellSz=2); min 2 prevents cellSz=1 even at max zoom.
+- **Bell-ring drawing**: `drawCircleOutline` now plots single-pixel points around the circle (≤48 fills per ring) instead of `drawLine` segment-by-pixel (~500+ fills per bell ring, the dominant cost). Log line `ringSegs=` now counts ring segments instead of raw fills.
+- **`drawLine`**: step every 3 px instead of every 2 px (~1.5x fewer fills for link/POI lines).
+- **Texture-cache approach reverted**: the `NativeImage`/`DynamicTexture`/`blitTexture` terrain-cache in `MapScreen`/`MapCanvas`/`GuiGraphicsCanvas`/`HeadlessCanvas` hit RenderPearl API mismatches (NativeImage ctor, GuiGraphicsExtractor.blit signature, DynamicTexture.delete) and was abandoned. Terrain now replays cached fill runs identically in-game and headlessly. Removed fields `terrainImage`/`terrainTexture`/`terrainTextureId`/`terrainTexW/H`/`terrainTextureDirty`, method `ensureTerrainTexture`, and the NativeImage clear/pixel loops. Logging unchanged: `[WorldMap][terrain] refresh ... rects=N ... dt=...ms reason=...`.
+- **Per-display UI scaling**: `MapScreen` computes `uiScale = clamp(min(screenW/designW, screenH/designH), 0.3, 1.0)` from a design size of map panel (PAD..PAD+PANEL_W x PAD..PAD+PANEL_H) + sidebar (at panelRight+GAP, width SIDEBAR_W) and scales all panel/sidebar geometry (`uiLeft/uiTop/uiRight/uiBottom/uiCx/uiCy` and `uiSidebarX/uiSidebarRight/uiSidebarY/uiSidebarBottom/uiSidebarW`). Zoom (blocks per pixel) is independent of `uiScale`. Rendering, cursor→world math, zoom/pinch-to-cursor, drag-to-pan hit-tests, sidebar scroll hit-test, and the naming overlay all use the scaled bounds so hit-testing stays consistent on any display size. Logging: `[WorldMap][layout]` line reports screen size + sidebar bounds each ~60 frames.
+- Logging: every 1s `[WorldMap][perf]` line now reports `rects` (fill replay count) so the fill-count trend is visible in latest.log.
+
+### Tests added (all pass)
+- No new unit test for cellSz (rendering is headless-integration); coverage via existing `ClientMapDataTest` + `MapPayloadCodecTest`. Logging covers the runtime metric.
+
+### Remaining
+- Server jar not yet re-uploaded to godlike.host (no local mods dir; remote SFTP). Credentials are intentionally never stored verbatim; the same jar must go on client AND server before cross-play sync works with `MapViewPayload` / `NameChangePayload`.
+- The UI scale minimum (0.3) is a starting point; tune if text becomes unreadable at very small scales.
+
+## Session 2026-12-06 — Server name sync + sidebar font scaling
+
+### Problem observed
+- Renaming a village/villager/group only changed the local client — names live server-side via `VillageStore`, but there was no client→server name packet, so other players didn't see renames.
+- On small/high-scale displays the sidebar font stayed at fixed pixel size while the sidebar box shrank with `uiScale`, so only ~1 list entry fit (GF's display).
+
+### Root causes
+1. `ClientMapData.setClusterName/setVillageName/setVillagerName` only updated a local HashMap — there was no client→server name packet, and `MapPayload`/`VillageStore` carried no cluster names at all.
+2. Sidebar row heights and font were fixed px; `uiScale` scaled the box but not the text/rows.
+
+### Fixes applied
+- **`NameChangePayload` (client→server)**: `kind` (1 village / 2 villager / 3 group) + target (id / uuid / cluster key) + name. Registered serverbound in `MapNetworking`.
+- **Server handler** (`MinecraftWorldMapServer`): persists the name to `VillageStore`, then re-broadcasts the full `MapPayload` to every player with the map open — so the rename appears on all clients and survives restarts. Logging: `[WorldMap] NAME village/group/villager ... edited by <player>` and `[WorldMap] NAME broadcast: sent N villagers to <player>`.
+- **`MapPayload`**: added `Map<String, String> clusterNames` field (server→client). `VillageStore` gained a `clusterNames` map persisted as `cluster.<key>=<name>` in `worldmap_names.properties`.
+- **Client**: `ClientMapData.set()` now applies server `clusterNames` (and village/villager names) with `put` (server authoritative) so every player's renames propagate. `MapScreen` sends `NameChangePayload` on naming commit.
+- **Sidebar font scaling**: `sidebarText` now shrinks text with per-frame `sidebarTextScale` (=`uiScale`), and row heights (group rows, villager cards, header, tabs, search) scale with `uiScale` so the same entry count fits on any display.
+
+### Tests added (all pass)
+- `NameChangePayload.roundTrip` helper added for a `nameChangePayloadRoundTrip` test.
+- Existing `ClientMapDataTest` + `MapPayloadCodecTest` still pass (2-arg/6-arg `MapPayload` ctors kept for back-compat).
+
+## Session 2026-12-06 — Offline profiling / test harness
+
+### Goal
+Optimize rendering algorithms further WITHOUT launching Minecraft: capture per-frame data from a live run, replay it offline, and sweep parameters (cell-size target, ring cap, batching) to minimize per-frame draw calls — the dominant FPS cost.
+
+### What was built
+- **`RenderCostModel`** (pure, no MC deps): single source of truth for `cellSize(scale,targetPx)`, `ringSegments(r)`, `dotFills(r)`, and `terrainRuns(colors,cols,rows)` (horizontal run-length batching). `MapScreen` now calls `RenderCostModel.cellSize`/`ringSegments` so the offline model matches production exactly.
+- **`RenderScene`**: a captured frame (terrain colour grid + zoom/panel + bell/dot/link/text counts) with CSV save/load and `totalDrawCalls()` / `totalDrawCallsAt(targetPx)` estimators + `downsample(factor)` for cell-size sweeps.
+- **`MapProfiler`**: per-frame metrics sink. `record(...)` (guarded by `-Dworldmap.capture=1`, zero cost otherwise), `dump(path)` → CSV, and `parseLog(path)` → parses existing `[WorldMap][perf]` lines into samples (calibration from real logs).
+- **Tests**:
+  - `RenderCostModelTest` — run-length correctness, cellSize/ring clamps, and `replayCheckerboard_sweepsTargets` which prints a zoom×targetPx table of total draw calls and reports the best targetPx.
+  - `MapProfilerCalibrationTest` — `replayLatestLogIfPresent` parses the real `latest.log` (487 samples replayed) and prints fps vs rects/ringSegs/textCalls; `sceneRoundTripCsv` verifies scene save/load.
+
+### How to use
+- Run `gradlew test` — the harness prints the sweep table + calibration to the test report (`build/test-results/test/TEST-*.xml` `<system-out>`).
+- To capture a live scene/metrics, launch with `-Dworldmap.capture=1`; `MapProfiler` records samples and can dump CSV.
+- To optimize: edit `RenderCostModel` constants (targetPx, ring cap) or the sweep in the test, re-run, compare `total` columns.
+
+### Result (calibration on real log)
+`estCalls≈2100 → fps 1.3–2.7`; `estCalls≈1100 → fps 8–19`. Draw-call count is the FPS lever; the harness now quantifies it offline.
+
+---
+
+## Session 2026-12-06 — Remaining UI issues: root causes + fixes
+
+### Q: Edit / Rename buttons not clickable
+**Root cause:** The player was running a **stale jar** (built 19:53, while `MapScreen.java` was last edited 19:58). Every fix for this sat in source but was never compiled into the jar they tested against. The stale jar used `getGuiScaledWidth()` for `screenW`, so `uiScale` clamped to 1.0 even on a 286×259 window: the sidebar (x=554) and map panel were entirely off-screen where clicks can't reach them. Additionally the "Edit" header button was laid out with **unscaled** raw offsets (`ew=44, eh=12`, `f.width(vname)` unscaled), so on small displays it landed past the sidebar edge / off-screen even when uiScale shrank the sidebar.
+**Fix:** (1) Rebuilt and deployed the current jar to client `mods/` and `dist/server-bundle/` (standing rule). (2) `screenW`/`screenH` now use the canvas width/height passed to `extractRenderState` with the `sidebarFitScale` clamp, so uiScale shrinks everything to fit any display. (3) The village header + Edit button now scale with `uiScale` and the Edit button is clamped to the sidebar's right edge so it's always reachable.
+
+### Q: Cannot type characters in the naming pane
+**Root cause:** MC 26.3 does NOT deliver `Screen.charTyped` for this screen (in-game: pressing 'f' produced a `KeyEvent` with keycode=102='f' but zero `CharacterEvent`). Relying on `charTyped` meant typing never appended to `nameBuffer`.
+**Fix:** `keyPressed` now decodes the printable ASCII character directly from `event.keycode()` (keys 32–126), appends it to `nameBuffer` (cap 32), and returns `true` so map actions (pan/recenter/close) can't fire while typing. `charTyped` now just swallows during naming (guarding against any stray double-append).
+
+### Q: Villager count shows more than beds
+**Expected, not a bug:** `Villagers: N` counts human entities (`data.villagers.size()`); `Beds: N` counts distinct claimed bed **blocks**. Villagers without beds, or sharing, make totals differ. Labels show both metrics distinctly.
+
+### Q: Dead-end jobsite / bed appearing
+**Expected, not a bug:** POI dedup (bed/jobsite/bell by `type:x,z`, server-side in `ServerMapGatherer`) collapses multiple villagers claiming one block into one block. With distinct blocks, a bed+jobsite pair that's only near each other forms a 2-node component where each node has degree 1 → both appear in `deadEnds` (verified by `ClientMapDataTest.isolatedBedJobPairAreDeadEnds`). This is correct graph behavior; before dedup, flickering duplicate POIs masked it.
+
+### Q: Naming / Edit accessible only via `N` keybind
+**Expected:** the M keybinding was intentionally removed; the Town Map block (right-click) opens the map. `N` triggers `startNamingForSelected()` for the current selection. Once naming is open, typing now works via the `keycode()` fix above. `ClientMapDataTest` gained `isolatedBedJobPairAreDeadEnds` and `villagersCanExceedBedCount` (41 tests total, 0 failures).
