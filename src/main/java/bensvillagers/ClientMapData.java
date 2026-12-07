@@ -393,13 +393,14 @@ public class ClientMapData {
     /** Resolved display name for a village (stored village resource name, else legacy
      *  computed-village custom name, else biome default, else "Village N"). */
     public String villageName(Village v) {
-        // Stored village resource (durable, UUID-keyed): nearest stored village to this
-        // computed village's center wins, so names survive POI connectivity changes.
+        // Stored village resource (durable, UUID-keyed): nearest stored village whose
+        // radius contains this computed village's center wins, so names survive POI
+        // connectivity changes and respect each village's actual radius.
         VillageRecord nearest = null;
         double bestD = Double.MAX_VALUE;
         for (var rec : villageRecords.values()) {
             double d = Math.hypot(rec.centerX() - v.cx(), rec.centerZ() - v.cz());
-            if (d <= 48.0 && d < bestD) {
+            if (d <= rec.radius() && d < bestD) {
                 bestD = d;
                 nearest = rec;
             }
