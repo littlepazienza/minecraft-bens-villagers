@@ -118,12 +118,10 @@ public class BensVillagersServer implements ModInitializer {
                     ok = names.setVillagerName(payload.uuid(), payload.name());
                     Log.event("NAME villager uuid=" + payload.uuid() + " name='" + payload.name()
                             + "' edited by " + editorName + " -> " + ok);
-                } else if (payload.kind() == 3) {
-                    ok = names.setClusterName(payload.key(), payload.name());
-                    Log.event("NAME group key='" + payload.key() + "' name='" + payload.name()
-                            + "' edited by " + editorName + " -> " + ok);
                 } else {
+                    // kind 3 (region edits) now use RegionEditPayload, not NameChangePayload.
                     ok = false;
+                    Log.event("NAME kind=3 is deprecated; region edits use RegionEditPayload");
                 }
                 // Ack the editing player so the client knows the edit landed (or failed).
                 ServerPlayNetworking.send(editor, new NameChangeAckPayload(payload.kind(), payload.id(),
@@ -148,6 +146,41 @@ public class BensVillagersServer implements ModInitializer {
                     }
                 }
                 Log.event("NAME broadcast: snapshot sent to " + broadcastTo + " open-map player(s)");
+            });
+        });
+
+        // Region edits (rename / recenter / resize). Persist to VillageStore, ack the
+        // editor, and re-broadcast to every open-map player so all clients converge.
+        ServerPlayNetworking.registerGlobalReceiver(RegionEditPayload.TYPE, (payload, context) -> {
+            ServerPlayer editor = context.player();
+            context.server().execute(() -> {
+                ensureNames(context.server());
+                String editorName = editor.getName().getString();
+                RegionRecord existing = names.region(payload.id());
+                RegionRecord updated = new RegionRecord(
+                        payload.id(),
+                        payload.name() == null || payload.name().isEmpty()
+                                ? (existing != null ? existing.name() : "Area") : payload.name(),
+                        payload.centerX(), payload.centerZ(), payload.radius());
+                boolean ok = names.setRegion(updated);
+                Log.event("REGION edit id=" + payload.id() + " kind=" + payload.kind()
+                        + " name='" + updated.name() + "' center=" + Math.round(updated.centerX())
+                        + "," + Math.round(updated.centerZ()) + " radius=" + updated.radius()
+                        + " by " + editorName + " -> " + ok);
+                ServerPlayNetworking.send(editor, new RegionEditAckPayload(payload.id(), ok));
+                if (!ok) return;
+                PlayerList playerList = context.server().getPlayerList();
+                ServerLevel world = context.server().overworld();
+                if (world == null) return;
+                int broadcastTo = 0;
+                for (String pname : playerList.getPlayerNamesArray()) {
+                    ServerPlayer player = playerList.getPlayerByName(pname);
+                    if (player == null) continue;
+                    if (!openMapPlayers.contains(player.getUUID())) continue;
+                    try { gatherAndSend(world, player); broadcastTo++; }
+                    catch (Throwable t) { Log.eventError("REGION broadcast EXCEPTION for " + pname, t); }
+                }
+                Log.event("REGION broadcast: snapshot sent to " + broadcastTo + " open-map player(s)");
             });
         });
 

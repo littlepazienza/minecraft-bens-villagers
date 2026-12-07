@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.ToDoubleFunction;
+import java.util.UUID;
 
 /**
  * Pausing map overlay mirroring the HTML village map (bens-villagers.html).
@@ -43,12 +44,12 @@ public class MapScreen extends Screen {
     private static final int SIDEBAR_GAP = 10; // gap between sidebar and map content edge
 
     // ---- Map detail LOD thresholds (non-linear spread so details don't turn on while
-    // still squished). Cluster groupings stay until 4.9x; individual POI labels appear
+    // still squished). RegionView groupings stay until 4.9x; individual POI labels appear
     // at 4.9x; x,z coords only once zoomed well in at 6.0. Villagers follow the same. ----
     private static final double ZOOM_CLUSTERS = 4.9;
     private static final double ZOOM_LABELS = 4.9;
     private static final double ZOOM_COORDS = 6.0;
-    // Village aggregation: at/below this zoom, individual POIs/clusters give way to one
+    // Village aggregation: at/below this zoom, individual POIs/regionsView give way to one
     // dot per village; at/below the super zoom, nearby villages merge into one dot.
     private static final double VILLAGE_AGG_ZOOM = 1.0;
     private static final double VILLAGE_SUPER_ZOOM = 0.45;
@@ -63,16 +64,16 @@ public class MapScreen extends Screen {
     private boolean initialized = false;
     private int selectedPoiIndex = -1;
     private int selectedVillagerIndex = -1; // -1 = none
-    private int selectedClusterIndex = -1; // selected group row in the Villages tab
+    private int selectedRegionIndex = -1; // selected group row in the Villages tab
     private long lastGTime = 0; // debounce G so key-repeat can't spam terrain rebuilds
 
     // ---- In-game naming input ----
     // N key names the selected village (preferred) or villager. Names persist to
     // config/bens-villagers/names.properties via ClientMapData.
     private boolean namingMode = false;
-    private int namingTargetKind = 0; // 0 none, 1 village, 2 villager, 3 cluster/group
+    private int namingTargetKind = 0; // 0 none, 1 village, 2 villager, 3 region/group
     private int namingTargetIndex = -1;
-    private String namingClusterKey = null; // cluster center key when kind==3
+    private java.util.UUID namingRegionId = null; // region id when kind==3
     private String nameBuffer = "";
     // Select-all-on-open (Windows F2 style): the first typed char replaces the pre-filled name;
     // set true when naming opens, cleared on the first keystroke / backspace / navigation.
@@ -203,9 +204,12 @@ public class MapScreen extends Screen {
     // Frame-by-frame layout logging (every 10 frames while map is open)
     private int lastLayoutLogFrame = -10;
 
-    // Pre-computed clusters (recomputed when data changes)
-    private List<Cluster> clusters = new ArrayList<>();
-    private long clustersDataHash = 0;
+    // Pre-computed region views (server-owned regions + member POIs, rebuilt when
+    // the payload's regionRecords change). Regions are the durable replacement for
+    // the old client-recomputed regionsView: keyed by UUID, centered + radiused by the
+    // server, never drifting on every payload.
+    private List<RegionView> regionsView = new ArrayList<>();
+    private long regionsViewDataHash = 0;
 
     public MapScreen() {
         super(Component.literal("Bens Villagers"));
@@ -338,7 +342,7 @@ public class MapScreen extends Screen {
                     + " textCalls=" + (textCallsThisFrame / Math.max(1, framesSincePerfLog))
                     + " pois=" + data.uniquePois.size()
                     + " villagers=" + data.villagers.size()
-                    + " clusters=" + clusters.size()
+                    + " regionsView=" + regionsView.size()
                     + " terrainCache=" + terrainCache.size());
             MapProfiler.record(fps, chunksRenderedThisFrame,
                     ringSegmentsThisFrame / Math.max(1, framesSincePerfLog),
@@ -384,8 +388,8 @@ public class MapScreen extends Screen {
 
         ClientMapData data = BensVillagersMod.CLIENT_DATA;
 
-        // Rebuild clusters if data changed
-        rebuildClusters(data);
+        // Rebuild regionsView if data changed
+        rebuildRegions(data);
 
         // ================= MAP OVERLAYS (baked into the terrain texture) =================
         // Overlay geometry (links, bell rings, village/POI/villager dots, home marker)
@@ -395,21 +399,21 @@ public class MapScreen extends Screen {
         // baked without the font atlas.
         boolean villageAgg = zoom <= VILLAGE_AGG_ZOOM;
         boolean selectionChanged = selectedVillagerIndex != bakedSelV
-                || selectedPoiIndex != bakedSelP || selectedClusterIndex != bakedSelC;
+                || selectedPoiIndex != bakedSelP || selectedRegionIndex != bakedSelC;
         if (!overlayBaked || selectionChanged || data != bakedData) {
             terrainOverlayCache.clear();
             overlayRecorder.bLeft = mapLeft; overlayRecorder.bTop = mapTop;
             overlayRecorder.bRight = mapRight; overlayRecorder.bBottom = mapBottom;
             try {
-                drawMapOverlays(overlayRecorder, data, clusters, wx, wz, scale,
+                drawMapOverlays(overlayRecorder, data, regionsView, wx, wz, scale,
                         mapLeft, mapTop, mapRight, mapBottom, villageAgg,
-                        selectedVillagerIndex, selectedPoiIndex, selectedClusterIndex,
+                        selectedVillagerIndex, selectedPoiIndex, selectedRegionIndex,
                         true, false);
                 rebuildTerrainTexture(mapLeft, mapTop, mapRight, mapBottom);
                 overlayBaked = terrainTextureId != null;
                 bakedSelV = selectedVillagerIndex;
                 bakedSelP = selectedPoiIndex;
-                bakedSelC = selectedClusterIndex;
+                bakedSelC = selectedRegionIndex;
                 bakedData = data;
             } catch (Throwable t) {
                 terrainOverlayCache.clear();
@@ -446,14 +450,14 @@ public class MapScreen extends Screen {
 
         // Overlay labels (per-frame text). Geometry is already in the texture when
         // baked; when the texture path is unavailable we draw geometry + labels.
-        drawMapOverlays(canvas, data, clusters, wx, wz, scale,
+        drawMapOverlays(canvas, data, regionsView, wx, wz, scale,
                 mapLeft, mapTop, mapRight, mapBottom, villageAgg,
-                selectedVillagerIndex, selectedPoiIndex, selectedClusterIndex,
+                selectedVillagerIndex, selectedPoiIndex, selectedRegionIndex,
                 !blitted, true);
 
         // ================= SELECTION POPUP (HTML-style: shows selected villager info) =================
         // Show the popup when a villager, POI, OR group (cluster) is selected.
-        if (selectedVillagerIndex >= 0 || selectedPoiIndex >= 0 || selectedClusterIndex >= 0) {
+        if (selectedVillagerIndex >= 0 || selectedPoiIndex >= 0 || selectedRegionIndex >= 0) {
             renderSelectedVillagerPopup(canvas, data, screenW, screenH);
         }
 
@@ -880,49 +884,55 @@ public class MapScreen extends Screen {
         return (a << 24) | rgb;
     }
 
-    // ---- Clustering ----
+    // ---- Regions (server-owned groups) ----
 
-    private void rebuildClusters(ClientMapData data) {
-        long hash = data.uniquePois.size() + data.totalBeds * 1000 + data.totalJobs * 1000000L;
-        if (hash == clustersDataHash && !clusters.isEmpty()) return;
-        clustersDataHash = hash;
-        clusters.clear();
-
-        // Group uniquePois by 64-block grid cell (matches HTML)
-        Map<String, List<MapPayload.PoiRecord>> cells = new HashMap<>();
-        for (var p : data.uniquePois) {
-            int gx = (int) Math.floor(p.x() / 64.0);
-            int gz = (int) Math.floor(p.z() / 64.0);
-            String key = gx + "," + gz;
-            cells.computeIfAbsent(key, k -> new ArrayList<>()).add(p);
+    private void rebuildRegions(ClientMapData data) {
+        // Hash the region set (ids + centers + radii) so we only rebuild views when
+        // the server's regions actually change, not on every villager-position tick.
+        long hash = 1469598103934665603L;
+        for (RegionRecord r : data.regionRecords.values()) {
+            hash = hash * 1099511628211L
+                    ^ r.id().hashCode()
+                    ^ Double.hashCode(r.centerX())
+                    ^ Double.hashCode(r.centerZ())
+                    ^ Double.hashCode(r.radius());
         }
+        if (hash == regionsViewDataHash && !regionsView.isEmpty()) return;
+        regionsViewDataHash = hash;
+        regionsView.clear();
 
-        int entryIndex = 0;
-        for (var entry : cells.entrySet()) {
-            List<MapPayload.PoiRecord> members = entry.getValue();
-            double ax = 0, az = 0;
+        // Order regions deterministically (by name then center) so the Villages tab
+        // and index-based selection stay consistent across payloads.
+        List<RegionRecord> sorted = new ArrayList<>(data.regionRecords.values());
+        sorted.sort(java.util.Comparator
+                .comparing((RegionRecord r) -> r.name() == null ? "" : r.name())
+                .thenComparingDouble(RegionRecord::centerX)
+                .thenComparingDouble(RegionRecord::centerZ));
+
+        for (RegionRecord reg : sorted) {
+            List<MapPayload.PoiRecord> members = new ArrayList<>();
             int beds = 0, jobs = 0, bells = 0;
-            for (var p : members) {
-                ax += p.x(); az += p.z();
-                if (p.type().startsWith("bed")) beds++;
-                else if (p.type().startsWith("job")) jobs++;
-                else if (p.type().startsWith("bell")) bells++;
+            double r2 = reg.radius() * reg.radius();
+            for (var p : data.uniquePois) {
+                double dx = p.x() - reg.centerX();
+                double dz = p.z() - reg.centerZ();
+                if (dx * dx + dz * dz <= r2) {
+                    members.add(p);
+                    if (p.type().startsWith("bed")) beds++;
+                    else if (p.type().startsWith("job")) jobs++;
+                    else if (p.type().startsWith("bell")) bells++;
+                }
             }
-            ax /= members.size(); az /= members.size();
-            // Default group names: "Area 1", "Area 2", etc. Only applies when there is
-            // no existing custom name for this cluster (user-set names survive across
-            // recomputation via ClientMapData.clusterNames / data.clusterName()).
-            String ckey = ClientMapData.clusterKey(ax, az);
-            String existingName = data.clusterName(ckey, null);
-            String name;
-            if (existingName != null && !existingName.isEmpty()) {
-                name = existingName; // user-set name survives
-            } else {
-                name = "Area " + (entryIndex + 1);
-            }
-            clusters.add(new Cluster(name, ax, az, members, beds, jobs, bells));
-            entryIndex++;
+            regionsView.add(new RegionView(reg, members, beds, jobs, bells));
         }
+    }
+
+    /** Find the RegionView for a given region UUID, or null if not in the current view. */
+    private RegionView regionForId(UUID id) {
+        for (RegionView rv : regionsView) {
+            if (rv.region().id().equals(id)) return rv;
+        }
+        return null;
     }
 
     // ---- Sidebar rendering ----
@@ -1168,17 +1178,17 @@ public class MapScreen extends Screen {
         int textOff1 = Math.max(2, Math.round(4 * uiScale));
         int textOff2 = Math.max(6, Math.round(11 * uiScale));
         int btnMaxW = sidebarW - 14;
-        // The Villages tab shows groups (clusters) of the CURRENT village only.
+        // The Villages tab shows groups (regionsView) of the CURRENT village only.
         ClientMapData.Village curVillage = currentVillage(data);
         double villageRadius = curVillage != null ? curVillage.radius() + 64 : -1;
-        // Count clusters within radius (for scroll bounds). Iterating clusters directly
-        // keeps the loop index as an index into clusters, so selectedClusterIndex stays
+        // Count regionsView within radius (for scroll bounds). Iterating regionsView directly
+        // keeps the loop index as an index into regionsView, so selectedRegionIndex stays
         // consistent across render and click handling (fixes group rename targeting the
-        // wrong cluster when some clusters are outside the village radius).
+        // wrong cluster when some regionsView are outside the village radius).
         int inRadiusCount = 0;
-        for (int ci = 0; ci < clusters.size(); ci++) {
-            Cluster c = clusters.get(ci);
-            if (villageRadius < 0 || Math.hypot(c.centerX - curVillage.cx(), c.centerZ - curVillage.cz()) <= villageRadius) {
+        for (int ci = 0; ci < regionsView.size(); ci++) {
+            RegionView c = regionsView.get(ci);
+            if (villageRadius < 0 || Math.hypot(c.region().centerX() - curVillage.cx(), c.region().centerZ() - curVillage.cz()) <= villageRadius) {
                 inRadiusCount++;
             }
         }
@@ -1187,27 +1197,27 @@ public class MapScreen extends Screen {
         int maxStart = Math.max(0, inRadiusCount - visible);
         lastListMaxStart = maxStart;
         listStartIndex = Math.max(0, Math.min(maxStart, listStartIndex));
-        // Guard: if clusters were recomputed and selectedClusterIndex is now stale,
+        // Guard: if regionsView were recomputed and selectedRegionIndex is now stale,
         // clear it so we don't index into the wrong cluster.
-        if (selectedClusterIndex >= clusters.size()) {
-            selectedClusterIndex = -1;
+        if (selectedRegionIndex >= regionsView.size()) {
+            selectedRegionIndex = -1;
         }
         int rendered = 0;
-        for (int ci = 0; ci < clusters.size() && rendered < visible; ci++) {
-            Cluster c = clusters.get(ci);
-            if (villageRadius >= 0 && Math.hypot(c.centerX - curVillage.cx(), c.centerZ - curVillage.cz()) > villageRadius) continue;
+        for (int ci = 0; ci < regionsView.size() && rendered < visible; ci++) {
+            RegionView c = regionsView.get(ci);
+            if (villageRadius >= 0 && Math.hypot(c.region().centerX() - curVillage.cx(), c.region().centerZ() - curVillage.cz()) > villageRadius) continue;
             if (rendered < listStartIndex) { rendered++; continue; }
-            // Group label: custom override if the user renamed this cluster, else the
-            // computed cluster label (dominant POI type, e.g. "Bed", "Job Site").
-            String ckey = ClientMapData.clusterKey(c.centerX, c.centerZ);
-            String name = data.clusterName(ckey, c.name());
+            // Group label: custom override if the user renamed this region, else the
+            // computed region label (dominant POI type, e.g. "Bed", "Job Site").
+            UUID ckey = c.region().id();
+            String name = data.regionName(ckey, c.region().name());
             if (name == null || name.isEmpty()) name = "Group " + (ci + 1);
             String meta = " · " + c.size() + " POI · " + c.beds() + "b " + c.jobs() + "j " + c.bells() + "bell";
             int w = Math.min(btnMaxW, 6 + clientFont().width(name + meta) + 6);
             int bx = sidebarX + 6;
             int by = sy;
             boolean hover = hoveredButton == ci;
-            boolean selected = selectedClusterIndex == ci;
+            boolean selected = selectedRegionIndex == ci;
             int fillColor = selected ? 0xFF4A4218 : (hover ? 0xFF444444 : 0xFF333333);
             int outlineColor = selected ? 0xFFFFD447 : (hover ? 0xFFFFD447 : 0xFF222222);
             canvas.fill(bx, by, bx + w, by + btnH, fillColor);
@@ -1218,7 +1228,7 @@ public class MapScreen extends Screen {
             sidebarText(canvas, name, bx + 4, by + textOff1, selected ? 0xFFFFD447 : 0xFFFFFFFF, false);
             sidebarText(canvas, meta, bx + 4, by + textOff2, 0xFF888888, false);
             // Group buttons use index offset -20000 (distinct from POI ≥0 and villager -1000-i).
-            // The index is ci — an index into clusters — so click handling stays consistent.
+            // The index is ci — an index into regionsView — so click handling stays consistent.
             listButtons.add(new PoiButton(bx, by, bx + w, by + btnH, -20000 - ci, null));
             rendered++;
             sy += btnH + btnGap;
@@ -1311,7 +1321,7 @@ public class MapScreen extends Screen {
         return sy;
     }
 
-    // ---- Low-zoom village abstraction: whole groups (clusters) as single dots ----
+    // ---- Low-zoom village abstraction: whole groups (regionsView) as single dots ----
     // The dots on the map use the same cluster list + cluster names as the Villages
     // tab, so a group renamed in the tab shows the same name on the map dot.
 
@@ -1321,7 +1331,7 @@ public class MapScreen extends Screen {
      *  the shapes into the terrain texture; when the texture path is unavailable it is
      *  the real canvas (drawn per-frame). When {@code text} is true the labels are
      *  drawn per-frame (text can't be baked without the font atlas). */
-    private void drawMapOverlays(MapCanvas canvas, ClientMapData data, List<Cluster> clusters,
+    private void drawMapOverlays(MapCanvas canvas, ClientMapData data, List<RegionView> regionsView,
                                  ToDoubleFunction<Double> wx, ToDoubleFunction<Double> wz,
                                  double scale, int mapLeft, int mapTop, int mapRight, int mapBottom,
                                  boolean villageAgg,
@@ -1348,7 +1358,7 @@ public class MapScreen extends Screen {
             // ================= BELL RINGS =================
             // 48-block radius ring around EACH individual bell (not the cluster
             // centroid). Segment count capped at 48/ring in RenderCostModel.
-            for (Cluster cl : clusters) {
+            for (RegionView cl : regionsView) {
                 if (cl.bells() <= 0) continue;
                 for (MapPayload.PoiRecord m : cl.members) {
                     if (!m.type().startsWith("bell")) continue;
@@ -1369,7 +1379,7 @@ public class MapScreen extends Screen {
         // ================= INDIVIDUAL POI DOTS (only when not village-aggregated) =================
         if (!villageAgg && !focusMode) {
             boolean showIndividualLabels = zoom > ZOOM_LABELS;
-            for (Cluster cl : clusters) {
+            for (RegionView cl : regionsView) {
                 for (MapPayload.PoiRecord m : cl.members) {
                     int sx = apply(wx, m.x()), sy = apply(wz, m.z());
                     if (sx < mapLeft - 20 || sx > mapRight + 20 || sy < mapTop - 20 || sy > mapBottom + 20) continue;
@@ -1401,16 +1411,16 @@ public class MapScreen extends Screen {
         // Group name labels (e.g. "Bed ×2 🔔") shown between the village-dot zoom and the
         // individual-label zoom, so there is never a zoom band with no labels at all.
         if (!villageAgg && !focusMode && zoom <= ZOOM_CLUSTERS) {
-            for (Cluster cl : clusters) {
-                int sx = apply(wx, cl.centerX), sy = apply(wz, cl.centerZ);
+            for (RegionView cl : regionsView) {
+                int sx = apply(wx, cl.region().centerX()), sy = apply(wz, cl.region().centerZ());
                 if (sx < mapLeft - 80 || sx > mapRight + 80 || sy < mapTop - 80 || sy > mapBottom + 80) continue;
                 if (text) {
-                    String ckey2 = ClientMapData.clusterKey(cl.centerX, cl.centerZ);
+                    UUID ckey2 = cl.region().id();
                     String label;
-                    if (data.hasCustomClusterName(ckey2)) {
-                        label = data.clusterName(ckey2, cl.name);
+                    if (data.hasRegion(ckey2)) {
+                        label = data.regionName(ckey2, cl.region().name());
                     } else {
-                        String cname = cl.name;
+                        String cname = cl.region().name();
                         label = cname + (cl.beds > 0 ? " ×" + cl.beds : "") + (cl.bells > 0 ? " 🔔" : "");
                     }
                     Font cf = clientFont();
@@ -1687,11 +1697,11 @@ public class MapScreen extends Screen {
             canvas.outline(bx, by, bx + bw, by + bh, rbHover ? 0xFFFFFFFF : 0xFF888888);
             canvas.text(clientFont(), "Rename", bx + 5, by + 3, rbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
             renameBtnVisible = true; renameBtnKind = 2; renameBtnIndex = selectedVillagerIndex;
-        } else if (selectedClusterIndex >= 0) {
-            Cluster c = clusters.get(selectedClusterIndex);
-            String ckey = ClientMapData.clusterKey(c.centerX, c.centerZ);
-            String gname = (namingMode && namingTargetKind == 3 && namingClusterKey != null
-                    && namingClusterKey.equals(ckey)) ? nameBuffer : data.clusterName(ckey, c.name());
+        } else if (selectedRegionIndex >= 0) {
+            RegionView c = regionsView.get(selectedRegionIndex);
+            UUID ckey = c.region().id();
+            String gname = (namingMode && namingTargetKind == 3 && namingRegionId != null
+                    && namingRegionId.equals(ckey)) ? nameBuffer : data.regionName(ckey, c.region().name());
             canvas.text(clientFont(), "GROUP SELECTED", x + 6, y + 8, 0xFF00FFFF, false);
             canvas.text(clientFont(), gname, x + 6, y + 20, 0xFFFFFFFF, false);
             canvas.text(clientFont(), c.size() + " POI · " + c.beds() + "b " + c.jobs() + "j " + c.bells() + "bell",
@@ -1705,15 +1715,15 @@ public class MapScreen extends Screen {
             canvas.fill(bx, by, bx + bw, by + bh, rbHover ? 0xFF505050 : 0xFF3A3A3A);
             canvas.outline(bx, by, bx + bw, by + bh, rbHover ? 0xFFFFFFFF : 0xFF888888);
             canvas.text(clientFont(), "Rename", bx + 5, by + 3, rbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
-            renameBtnVisible = true; renameBtnKind = 3; renameBtnIndex = selectedClusterIndex;
+            renameBtnVisible = true; renameBtnKind = 3; renameBtnIndex = selectedRegionIndex;
         } else if (selectedPoiIndex >= 0) {
             MapPayload.PoiRecord p = data.uniquePois.get(selectedPoiIndex);
             canvas.text(clientFont(), "POI SELECTED", x + 6, y + 8, 0xFFFFFFFF, false);
-            int ci = clusterIndexForPoi(data, p);
+            int ci = regionIndexForPoi(data, p);
             String groupStr = ci >= 0
-                    ? "  ·  group: " + data.clusterName(
-                            ClientMapData.clusterKey(clusters.get(ci).centerX, clusters.get(ci).centerZ),
-                            clusters.get(ci).name())
+                    ? "  ·  group: " + data.regionName(
+                            regionsView.get(ci).region().id(),
+                            regionsView.get(ci).region().name())
                     : "  ·  no group";
             String claimant = claimantFor(data, p);
             canvas.text(clientFont(), labelShort(p, claimant) + groupStr, x + 6, y + 20, 0xFFFFFFFF, false);
@@ -1731,7 +1741,7 @@ public class MapScreen extends Screen {
             renameBtnVisible = false;
         }
         // Close (×) button — bottom-right of the popup, clears the current selection.
-        boolean hasSel = selectedVillagerIndex >= 0 || selectedClusterIndex >= 0 || selectedPoiIndex >= 0;
+        boolean hasSel = selectedVillagerIndex >= 0 || selectedRegionIndex >= 0 || selectedPoiIndex >= 0;
         if (hasSel) {
             int cs = Math.max(11, Math.round(13 * uiScale));
             cbX = x + w - cs - Math.round(4 * uiScale);
@@ -1774,9 +1784,14 @@ public class MapScreen extends Screen {
                     java.util.UUID vuuid = data.villagers.get(namingTargetIndex).uuid();
                     data.setVillagerName(vuuid, committed);
                     BensVillagersMod.sendPendingRename(2, 0, vuuid, "", committed);
-                } else if (namingTargetKind == 3 && namingClusterKey != null) {
-                    data.setClusterName(namingClusterKey, committed);
-                    BensVillagersMod.sendPendingRename(3, 0, null, namingClusterKey, committed);
+                } else if (namingTargetKind == 3 && namingRegionId != null) {
+                    data.setRegionName(namingRegionId, committed);
+                    RegionView rv = regionForId(namingRegionId);
+                    if (rv != null) {
+                        BensVillagersMod.sendPendingRegionEdit(new RegionEditPayload(
+                                namingRegionId, 1, committed,
+                                rv.region().centerX(), rv.region().centerZ(), rv.region().radius()));
+                    }
                 } else {
                     flashMsg = "Nothing selected to name"; flashUntil = System.currentTimeMillis() + 1600;
                     namingMode = false; nameBuffer = ""; nameSelectAll = false;
@@ -1901,9 +1916,9 @@ public class MapScreen extends Screen {
             startNaming(1, data.selectedVillageId);
         } else if (selectedVillagerIndex >= 0 && selectedVillagerIndex < data.villagers.size()) {
             startNaming(2, selectedVillagerIndex);
-        } else if (selectedClusterIndex >= 0 && selectedClusterIndex < clusters.size()) {
-            startNaming(3, selectedClusterIndex);
-        } else if (!clusters.isEmpty()) {
+        } else if (selectedRegionIndex >= 0 && selectedRegionIndex < regionsView.size()) {
+            startNaming(3, selectedRegionIndex);
+        } else if (!regionsView.isEmpty()) {
             startNaming(3, 0);
         } else if (data.villages.size() == 1) {
             startNaming(1, 0);
@@ -1920,7 +1935,7 @@ public class MapScreen extends Screen {
     private void startNaming(int kind, int index) {
         ClientMapData data = BensVillagersMod.CLIENT_DATA;
         namingMode = true;
-        namingClusterKey = null;
+        namingRegionId = null;
         nameSelectAll = true; // Windows F2 style: first keystroke replaces the pre-filled name
         switch (kind) {
             case 1 -> {
@@ -1934,11 +1949,11 @@ public class MapScreen extends Screen {
                 nameBuffer = data.villagerName(data.villagers.get(index));
             }
             case 3 -> {
-                if (index < 0 || index >= clusters.size()) { namingMode = false; return; }
-                Cluster c = clusters.get(index);
+                if (index < 0 || index >= regionsView.size()) { namingMode = false; return; }
+                RegionView c = regionsView.get(index);
                 namingTargetKind = 3; namingTargetIndex = index;
-                namingClusterKey = ClientMapData.clusterKey(c.centerX, c.centerZ);
-                nameBuffer = data.clusterName(namingClusterKey, c.name());
+                namingRegionId = c.region().id();
+                nameBuffer = data.regionName(namingRegionId, c.region().name());
             }
             default -> { namingMode = false; return; }
         }
@@ -2047,10 +2062,10 @@ public class MapScreen extends Screen {
 
     /** Index of the cluster that contains the given POI, or -1. Used to show which
      *  group a selected POI belongs to (or that it belongs to none). */
-    private int clusterIndexForPoi(ClientMapData data, MapPayload.PoiRecord p) {
-        List<Cluster> cls = clusters;
+    private int regionIndexForPoi(ClientMapData data, MapPayload.PoiRecord p) {
+        List<RegionView> cls = regionsView;
         for (int i = 0; i < cls.size(); i++) {
-            for (var m : cls.get(i).members) {
+            for (var m : cls.get(i).members()) {
                 if (m.type().equals(p.type())
                         && Math.round(m.x()) == Math.round(p.x())
                         && Math.round(m.z()) == Math.round(p.z())) {
@@ -2116,7 +2131,7 @@ public class MapScreen extends Screen {
             } else {
                 selectedVillagerIndex = bestVilIdx;
                 selectedPoiIndex = -1;
-                selectedClusterIndex = -1;
+                selectedRegionIndex = -1;
                 data.selectedVillageId = -1;
                 var v = data.villagers.get(bestVilIdx);
                 centerX = v.x(); centerZ = v.z(); zoom = 4.5;
@@ -2140,7 +2155,7 @@ public class MapScreen extends Screen {
                     } else {
                         selectedVillagerIndex = vilIdx;
                         selectedPoiIndex = -1;
-                        selectedClusterIndex = -1;
+                        selectedRegionIndex = -1;
                         data.selectedVillageId = -1;
                         poiTab = TAB_VILLAGERS; // switch to Villagers tab
                         // Scroll the list so this villager's entry is visible.
@@ -2161,7 +2176,7 @@ public class MapScreen extends Screen {
             } else {
                 selectedPoiIndex = bestPoiIdx;
                 selectedVillagerIndex = -1;
-                selectedClusterIndex = -1;
+                selectedRegionIndex = -1;
                 data.selectedVillageId = -1;
                 centerX = bestPoi.x(); centerZ = bestPoi.z(); zoom = 3.5;
                 Log.d("[WorldMap][mouse] clicked POI idx=" + bestPoiIdx);
@@ -2182,7 +2197,7 @@ public class MapScreen extends Screen {
                 && mouseX >= cbX && mouseX < cbX + cbW
                 && mouseY >= cbY && mouseY < cbY + cbH) {
             selectedVillagerIndex = -1;
-            selectedClusterIndex = -1;
+            selectedRegionIndex = -1;
             selectedPoiIndex = -1;
             BensVillagersMod.CLIENT_DATA.selectedVillageId = -1;
             Log.d("[WorldMap][mouse] popup closed selection");
@@ -2252,19 +2267,19 @@ public class MapScreen extends Screen {
                     if (btn.index <= -10000) {
                         // Group row — select/deselect a whole group (centers the map on it).
                         int clIdx = -20000 - btn.index;
-                        List<Cluster> cls = clusters;
+                        List<RegionView> cls = regionsView;
                         if (clIdx >= 0 && clIdx < cls.size()) {
-                            if (selectedClusterIndex == clIdx) {
-                                selectedClusterIndex = -1;
+                            if (selectedRegionIndex == clIdx) {
+                                selectedRegionIndex = -1;
                                 Log.d("[WorldMap][mouse] group deselected");
                             } else {
-                                selectedClusterIndex = clIdx;
+                                selectedRegionIndex = clIdx;
                                 selectedPoiIndex = -1;
                                 selectedVillagerIndex = -1;
-                                Cluster c = cls.get(clIdx);
-                                centerX = c.centerX; centerZ = c.centerZ; zoom = 3.5;
-                                Log.d("[WorldMap][mouse] group selected idx=" + clIdx + " name=" + c.name()
-                                        + " cx=" + String.format("%.1f", c.centerX) + " cz=" + String.format("%.1f", c.centerZ)
+                                RegionView c = cls.get(clIdx);
+                                centerX = c.region().centerX(); centerZ = c.region().centerZ(); zoom = 3.5;
+                                Log.d("[WorldMap][mouse] group selected idx=" + clIdx + " name=" + c.region().name()
+                                        + " cx=" + String.format("%.1f", c.region().centerX()) + " cz=" + String.format("%.1f", c.region().centerZ())
                                         + " pois=" + c.size() + " zoom=3.5");
                             }
                         }
@@ -2441,7 +2456,7 @@ public class MapScreen extends Screen {
         return 0xFF00FF00;                    // green = ordinary villager
     }
 
-    private static int clusterColor(Cluster cl) {
+    private static int regionColor(RegionView cl) {
         if (cl.bells() > 0) return 0xFFFFD700;
         if (cl.beds() > 0) return 0xFF5AB0FF;
         if (cl.jobs() > 0) return 0xFFE0A860;
@@ -2555,12 +2570,11 @@ public class MapScreen extends Screen {
         }
     }
 
-    // ---- Helper class: cluster of POIs ----
-    private record Cluster(String name, double centerX, double centerZ,
-                           List<MapPayload.PoiRecord> members,
-                           int beds, int jobs, int bells) {
+    // ---- Server-owned region view: a region plus its member POIs + counts ----
+    private record RegionView(RegionRecord region,
+                              List<MapPayload.PoiRecord> members,
+                              int beds, int jobs, int bells) {
         public int size() { return members.size(); }
-        public boolean curated() { return false; }
     }
 
     /** A clickable button in the sidebar list. */

@@ -68,8 +68,8 @@ public class BensVillagersMod implements ClientModInitializer {
         // could not store it (show a clear failure instead of pretending success).
         ClientPlayNetworking.registerGlobalReceiver(NameChangeAckPayload.TYPE, (payload, context) -> {
             context.client().submit(() -> {
-                String key = NameSync.keyOf(payload.kind(), payload.id(), payload.uuid(), payload.key());
-                NameSync.clearPending(key);
+                String key = NameSync.nameKeyOf(payload.kind(), payload.id(), payload.uuid(), payload.key());
+                NameSync.clearPendingName(key);
                 if (payload.ok()) {
                     ackMsg = "Saved '" + payload.name() + "'";
                     // Apply the confirmed name authoritatively so the local view matches the server.
@@ -79,7 +79,7 @@ public class BensVillagersMod implements ClientModInitializer {
                     } else if (payload.kind() == 2) {
                         d.villagerNames.put(payload.uuid(), payload.name());
                     } else {
-                        d.clusterNames.put(payload.key(), payload.name());
+                        d.regionNames.put(payload.uuid(), payload.name());
                     }
                 } else {
                     ackMsg = "Save FAILED — server could not store '" + payload.name() + "'";
@@ -87,6 +87,22 @@ public class BensVillagersMod implements ClientModInitializer {
                 ackUntil = System.currentTimeMillis() + (payload.ok() ? 1800 : 4000);
                 Log.event("[name] ack kind=" + payload.kind() + " key=" + key + " ok=" + payload.ok()
                         + " name='" + payload.name() + "'");
+            });
+        });
+
+        // Acknowledge a region edit the client committed: ok=true means the server
+        // persisted it (region rename/recenter/resize confirmed); ok=false means the
+        // server could not store it.
+        ClientPlayNetworking.registerGlobalReceiver(RegionEditAckPayload.TYPE, (payload, context) -> {
+            context.client().submit(() -> {
+                NameSync.clearPendingRegion(payload.id());
+                if (payload.ok()) {
+                    ackMsg = "Region saved";
+                } else {
+                    ackMsg = "Region save FAILED";
+                }
+                ackUntil = System.currentTimeMillis() + (payload.ok() ? 1800 : 4000);
+                Log.event("[region] ack id=" + payload.id() + " ok=" + payload.ok());
             });
         });
     }
@@ -102,11 +118,11 @@ public class BensVillagersMod implements ClientModInitializer {
      */
     public static boolean sendPendingRename(int kind, int id, java.util.UUID uuid, String key, String name) {
         NameChangePayload p = new NameChangePayload(kind, id, uuid, key == null ? "" : key, name == null ? "" : name);
-        String k = NameSync.keyOf(kind, id, uuid, p.key());
+        String k = NameSync.nameKeyOf(kind, id, uuid, p.key());
         NameSync.PendingEdit pe = new NameSync.PendingEdit(p, k);
         pe.lastSentAt = System.currentTimeMillis();
         pe.attempts = 1;
-        NameSync.PENDING.put(k, pe);
+        NameSync.PENDING_NAMES.put(k, pe);
         try {
             ClientPlayNetworking.send(p);
             Log.event("[name] sent kind=" + kind + " key=" + k + " name='" + name + "'");
@@ -117,20 +133,48 @@ public class BensVillagersMod implements ClientModInitializer {
         }
     }
 
+    /** Commit a client-side region edit and wait for server confirmation. */
+    public static boolean sendPendingRegionEdit(RegionEditPayload p) {
+        java.util.UUID id = p.id();
+        NameSync.setPendingRegion(id, p);
+        try {
+            ClientPlayNetworking.send(p);
+            Log.event("[region] sent id=" + id + " name='" + p.name() + "' center="
+                    + Math.round(p.centerX()) + "," + Math.round(p.centerZ())
+                    + " radius=" + p.radius());
+            return true;
+        } catch (Throwable t) {
+            Log.eventError("[region] send FAILED id=" + id, t);
+            return false;
+        }
+    }
+
     /** Resend any pending edit whose last send was more than 1.5s ago and which
      * hasn't exhausted its retry budget. Called each frame while the map is open. */
     public static void tickPendingRenames() {
         long now = System.currentTimeMillis();
-        for (NameSync.PendingEdit pe : NameSync.PENDING.values()) {
+        for (NameSync.PendingEdit pe : NameSync.PENDING_NAMES.values()) {
             if (pe.attempts >= 8) continue;
             if (now - pe.lastSentAt < 1500) continue;
             pe.attempts++;
             pe.lastSentAt = now;
             try {
-                ClientPlayNetworking.send(pe.payload);
+                ClientPlayNetworking.send(pe.namePayload());
                 Log.event("[name] retry #" + pe.attempts + " key=" + pe.key);
             } catch (Throwable t) {
                 Log.eventError("[name] retry FAILED key=" + pe.key, t);
+            }
+        }
+        for (NameSync.PendingEdit pe : NameSync.PENDING_REGIONS.values()) {
+            if (pe.attempts >= 8) continue;
+            if (now - pe.lastSentAt < 1500) continue;
+            pe.attempts++;
+            pe.lastSentAt = now;
+            try {
+                ClientPlayNetworking.send(pe.regionPayload());
+                Log.event("[region] retry #" + pe.attempts + " id=" + pe.key);
+            } catch (Throwable t) {
+                Log.eventError("[region] retry FAILED id=" + pe.key, t);
             }
         }
     }
