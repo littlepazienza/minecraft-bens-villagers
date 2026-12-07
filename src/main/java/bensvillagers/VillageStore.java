@@ -27,6 +27,7 @@ public class VillageStore {
 
     public VillageStore(Path path) {
         this.path = path;
+        Log.event("VillageStore initialized -> path=" + path);
     }
 
     public String villageName(int id) {
@@ -84,9 +85,16 @@ public class VillageStore {
     private void load() {
         if (loaded) return;
         loaded = true;
-        if (path == null) return;
+        if (path == null) {
+            Log.event("VillageStore.load -> path null (tests); names will not persist");
+            return;
+        }
+        if (!Files.isRegularFile(path)) {
+            Log.event("VillageStore.load -> no names file at " + path + " (first run)");
+            return;
+        }
+        int v = 0, vil = 0, c = 0;
         try {
-            if (!Files.isRegularFile(path)) return;
             try (BufferedReader r = Files.newBufferedReader(path)) {
                 String line;
                 while ((line = r.readLine()) != null) {
@@ -97,33 +105,46 @@ public class VillageStore {
                     String key = line.substring(0, eq);
                     String value = line.substring(eq + 1);
                     if (key.startsWith("village.")) {
-                        try { villageNames.put(Integer.parseInt(key.substring(8)), value); }
-                        catch (NumberFormatException ignored) {}
+                        try {
+                            villageNames.put(Integer.parseInt(key.substring(8)), value);
+                            v++;
+                        } catch (NumberFormatException ignored) {}
                     } else if (key.startsWith("villager.")) {
-                        try { villagerNames.put(UUID.fromString(key.substring(9)), value); }
-                        catch (IllegalArgumentException ignored) {}
+                        try {
+                            villagerNames.put(UUID.fromString(key.substring(9)), value);
+                            vil++;
+                        } catch (IllegalArgumentException ignored) {}
                     } else if (key.startsWith("cluster.")) {
                         clusterNames.put(key.substring(8), value);
+                        c++;
                     }
                 }
             }
         } catch (IOException ignored) {}
+        Log.event("VillageStore.loaded from " + path + " -> " + v
+                + " village names, " + vil + " villager names, " + c + " group names");
     }
 
     private boolean save() {
-        if (path == null) return false;
+        if (path == null) {
+            Log.event("VillageStore.save -> path null; not persisting names");
+            return false;
+        }
         try {
+            int v = 0, vil = 0, c = 0;
             if (path.getParent() != null) Files.createDirectories(path.getParent());
             try (BufferedWriter w = Files.newBufferedWriter(path)) {
                 w.write("# bens-villagers custom village/villager/group names (server)\n");
-                for (var e : villageNames.entrySet()) w.write("village." + e.getKey() + "=" + e.getValue() + "\n");
-                for (var e : villagerNames.entrySet()) w.write("villager." + e.getKey() + "=" + e.getValue() + "\n");
-                for (var e : clusterNames.entrySet()) w.write("cluster." + e.getKey() + "=" + e.getValue() + "\n");
+                for (var e : villageNames.entrySet()) { w.write("village." + e.getKey() + "=" + e.getValue() + "\n"); v++; }
+                for (var e : villagerNames.entrySet()) { w.write("villager." + e.getKey() + "=" + e.getValue() + "\n"); vil++; }
+                for (var e : clusterNames.entrySet()) { w.write("cluster." + e.getKey() + "=" + e.getValue() + "\n"); c++; }
                 w.flush();
             }
+            Log.event("VillageStore.saved -> " + path + " (" + v
+                    + " village, " + vil + " villager, " + c + " group names)");
             return true;
         } catch (IOException e) {
-            Log.d("[WorldMap] VillageStore.save FAILED at " + path + ": " + e);
+            Log.eventError("VillageStore.save FAILED -> " + path, e);
             return false;
         }
     }
