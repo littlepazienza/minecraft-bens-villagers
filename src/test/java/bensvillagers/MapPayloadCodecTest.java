@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -38,7 +40,16 @@ class MapPayloadCodecTest {
     void roundTrip() {
         MapPayload.VillagerRecord v = sampleVillager();
         MapPayload.PoiRecord p = samplePoi();
-        MapPayload original = new MapPayload(List.of(v), List.of(p));
+        MapPayload original = new MapPayload(
+            List.of(v),
+            List.of(p),
+            List.<MapPayload.VillageRecord>of(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>()
+        );
 
         // Encode
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
@@ -90,7 +101,16 @@ class MapPayloadCodecTest {
                 null, null, null,   // no bell
                 0.0
         );
-        MapPayload original = new MapPayload(List.of(v), List.of());
+        MapPayload original = new MapPayload(
+            List.of(v),
+            List.<MapPayload.PoiRecord>of(),
+            List.<MapPayload.VillageRecord>of(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>()
+        );
 
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         MapPayload.write(buf, original);
@@ -115,7 +135,16 @@ class MapPayloadCodecTest {
     @Test
     @DisplayName("empty payload round-trips")
     void empty() {
-        MapPayload original = new MapPayload(List.of(), List.of());
+        MapPayload original = new MapPayload(
+            List.<MapPayload.VillagerRecord>of(),
+            List.<MapPayload.PoiRecord>of(),
+            List.<MapPayload.VillageRecord>of(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>()
+        );
 
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         MapPayload.write(buf, original);
