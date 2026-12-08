@@ -5,21 +5,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Unit tests for {@link ClientMapData} connectivity analysis and caching.
- *
- * These tests are pure Java — no Minecraft classes required — so they run
- * fast and reliably on every build. They verify the connectivity analysis
- * mirrors the HTML village map:
- *   - numGroups: separate POI groups (linked within 48 blocks)
- *   - criticalLinks: links whose removal splits a group
- *   - borderlineLinks: links at 33-48 block distance
- *   - deadEnds: POIs with only one link
- */
 @DisplayName("ClientMapData")
 class ClientMapDataTest {
 
@@ -38,7 +29,16 @@ class ClientMapDataTest {
     }
 
     static MapPayload payload(MapPayload.PoiRecord... pois) {
-        return new MapPayload(List.of(), List.of(pois));
+        return new MapPayload(
+            List.<MapPayload.VillagerRecord>of(),
+            List.of(pois),
+            List.<MapPayload.VillageRecord>of(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>()
+        );
     }
 
     static ClientMapData dataWith(MapPayload.PoiRecord... pois) {
@@ -53,7 +53,7 @@ class ClientMapDataTest {
     @DisplayName("empty payload yields zero groups and no links")
     void empty() {
         ClientMapData data = new ClientMapData();
-        data.set(new MapPayload(List.of(), List.of()));
+        data.set(payload());
 
         assertEquals(0, data.numGroups);
         assertTrue(data.poiLinks.isEmpty());
@@ -128,7 +128,7 @@ class ClientMapDataTest {
         assertEquals(2, data.totalBeds);
     }
 
-    // ---- Chain of three (A-B close, B-C close, A-C far) ----
+    // ---- Chain of three (A-B close, B-C close, A-C far (>48)) ----
 
     @Test
     @DisplayName("chain of three: A-B close, B-C close, A-C far (>48): one group, both links critical, end POIs are dead ends")
@@ -140,7 +140,7 @@ class ClientMapDataTest {
         assertEquals(2, data.poiLinks.size());
         assertEquals(2, data.criticalLinks.size());
         assertTrue(data.borderlineLinks.isEmpty());
-        // A and C each have degree 1 → dead ends. B has degree 2.
+        // A and C each have degree 1 -> dead ends. B has degree 2.
         assertEquals(2, data.deadEnds.size());
     }
 
@@ -166,7 +166,7 @@ class ClientMapDataTest {
         // Triangle at origin area, plus a POI far enough to only connect to one triangle node
         ClientMapData data = dataWith(
             bed(0, 0), bed(20, 0), bed(10, 17),  // triangle
-            bed(60, 0)                            // tail, connects only to (20,0)? dist=40 → within 48
+            bed(60, 0)                            // tail, connects only to (20,0)? dist=40 -> within 48
         );
 
         assertEquals(1, data.numGroups);
@@ -242,10 +242,10 @@ class ClientMapDataTest {
     @DisplayName("claimed and unclaimed beds are both counted (code counts all bed-type POIs)")
     void unclaimedNotCounted() {
         ClientMapData data = new ClientMapData();
-        data.set(new MapPayload(List.of(), List.of(
+        data.set(payload(
             new MapPayload.PoiRecord("bed", 0, 0, 0),   // unclaimed
             new MapPayload.PoiRecord("bed", 10, 0, 1)   // claimed
-        )));
+        ));
 
         // Code counts all type().startsWith("bed") regardless of claimed
         assertEquals(2, data.totalBeds);
@@ -266,7 +266,16 @@ class ClientMapDataTest {
             30.0              // commute dist
         );
         ClientMapData data = new ClientMapData();
-        data.set(new MapPayload(List.of(vil), List.of()));
+        data.set(new MapPayload(
+            List.of(vil),
+            List.<MapPayload.PoiRecord>of(),
+            List.<MapPayload.VillageRecord>of(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>()
+        ));
 
         assertEquals(1, data.villagerCommutes.size());
         assertEquals(0.0, data.villagerCommutes.get(0).bedX());
@@ -277,12 +286,12 @@ class ClientMapDataTest {
 
     static MapPayload.VillagerRecord vil(double x, double z) {
         return new MapPayload.VillagerRecord(
-                UUID.randomUUID(), "fisherman", 1,
-                x, 64.0, z,
-                null, null, null,   // no bed
-                null, null, null,   // no job
-                null, null, null,   // no bell
-                0.0);
+            UUID.randomUUID(), "fisherman", 1,
+            x, 64.0, z,
+            null, null, null,   // no bed
+            null, null, null,   // no job
+            null, null, null,   // no bell
+            0.0);
     }
 
     // ---- Fast path (structure unchanged, only villagers move) ----
@@ -292,9 +301,9 @@ class ClientMapDataTest {
     void firstPayloadFullBuild() {
         MapPayload.VillagerRecord v = vil(0.0, 0.0);
         ClientMapData data = new ClientMapData();
-        data.set(new MapPayload(List.of(v), List.of(bed(0, 0), bed(40, 0))));
+        data.set(payload(bed(0, 0), bed(40, 0)));
 
-        // Two beds within 48 blocks → one link, one group
+        // Two beds within 48 blocks -> one link, one group
         assertEquals(1, data.poiLinks.size());
         assertEquals(1, data.numGroups);
         // Villager commute pre-computed from the payload
@@ -303,18 +312,36 @@ class ClientMapDataTest {
     }
 
     @Test
-    @DisplayName("fast path: only villagers move → connectivity kept, commutes refreshed")
+    @DisplayName("fast path: only villagers move -> connectivity kept, commutes refreshed")
     void fastPathKeepsConnectivity() {
         MapPayload.VillagerRecord v1 = vil(0.0, 0.0);
         MapPayload.VillagerRecord v2 = vil(100.0, 0.0); // same villager, moved far
         ClientMapData data = new ClientMapData();
-        data.set(new MapPayload(List.of(v1), List.of(bed(0, 0), bed(40, 0))));
+        data.set(new MapPayload(
+            List.of(v1),
+            List.<MapPayload.PoiRecord>of(),
+            List.<MapPayload.VillageRecord>of(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>()
+        ));
 
         int linksBefore = data.poiLinks.size();
         int groupsBefore = data.numGroups;
 
-        // Same POI structure, villager position changed → fast path
-        data.set(new MapPayload(List.of(v2), List.of(bed(0, 0), bed(40, 0))));
+        // Same POI structure, villager position changed -> fast path
+        data.set(new MapPayload(
+            List.of(v2),
+            List.<MapPayload.PoiRecord>of(),
+            List.<MapPayload.VillageRecord>of(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>()
+        ));
 
         assertEquals(linksBefore, data.poiLinks.size(), "poiLinks must not be rebuilt on fast path");
         assertEquals(groupsBefore, data.numGroups, "numGroups must not change on fast path");
@@ -326,11 +353,11 @@ class ClientMapDataTest {
     @DisplayName("structure changed: added POI triggers full rebuild of connectivity")
     void structureChangedFullRebuild() {
         ClientMapData data = new ClientMapData();
-        data.set(new MapPayload(List.of(), List.of(bed(0, 0))));
+        data.set(payload(bed(0, 0)));
         assertEquals(0, data.poiLinks.size(), "single POI has no links");
 
-        // Add a second POI within range → structure changed → full rebuild
-        data.set(new MapPayload(List.of(), List.of(bed(0, 0), bed(40, 0))));
+        // Add a second POI within range -> structure changed -> full rebuild
+        data.set(payload(bed(0, 0), bed(40, 0)));
         assertEquals(1, data.poiLinks.size(), "new POI should create a link");
         assertEquals(1, data.numGroups, "linked POIs form one group");
     }
@@ -364,7 +391,16 @@ class ClientMapDataTest {
         MapPayload.VillagerRecord v2 = vil(50.0, 0.0);
         MapPayload.VillagerRecord v3 = vil(100.0, 0.0);
         ClientMapData data = new ClientMapData();
-        data.set(new MapPayload(List.of(v1, v2, v3), List.of(bed(0, 0))));
+        data.set(new MapPayload(
+            List.of(v1, v2, v3),
+            List.<MapPayload.PoiRecord>of(),
+            List.<MapPayload.VillageRecord>of(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>()
+        ));
 
         assertEquals(3, data.villagers.size());
         assertEquals(1, data.totalBeds);

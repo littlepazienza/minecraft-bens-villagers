@@ -186,13 +186,13 @@ public class ServerMapGatherer {
             double bestD = Double.MAX_VALUE;
             for (var rec : storedVillages) {
                 double d = Math.hypot(vil.cx() - rec.centerX(), vil.cz() - rec.centerZ());
-                if (d <= REGION_ASSIGN_RANGE && d < bestD) { bestD = d; nearest = rec; }
+                if (d <= rec.radius() && d < bestD) { bestD = d; nearest = rec; }
             }
             if (nearest == null) {
                 UUID id = UUID.randomUUID();
                 VillageRecord rec = new VillageRecord(
                         id, VillageRecord.defaultName(nextVillageNum++),
-                        vil.cx(), vil.cz(), VillageRecord.DEFAULT_RADIUS);
+                        vil.cx(), vil.cz(), vil.radius());
                 names.setVillage(rec); // persists to worldmap_names.properties
                 storedVillages.add(rec);
                 Log.event("VILLAGE created id=" + id + " name='" + rec.name()
@@ -200,11 +200,9 @@ public class ServerMapGatherer {
                         + " radius=" + rec.radius());
             }
         }
-        Map<UUID, VillageRecord> villageResources = new HashMap<>();
-        for (var rec : storedVillages) villageResources.put(rec.id(), rec);
 
         return new MapPayload(records, pois, villageRecords, villageNames, villagerNames, villagerVillage,
-                Map.of(), regionRecords, villageResources);
+                Map.of(), regionRecords);
     }
 
     /**
