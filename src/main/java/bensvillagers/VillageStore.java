@@ -251,7 +251,6 @@ public class VillageStore {
                     w.write("village." + e.getKey() + ".name=" + vilRec.name() + "\n");
                     w.write("village." + e.getKey() + ".cx=" + vilRec.centerX() + "\n");
                     w.write("village." + e.getKey() + ".cz=" + vilRec.centerZ() + "\n");
-                    w.write("village." + e.getKey() + ".radius=" + vilRec.radius() + "\n");
                     v++;
                 }
                 for (var e : villagerNames.entrySet()) {
