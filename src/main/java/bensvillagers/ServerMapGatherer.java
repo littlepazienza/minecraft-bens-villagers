@@ -148,7 +148,7 @@ public class ServerMapGatherer {
         }
 
         // ---- Server-computed villages + names ----
-        List<VillageComputer.Village> vills = VillageComputer.compute(pois, records);
+        List<VillageComputer.Village> vills = VillageComputer.compute(pois, records, /*claimedOnly=*/ true);
         Map<Integer, String> villageNames = new HashMap<>();
         Map<UUID, String> villagerNames = new HashMap<>();
         Map<UUID, Integer> villagerVillage = new HashMap<>();
@@ -202,7 +202,7 @@ public class ServerMapGatherer {
         }
 
         return new MapPayload(records, pois, villageRecords, villageNames, villagerNames, villagerVillage,
-                Map.of(), regionRecords);
+                Map.<String, String>of(), regionRecords, Map.<UUID, VillageRecord>of());
     }
 
     /**

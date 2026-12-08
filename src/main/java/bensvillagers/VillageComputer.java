@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.npc.villager.Villager;
 
 /**
  * Pure logic for computing {@link Village}s from POI + villager data.
@@ -17,6 +19,10 @@ import java.util.Set;
  * (mirrors the HTML village map connectivity analysis). Villagers are assigned
  * to a village if their bed or jobsite is within the village radius, else to
  * the nearest village center.
+ *
+ * <p>POI linking follows Minecraft specs: two POI link if within {@value #LINK_RANGE}
+ * blocks AND the POI is "claimed" (claimed=1). Unclaimed POI (claimed=0) remain on
+ * the map but do not form valid edges for village definition or radius computation.
  */
 public final class VillageComputer {
 
@@ -38,18 +44,25 @@ public final class VillageComputer {
     /**
      * Compute villages from POI records + villager records.
      *
+     * @param pois POI records from the payload
+     * @param villagers villager records from the payload
+     * @param claimedOnly if true, only POI with claimed=1 are included in village computation;
+     * unclaimed POI remain on the map but do not form valid edges for village definition.
      * @return one {@link Village} per connected component, in a stable order.
      */
     public static List<Village> compute(
             List<MapPayload.PoiRecord> pois,
-            List<MapPayload.VillagerRecord> villagers
+            List<MapPayload.VillagerRecord> villagers,
+            boolean claimedOnly
     ) {
-        int n = pois.size();
-        if (n == 0) return List.of();
+        // ---- Filter out unclaimed POI if requested ----
+        List<MapPayload.PoiRecord> effectivePois = claimedOnly ? filterClaimedPois(pois) : pois;
+        int m = effectivePois.size();
+        if (m == 0) return List.of();
 
         // ---- Union-find over POIs within link range ----
-        int[] parent = new int[n];
-        for (int i = 0; i < n; i++) parent[i] = i;
+        int[] parent = new int[m];
+        for (int i = 0; i < m; i++) parent[i] = i;
         java.util.function.IntUnaryOperator find = i -> {
             int root = i;
             while (parent[root] != root) root = parent[root];
@@ -64,17 +77,17 @@ public final class VillageComputer {
             int ra = find.applyAsInt(a), rb = find.applyAsInt(b);
             if (ra != rb) parent[ra] = rb;
         };
-        for (int i = 0; i < n; i++) {
-            for (int j = i + 1; j < n; j++) {
-                double d = Math.hypot(pois.get(i).x() - pois.get(j).x(),
-                                      pois.get(i).z() - pois.get(j).z());
+        for (int i = 0; i < m; i++) {
+            for (int j = i + 1; j < m; j++) {
+                double d = Math.hypot(effectivePois.get(i).x() - effectivePois.get(j).x(),
+                                      effectivePois.get(i).z() - effectivePois.get(j).z());
                 if (d <= LINK_RANGE) union.accept(i, j);
             }
         }
 
         // ---- Group members by root ----
         Map<Integer, List<Integer>> membersByRoot = new HashMap<>();
-        for (int i = 0; i < n; i++) membersByRoot.computeIfAbsent(find.applyAsInt(i), k -> new ArrayList<>()).add(i);
+        for (int i = 0; i < m; i++) membersByRoot.computeIfAbsent(find.applyAsInt(i), k -> new ArrayList<>()).add(i);
 
         List<Village> villages = new ArrayList<>();
         for (var rootEntry : membersByRoot.entrySet()) {
@@ -83,7 +96,7 @@ public final class VillageComputer {
             int beds = 0, jobs = 0, bells = 0;
             List<MapPayload.PoiRecord> memberPois = new ArrayList<>();
             for (int i : idxs) {
-                MapPayload.PoiRecord p = pois.get(i);
+                MapPayload.PoiRecord p = effectivePois.get(i);
                 sx += p.x(); sz += p.z();
                 memberPois.add(p);
                 if (p.type().startsWith("bed")) beds++;
@@ -94,7 +107,7 @@ public final class VillageComputer {
             double cz = sz / idxs.size();
             double radius = 0;
             for (int i : idxs) {
-                MapPayload.PoiRecord p = pois.get(i);
+                MapPayload.PoiRecord p = effectivePois.get(i);
                 radius = Math.max(radius, Math.hypot(p.x() - cx, p.z() - cz));
             }
             radius = Math.max(radius + 8, 24); // padding + minimum radius
@@ -129,6 +142,17 @@ public final class VillageComputer {
             }
         }
         return villages;
+    }
+
+    /** Filter out unclaimed POI, keeping only claimed ones (claimed=1). */
+    private static List<MapPayload.PoiRecord> filterClaimedPois(List<MapPayload.PoiRecord> pois) {
+        List<MapPayload.PoiRecord> result = new ArrayList<>();
+        for (var p : pois) {
+            if (p.claimed() == 1) {
+                result.add(p);
+            }
+        }
+        return result;
     }
 
     /** Stable village id from its center position (names persist across payloads). */
