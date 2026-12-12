@@ -553,12 +553,22 @@ public class ClientMapData {
     public Village resolveCurrentVillage(List<Village> villages, UUID pinnedVillageUuid,
                                          UUID pinnedRegionUuid, double anchorX, double anchorZ) {
         if (villages == null || villages.isEmpty()) return null;
-        // 1) Pinned stored village.
+        // 1) Pinned stored village. After a split, TWO computed villages may map
+        // to the pinned record (durable parent + transient fragment share the
+        // parent name, distinct UUIDs) — or several fragments may geometrically
+        // match the same record. Prefer the fragment CONTAINING the anchor;
+        // the name is the same either way, but the Villagers tab must list the
+        // fragment the block actually sits in.
         if (pinnedVillageUuid != null) {
+            Village firstMatch = null;
             for (var v : villages) {
                 var rec = storedRecordFor(v);
-                if (rec != null && pinnedVillageUuid.equals(rec.id())) return v;
+                if (rec != null && pinnedVillageUuid.equals(rec.id())) {
+                    if (Math.hypot(v.cx() - anchorX, v.cz() - anchorZ) <= v.radius()) return v;
+                    if (firstMatch == null) firstMatch = v;
+                }
             }
+            if (firstMatch != null) return firstMatch;
         }
         // 2) Pinned region/area: village whose stored record is nearest the region center.
         if (pinnedRegionUuid != null) {
@@ -582,10 +592,15 @@ public class ClientMapData {
             if (d < bestRecD) { bestRecD = d; bestRec = rec; }
         }
         if (bestRec != null) {
+            Village firstMatch = null;
             for (var v : villages) {
                 var rec = storedRecordFor(v);
-                if (rec != null && bestRec.id().equals(rec.id())) return v;
+                if (rec != null && bestRec.id().equals(rec.id())) {
+                    if (Math.hypot(v.cx() - anchorX, v.cz() - anchorZ) <= v.radius()) return v;
+                    if (firstMatch == null) firstMatch = v;
+                }
             }
+            if (firstMatch != null) return firstMatch;
         }
         // 4) Computed containing / nearest to anchor.
         Village nearest = null;

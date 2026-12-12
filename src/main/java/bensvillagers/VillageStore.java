@@ -57,6 +57,24 @@ public class VillageStore {
      * stores in one save so the int entry and the UUID record never diverge.
      */
     private final Map<Integer, UUID> computedToRecord = new HashMap<>();
+    /**
+     * Lineage (2026-12-12): "type:x,z" POI key -> VillageRecord UUID that last
+     * owned it. When a village splits (neck POI dies), each fragment inherits
+     * the PARENT record's identity instead of geometrically matching whatever
+     * unrelated record is nearest (the bug that named the halves "Savanna
+     * Village" and "Village 3"). POI keys are exact block positions, stable
+     * across syncs; a fragment with no lineage falls back to geometry once,
+     * then seeds lineage. In-memory only — never persisted.
+     */
+    private final Map<String, UUID> poiToVillage = new HashMap<>();
+    /**
+     * Transient fragment records: split-off halves of a village, sharing the
+     * parent's name but with their own UUID/center. NOT written to the file —
+     * if the village remerges, they vanish without a trace; if a fragment is
+     * renamed by the user it gets promoted to a durable record (see
+     * {@link #renameVillage}). Keyed by UUID.
+     */
+    private final Map<UUID, VillageRecord> transientVillages = new HashMap<>();
     private boolean loaded = false;
     /** True when the file existed but could not be read: saves are refused. */
     private boolean loadFailed = false;
@@ -102,6 +120,18 @@ public class VillageStore {
             if (rec != null) {
                 villages.put(recordId, new VillageRecord(rec.id(),
                         clean == null ? "" : clean, rec.centerX(), rec.centerZ(), rec.radius()));
+            } else {
+                // Renaming a transient split fragment PROMOTES it to a durable
+                // record: a user-chosen name for a genuinely separate village
+                // must survive restarts. (An unrenamed fragment never persists.)
+                VillageRecord frag = transientVillages.get(recordId);
+                if (frag != null && clean != null && !clean.isEmpty()) {
+                    transientVillages.remove(recordId);
+                    villages.put(recordId, new VillageRecord(recordId, clean,
+                            frag.centerX(), frag.centerZ(), frag.radius()));
+                    Log.event("VillageStore.renameVillage PROMOTED transient fragment id=" + recordId
+                            + " to durable record name='" + clean + "'");
+                }
             }
         }
         Log.event("VillageStore.renameVillage id=" + computedId + " record=" + recordId
@@ -140,6 +170,72 @@ public class VillageStore {
         }
         villages.put(village.id(), withCleanName(village));
         return save();
+    }
+
+    /* ---------- split/merge lineage (POI membership is village identity) ---------- */
+
+    /** Stable POI key: exact claimed block position (type + rounded XZ). */
+    public static String poiKey(String type, double x, double z) {
+        return type + "@" + Math.round(x) + "@" + Math.round(z);
+    }
+
+    /** Record (durable or transient) by UUID, or null. */
+    public synchronized VillageRecord villageRecordAny(UUID id) {
+        load();
+        VillageRecord rec = villages.get(id);
+        return rec != null ? rec : transientVillages.get(id);
+    }
+
+    /** All villages for matching/payload: durable + transient fragments. */
+    public synchronized List<VillageRecord> allVillagesAndFragments() {
+        load();
+        List<VillageRecord> all = new ArrayList<>(villages.values());
+        all.addAll(transientVillages.values());
+        return all;
+    }
+
+    public synchronized boolean isTransientVillage(UUID id) {
+        return id != null && transientVillages.containsKey(id);
+    }
+
+    /**
+     * The village a POI last belonged to, by lineage. Null if never seen
+     * (first sync after a restart seeds lineage from geometric matching).
+     */
+    public synchronized UUID villageForPoi(String poiKey) {
+        return poiToVillage.get(poiKey);
+    }
+
+    /** (Re)assign a POI's lineage to a village record. */
+    public synchronized void assignPoiToVillage(String poiKey, UUID villageId) {
+        if (poiKey != null && villageId != null) poiToVillage.put(poiKey, villageId);
+    }
+
+    /** Register/update a TRANSIENT fragment record (never written to the file). */
+    public synchronized void setTransientVillage(VillageRecord rec) {
+        if (rec == null || rec.id() == null) return;
+        transientVillages.put(rec.id(), withCleanName(rec));
+    }
+
+    /**
+     * Drop a transient fragment (remerged into its parent). Also drops its
+     * POI lineage so a future genuine split re-derives cleanly. No file write:
+     * transient records were never persisted.
+     */
+    public synchronized void dropTransientVillage(UUID id) {
+        if (id == null) return;
+        transientVillages.remove(id);
+        poiToVillage.values().removeIf(id::equals);
+    }
+
+    /** Remove a durable village from memory AND file (merge absorption). */
+    public synchronized boolean deleteVillageRecord(UUID id) {
+        load();
+        boolean had = villages.remove(id) != null;
+        poiToVillage.values().removeIf(id::equals);
+        computedToRecord.values().removeIf(id::equals);
+        Log.event("VillageStore.deleteVillageRecord id=" + id + " existed=" + had);
+        return had && save();
     }
 
     /** Remove a village resource. Returns true if persisted. */

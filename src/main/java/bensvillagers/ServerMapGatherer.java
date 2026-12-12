@@ -178,101 +178,200 @@ public class ServerMapGatherer {
         }
 
         // ---- Server-owned village resources (durable, UUID-keyed named villages) ----
-        // Every computed village gets a stable VillageRecord at its center if none exists
-        // nearby. The record is just named geography — villagers/POIs are never locked
-        // into it — but it gives each village a persistent UUID and a name that survives
-        // POI churn, connectivity merges/splits and server restarts.
+        // Identity is by POI LINEAGE, not geometry (2026-12-12 requirements):
+        // every POI remembers the village that last owned it. A computed village
+        // inherits the majority-vote lineage record of its POIs, so:
+        //  - SPLIT: both fragments inherit the PARENT record's name (one keeps
+        //    the durable record; the other gets a TRANSIENT fragment record
+        //    with the same name — never persisted, so a remerge leaves no
+        //    trace in the file and no phantom "Savanna Village"/"Village 3").
+        //  - MERGE: the bigger village's record survives; the smaller one's
+        //    durable record (if any) is DELETED from the file, transient
+        //    fragments are dropped. This is why a remerged village correctly
+        //    reappears under the parent name with no user action.
+        // Geometry is only the bootstrap fallback (first sighting after a
+        // restart, or a genuinely new village area) — and a NEW durable record
+        // is only created for a village with NO lineage at all.
         List<VillageRecord> storedVillages = new ArrayList<>(names.allVillages());
-        // Match against the SNAPSHOT taken at loop start, and claim each record
-        // for at most one computed village per sync. Without this, during load
-        // two fragments of one physical village both match the same record;
-        // the first fragment's center/radius refresh then moves the record out
-        // from under the second, which spawns a phantom record (observed
-        // 2026-12-10 09:54:46 "Savanna Village" at 346,603). The second
-        // fragment is a genuine split and gets its own record — correctly.
-        List<VillageRecord> matchSnapshot = new ArrayList<>(storedVillages);
-        java.util.Set<UUID> claimedRecords = new java.util.HashSet<>();
+        List<VillageRecord> matchSnapshot = new ArrayList<>(names.allVillagesAndFragments());
         int nextVillageNum = storedVillages.size() + 1;
+
+        // Pass 1: resolve each computed village to a record UUID.
+        // votes: computed village index -> (record UUID -> POI votes)
+        List<Map<UUID, Integer>> votes = new ArrayList<>();
+        Map<UUID, Integer> recordVotesGlobal = new HashMap<>();
         for (var vil : vills) {
-            VillageRecord nearest = null;
-            double bestD = Double.MAX_VALUE;
-            for (var rec : matchSnapshot) {
-                if (claimedRecords.contains(rec.id())) continue;
-                double d = Math.hypot(vil.cx() - rec.centerX(), vil.cz() - rec.centerZ());
-                // Effective radius = larger of stored (matching geography, possibly
-                // still at the loader default on the first sync after a restart)
-                // and the village's COMPUTED radius. Prevents phantom-record
-                // creation purely due to processing order on load.
-                double effectiveRadius = Math.max(rec.radius(), vil.radius());
-                if (d <= effectiveRadius && d < bestD) { bestD = d; nearest = rec; }
+            Map<UUID, Integer> v = new HashMap<>();
+            for (var p : vil.pois()) {
+                UUID owner = names.villageForPoi(VillageStore.poiKey(p.type(), p.x(), p.z()));
+                if (owner != null) {
+                    v.merge(owner, 1, Integer::sum);
+                    recordVotesGlobal.merge(owner, 1, Integer::sum);
+                }
             }
-            if (nearest == null) {
-                UUID id = UUID.randomUUID();
-                // Name the new record with the village's resolved display name (UI
-                // custom name, else biome default, else numbered) so the durable
-                // record and the int-keyed store agree from creation.
-                String custom = names.villageName(vil.id());
-                String displayName = custom != null && !custom.isEmpty() ? custom
-                        : biomeNameCache.computeIfAbsent(vil.id(), k -> biomeDefaultName(vil.cx(), vil.cz()));
-                if (displayName == null || displayName.isEmpty()) {
-                    displayName = VillageRecord.defaultName(nextVillageNum++);
+            votes.add(v);
+        }
+        // Each record is claimed (durably) by the computed village with the most
+        // votes for it; losers become transient fragments inheriting its name.
+        Map<UUID, Integer> recordWinner = new HashMap<>(); // recordUuid -> village index
+        for (int i = 0; i < vills.size(); i++) {
+            for (var e : votes.get(i).entrySet()) {
+                Integer cur = recordWinner.get(e.getKey());
+                if (cur == null || e.getValue() > votes.get(cur).getOrDefault(e.getKey(), 0)) {
+                    recordWinner.put(e.getKey(), i);
                 }
-                VillageRecord rec = new VillageRecord(
-                        id, displayName, vil.cx(), vil.cz(), vil.radius());
-                names.setVillage(rec); // persists to worldmap_names.properties
-                storedVillages.add(rec);
-                nearest = rec;
-                Log.event("VILLAGE created id=" + id + " name='" + rec.name()
-                        + "' center=" + Math.round(vil.cx()) + "," + Math.round(vil.cz())
-                        + " radius=" + rec.radius());
-            } else {
-                // Existing village found within radius — keep the existing name.
-                // Self-heal (a): if the record still carries an auto-generated name
-                // ("Village N" / "Village" from older builds or the loader default)
-                // but a UI rename exists under the int key, adopt the UI name into
-                // the record so both stores agree. Hand-edited record names are
-                // never auto names, so they are preserved untouched.
-                // Self-heal (b): RECOMPUTE the record's center + radius from the
-                // matched computed village. Village radius is computed, never
-                // persisted (requirement) — the stored values are matching
-                // geography that must track the village as its POIs churn, or
-                // matching silently degrades to the 64-block loader default and
-                // phantom records get created on load. Threshold-gated so a
-                // stable village doesn't rewrite the file every sync.
-                String custom = names.villageName(vil.id());
-                String healedName = nearest.name();
-                if (custom != null && !custom.isEmpty() && isAutoVillageName(nearest.name())
-                        && !custom.equals(nearest.name())) {
-                    healedName = custom;
+            }
+        }
+
+        java.util.Set<UUID> claimedRecords = new java.util.HashSet<>();
+        List<VillageRecord> resolvedRecords = new ArrayList<>(); // parallel to vills
+        for (int i = 0; i < vills.size(); i++) {
+            var vil = vills.get(i);
+            VillageRecord resolved = null;
+            // (1) Lineage majority vote.
+            Map<UUID, Integer> v = votes.get(i);
+            if (!v.isEmpty()) {
+                UUID bestOwner = null;
+                int bestVotes = -1;
+                for (var e : v.entrySet()) {
+                    if (e.getValue() > bestVotes) { bestVotes = e.getValue(); bestOwner = e.getKey(); }
                 }
-                boolean centerMoved = Math.hypot(vil.cx() - nearest.centerX(),
-                        vil.cz() - nearest.centerZ()) > 4.0;
-                boolean radiusChanged = Math.abs(vil.radius() - nearest.radius()) > 4.0;
-                if (!healedName.equals(nearest.name()) || centerMoved || radiusChanged) {
-                    VillageRecord healed = new VillageRecord(nearest.id(), healedName,
-                            centerMoved ? vil.cx() : nearest.centerX(),
-                            centerMoved ? vil.cz() : nearest.centerZ(),
-                            radiusChanged ? vil.radius() : nearest.radius());
+                VillageRecord parent = names.villageRecordAny(bestOwner);
+                if (parent != null) {
+                    if (recordWinner.getOrDefault(bestOwner, -1) == i && !names.isTransientVillage(bestOwner)) {
+                        resolved = parent; // durable winner keeps the record
+                    } else if (names.isTransientVillage(bestOwner)) {
+                        // Fragment of a fragment: keep following the same transient
+                        // record while it still exists (stable split identity).
+                        resolved = parent;
+                    } else if (!claimedRecords.contains(bestOwner)) {
+                        resolved = parent; // unclaimed durable parent (winner was transient/noise)
+                    } else {
+                        // Split fragment: TRANSIENT record inheriting parent name.
+                        // Reuse an existing transient fragment for this parent if
+                        // one already serves this computed village's POIs.
+                        VillageRecord frag = findFragmentFor(names, parent, vil);
+                        if (frag == null) {
+                            frag = new VillageRecord(UUID.randomUUID(), parent.name(),
+                                    vil.cx(), vil.cz(), vil.radius());
+                            names.setTransientVillage(frag);
+                            Log.event("VILLAGE split fragment (transient, not persisted) id=" + frag.id()
+                                    + " parent='" + parent.name() + "' @ " + Math.round(vil.cx())
+                                    + "," + Math.round(vil.cz()));
+                        }
+                        resolved = frag;
+                    }
+                }
+            }
+            // (2) Geometric fallback (bootstrap / genuinely new area only).
+            if (resolved == null) {
+                VillageRecord nearest = null;
+                double bestD = Double.MAX_VALUE;
+                for (var rec : matchSnapshot) {
+                    if (claimedRecords.contains(rec.id())) continue;
+                    double d = Math.hypot(vil.cx() - rec.centerX(), vil.cz() - rec.centerZ());
+                    double effectiveRadius = Math.max(rec.radius(), vil.radius());
+                    if (d <= effectiveRadius && d < bestD) { bestD = d; nearest = rec; }
+                }
+                if (nearest != null && !names.isTransientVillage(nearest.id())) {
+                    resolved = nearest;
+                } else {
+                    // No lineage anywhere: genuinely new village -> durable record.
+                    UUID id = UUID.randomUUID();
+                    String custom = names.villageName(vil.id());
+                    String displayName = custom != null && !custom.isEmpty() ? custom
+                            : biomeNameCache.computeIfAbsent(vil.id(),
+                                    k -> biomeDefaultName(vil.cx(), vil.cz()));
+                    if (displayName == null || displayName.isEmpty()) {
+                        displayName = VillageRecord.defaultName(nextVillageNum++);
+                    }
+                    resolved = new VillageRecord(id, displayName, vil.cx(), vil.cz(), vil.radius());
+                    names.setVillage(resolved); // persists to worldmap_names.properties
+                    storedVillages.add(resolved);
+                    matchSnapshot.add(resolved);
+                    Log.event("VILLAGE created id=" + id + " name='" + resolved.name()
+                            + "' center=" + Math.round(vil.cx()) + "," + Math.round(vil.cz())
+                            + " radius=" + resolved.radius());
+                }
+            }
+            claimedRecords.add(resolved.id());
+            resolvedRecords.add(resolved);
+        }
+
+        // Pass 2: merge absorption + stale transient cleanup.
+        // A durable record that received NO winning village this sync but whose
+        // POIs were absorbed by a bigger village is deleted from the file
+        // (requirement: bigger absorbs smaller; only the smaller's saved
+        // fields are deleted). Transient fragments with no village are dropped.
+        java.util.Set<UUID> resolvedIds = new java.util.HashSet<>();
+        for (var r : resolvedRecords) resolvedIds.add(r.id());
+        for (var rec : matchSnapshot) {
+            if (resolvedIds.contains(rec.id())) continue;
+            if (names.isTransientVillage(rec.id())) {
+                names.dropTransientVillage(rec.id());
+            } else if (recordVotesGlobal.getOrDefault(rec.id(), 0) > 0) {
+                // Its POIs now live inside a bigger village -> absorbed.
+                names.deleteVillageRecord(rec.id());
+                storedVillages.removeIf(r -> r.id().equals(rec.id()));
+                Log.event("VILLAGE absorbed (merged) id=" + rec.id() + " name='" + rec.name()
+                        + "' -> record deleted from file");
+            }
+            // else: record's village simply absent this sync (e.g. chunks not
+            // loaded yet) — keep it; absence is not evidence of a merge.
+        }
+
+        // Pass 3: heal/refresh durable resolved records (name from int custom
+        // when record carries an auto name; recomputed center/radius).
+        // Transient fragments refresh in memory only (never persisted).
+        for (int i = 0; i < vills.size(); i++) {
+            var vil = vills.get(i);
+            VillageRecord nearest = resolvedRecords.get(i);
+            boolean transientFrag = names.isTransientVillage(nearest.id());
+            String custom = names.villageName(vil.id());
+            String healedName = nearest.name();
+            if (!transientFrag && custom != null && !custom.isEmpty()
+                    && isAutoVillageName(nearest.name()) && !custom.equals(nearest.name())) {
+                healedName = custom;
+            }
+            boolean centerMoved = Math.hypot(vil.cx() - nearest.centerX(),
+                    vil.cz() - nearest.centerZ()) > 4.0;
+            boolean radiusChanged = Math.abs(vil.radius() - nearest.radius()) > 4.0;
+            if (!healedName.equals(nearest.name()) || centerMoved || radiusChanged) {
+                VillageRecord healed = new VillageRecord(nearest.id(), healedName,
+                        centerMoved ? vil.cx() : nearest.centerX(),
+                        centerMoved ? vil.cz() : nearest.centerZ(),
+                        radiusChanged ? vil.radius() : nearest.radius());
+                if (transientFrag) {
+                    names.setTransientVillage(healed);
+                } else {
                     names.setVillage(healed);
-                    storedVillages.set(storedVillages.indexOf(nearest), healed);
+                    int idx = -1;
+                    for (int s = 0; s < storedVillages.size(); s++) {
+                        if (storedVillages.get(s).id().equals(healed.id())) { idx = s; break; }
+                    }
+                    if (idx >= 0) storedVillages.set(idx, healed);
                     Log.event("VILLAGE healed record id=" + healed.id() + " name='" + healedName
                             + "' center=" + Math.round(healed.centerX()) + "," + Math.round(healed.centerZ())
-                            + " radius=" + Math.round(healed.radius())
-                            + (centerMoved || radiusChanged ? " (recomputed center/radius)" : " (name)"));
-                    nearest = healed;
+                            + " radius=" + Math.round(healed.radius()));
                 }
-                Log.event("VILLAGE kept existing name='" + nearest.name()
-                        + "' for village at center=" + Math.round(vil.cx()) + "," + Math.round(vil.cz()));
+                resolvedRecords.set(i, healed);
+                nearest = healed;
             }
-            claimedRecords.add(nearest.id());
+            Log.event("VILLAGE kept existing name='" + nearest.name()
+                    + "' for village at center=" + Math.round(vil.cx()) + "," + Math.round(vil.cz())
+                    + (transientFrag ? " (transient fragment)" : ""));
+            // Seed/refresh POI lineage for every member POI.
+            for (var p : vil.pois()) {
+                names.assignPoiToVillage(VillageStore.poiKey(p.type(), p.x(), p.z()), nearest.id());
+            }
             // Link computed id -> durable record so UI renames update both stores.
             names.linkComputedVillage(vil.id(), nearest.id());
         }
 
-        // Ship every stored village (including ones just created above) so clients
-        // resolve durable names/radii from these records instead of the int-keyed map.
+        // Ship durable + transient-fragment records so clients resolve identity
+        // the same way the server does (fragments carry the parent name).
         Map<UUID, VillageRecord> villageRecordMap = new HashMap<>();
-        for (var rec : storedVillages) {
+        for (var rec : names.allVillagesAndFragments()) {
             villageRecordMap.put(rec.id(), rec);
         }
 
@@ -326,6 +425,28 @@ public class ServerMapGatherer {
 
     private static double round2(double d) {
         return Math.round(d * 10.0) / 10.0;
+    }
+
+    /**
+     * Existing transient fragment of {@code parent} already serving this computed
+     * village's POIs (majority lineage), or null. Reusing it keeps a split
+     * fragment's UUID stable across syncs instead of minting a new one per sync.
+     */
+    private static VillageRecord findFragmentFor(VillageStore names, VillageRecord parent,
+                                                 VillageComputer.Village vil) {
+        Map<UUID, Integer> votes = new HashMap<>();
+        for (var p : vil.pois()) {
+            UUID owner = names.villageForPoi(VillageStore.poiKey(p.type(), p.x(), p.z()));
+            if (owner != null && names.isTransientVillage(owner)) {
+                votes.merge(owner, 1, Integer::sum);
+            }
+        }
+        UUID best = null;
+        int bestVotes = 0;
+        for (var e : votes.entrySet()) {
+            if (e.getValue() > bestVotes) { bestVotes = e.getValue(); best = e.getKey(); }
+        }
+        return best != null ? names.villageRecordAny(best) : null;
     }
 
     /** True for names the mod generated itself ("Village", "Village 12") — not user edits. */

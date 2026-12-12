@@ -135,6 +135,64 @@ class VillageStoreTest {
     }
 
     @Test
+    void splitFragmentIsTransientAndPromotionPersists(@TempDir Path dir) throws Exception {
+        // 2026-12-12 split requirement: a split-off half inherits the parent
+        // NAME via a transient record that must NEVER reach the file; only a
+        // user rename promotes it to a durable record.
+        Path file = dir.resolve("worldmap_names.properties");
+        VillageStore store = new VillageStore(file);
+        assertTrue(store.setVillage(new VillageRecord(V1, "torta ville", 488.0, 610.0, 224.0)));
+        store.linkComputedVillage(555, V1);
+
+        UUID fragId = UUID.randomUUID();
+        store.setTransientVillage(new VillageRecord(fragId, "torta ville", 351.0, 603.0, 61.0));
+        store.linkComputedVillage(777, fragId);
+
+        // Transient: visible to matching/payload, absent from durable set and FILE.
+        assertEquals(1, store.allVillages().size());
+        assertEquals(2, store.allVillagesAndFragments().size());
+        assertTrue(store.isTransientVillage(fragId));
+        String text = Files.readString(file);
+        assertFalse(text.contains(fragId.toString()), "transient fragment must not be persisted:\n" + text);
+
+        // User renames the fragment -> promoted to durable, persisted.
+        assertTrue(store.renameVillage(777, "west torta"));
+        assertFalse(store.isTransientVillage(fragId));
+        assertEquals("west torta", store.village(fragId).name());
+        assertTrue(Files.readString(file).contains(fragId + ".name=west torta"));
+
+        // Dropping a transient (remerge) leaves no file trace.
+        UUID frag2 = UUID.randomUUID();
+        store.setTransientVillage(new VillageRecord(frag2, "torta ville", 603.0, 618.0, 140.0));
+        String before = Files.readString(file);
+        store.dropTransientVillage(frag2);
+        assertNull(store.villageRecordAny(frag2));
+        assertFalse(Files.readString(file).contains(frag2.toString()));
+        assertEquals(before, Files.readString(file), "transient drop must not touch the file");
+    }
+
+    @Test
+    void mergeAbsorptionDeletesSmallerRecordFromFile(@TempDir Path dir) throws Exception {
+        // Requirement: bigger village absorbs smaller; only the smaller
+        // village's saved fields are deleted.
+        Path file = dir.resolve("worldmap_names.properties");
+        VillageStore store = new VillageStore(file);
+        UUID smaller = UUID.fromString("57a7c94e-1b24-40ae-8af4-083d1975ea56");
+        assertTrue(store.setVillage(new VillageRecord(V1, "torta ville", 488.0, 610.0, 224.0)));
+        assertTrue(store.setVillage(new VillageRecord(smaller, "Village 3", 603.0, 618.0, 140.0)));
+        String k = VillageStore.poiKey("bed", 603, 618);
+        store.assignPoiToVillage(k, smaller);
+        assertEquals(smaller, store.villageForPoi(k));
+
+        assertTrue(store.deleteVillageRecord(smaller));
+        assertNull(store.village(smaller));
+        assertNull(store.villageForPoi(k), "absorbed village lineage must be cleared");
+        String text = Files.readString(file);
+        assertFalse(text.contains(smaller.toString()), "absorbed record must leave the file:\n" + text);
+        assertTrue(text.contains(V1 + ".name=torta ville"), "survivor record untouched:\n" + text);
+    }
+
+    @Test
     void newlineInNameCannotCorruptFile(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("worldmap_names.properties");
         VillageStore store = new VillageStore(file);
