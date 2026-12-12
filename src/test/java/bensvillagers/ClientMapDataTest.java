@@ -581,6 +581,27 @@ class ClientMapDataTest {
     }
 
     @Test
+    @DisplayName("latched identity settles instantly (reopen same block = no Loading)")
+    void latchedIdentityIsInstant() {
+        ClientMapData data = new ClientMapData();
+        data.set(payload(bed(0, 0), bed(20, 0)));
+        assertFalse(data.isVillageIdentitySettled(), "unlatched first build must not settle instantly");
+        // Simulate a previously latched pin (same block re-clicked): trusted immediately.
+        data.pinnedVillageUuid = UUID.randomUUID();
+        data.anchorLatched = true;
+        assertTrue(data.isVillageIdentitySettled(),
+                "latched identity must be trusted with no window (efficiency requirement)");
+        // Reset on reopen must KEEP the latch for the same block...
+        data.resetVillageIdentitySettle();
+        assertTrue(data.isVillageIdentitySettled(), "reopen at same block must stay settled");
+        // ...but a different block (keepLatched=false path) drops trust again.
+        data.anchorLatched = false;
+        data.pinnedVillageUuid = null;
+        data.resetVillageIdentitySettle(false);
+        assertFalse(data.isVillageIdentitySettled());
+    }
+
+    @Test
     @DisplayName("villages list is sorted by stable id regardless of POI order")
     void villagesSortedById() {
         var forward = new ClientMapData();

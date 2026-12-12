@@ -59,12 +59,20 @@ public class BensVillagersMod implements ClientModInitializer {
                 // Anchor this map session to the clicked block: the current village is
                 // pinned to the village containing/nearest it and never changes with
                 // scrolling, panning, or payload rebuilds (requirement).
+                // Efficiency: re-clicking the SAME block keeps the latched,
+                // already-settled identity — instant reopen, no forced
+                // Loading. A different block (or first open) resets normally.
+                boolean sameBlock = CLIENT_DATA.hasOpenAnchor
+                        && CLIENT_DATA.openAnchorX == payload.blockX()
+                        && CLIENT_DATA.openAnchorZ == payload.blockZ();
                 CLIENT_DATA.openAnchorX = payload.blockX();
                 CLIENT_DATA.openAnchorZ = payload.blockZ();
                 CLIENT_DATA.hasOpenAnchor = true;
-                CLIENT_DATA.pinnedVillageUuid = null;
-                CLIENT_DATA.pinnedRegionUuid = null;
-                CLIENT_DATA.anchorLatched = false;
+                if (!sameBlock) {
+                    CLIENT_DATA.pinnedVillageUuid = null;
+                    CLIENT_DATA.pinnedRegionUuid = null;
+                    CLIENT_DATA.anchorLatched = false;
+                }
                 CLIENT_DATA.resetVillageIdentitySettle();
                 context.client().setScreenAndShow(new MapScreen());
                 BensVillagersMod.mapOpen = true;

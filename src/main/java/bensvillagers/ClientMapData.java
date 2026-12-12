@@ -109,6 +109,18 @@ public class ClientMapData {
 
     /** Reset settle tracking for a new map session (called on map open). */
     public void resetVillageIdentitySettle() {
+        resetVillageIdentitySettle(anchorLatched && pinnedVillageUuid != null);
+    }
+
+    /**
+     * Reset settle tracking on map open. {@code keepLatched}: when the same
+     * block is re-clicked and identity already latched THIS session, keep the
+     * latch and signature — re-opening must be instant, not a fresh 5 s
+     * Loading. A load-time wrong name is impossible either way: the latch
+     * only ever contains a previously settled village.
+     */
+    public void resetVillageIdentitySettle(boolean keepLatched) {
+        if (keepLatched) return;
         lastVillageSignature = null;
         stableVillageBuilds = 0;
         villageSignatureFirstSeenMs = 0;
@@ -116,16 +128,19 @@ public class ClientMapData {
 
     /** True when the computed village set is stable enough to TRUST identity. */
     public boolean isVillageIdentitySettled() {
-        return !villages.isEmpty()
-                && stableVillageBuilds >= SETTLE_MIN_STABLE_BUILDS
+        if (villages.isEmpty()) return false;
+        // Latched fast path: a previously settled village is already trusted;
+        // re-opening (or live claim churn afterward) must never force Loading.
+        if (anchorLatched && pinnedVillageUuid != null) return true;
+        return stableVillageBuilds >= SETTLE_MIN_STABLE_BUILDS
                 && villageSignatureFirstSeenMs > 0
                 && System.currentTimeMillis() - villageSignatureFirstSeenMs >= SETTLE_MIN_WINDOW_MS;
     }
 
     /** Consecutive syncs with an identical village signature required to settle. */
-    public static final int SETTLE_MIN_STABLE_BUILDS = 2;
+    public static final int SETTLE_MIN_STABLE_BUILDS = 1;
     /** Minimum wall-clock window the same signature must persist before settling. */
-    public static final long SETTLE_MIN_WINDOW_MS = 4000L;
+    public static final long SETTLE_MIN_WINDOW_MS = 1500L;
 
     /** Recompute the settle signature from the current village list (called per payload). */
     private void updateVillageSettleState() {
