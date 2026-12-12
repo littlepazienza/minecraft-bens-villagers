@@ -31,3 +31,5 @@ Thumbs.db
 # Terrain test artifacts
 terrain-test.png
 dist/server-bundle/worldmap_names.properties
+cleanup-watcher.out
+cleanup-stale-villages.log
