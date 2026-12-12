@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -65,6 +66,86 @@ public class ClientMapData {
     public Map<UUID, VillageRecord> villageRecords = new HashMap<>();
     // Currently selected village (id indexes into `villages`), -1 = none / auto.
     public int selectedVillageId = -1;
+    /**
+     * Map-session anchor: the Town Map block the player right-clicked to open the
+     * map. The "current village" is pinned to the village containing/nearest this
+     * point for the whole session (requirement: scrolling/panning/syncs must never
+     * change which village is shown). Set by the OpenMapPayload handler; cleared
+     * only when a new map session opens at a different block.
+     */
+    public double openAnchorX = 0, openAnchorZ = 0;
+    public boolean hasOpenAnchor = false;
+    /**
+     * Pinned current village, identified by its durable stored-record UUID.
+     * NOT the centroid-derived int id: that id drifts as chunks stream in and
+     * POI claims churn during load (log 2026-12-10: pins 720→813→844→968 in
+     * 3s), which is exactly the reported name-flip. The stored UUID is minted
+     * once server-side and never changes for a given village.
+     */
+    public UUID pinnedVillageUuid = null;
+    /** Pinned current village at a place/area (region UUID when pinned by area). */
+    public UUID pinnedRegionUuid = null;
+    /**
+     * True once the anchor has been resolved to a stored village this session.
+     * The pin LATCHES: while chunks stream in during load, the anchor's nearest
+     * stored record changes 2–3 times (log 2026-12-10 09:54:49: Savanna →
+     * Village 2 → torta ville in 3 s); re-pinning on every change is exactly
+     * the reported flip. Resolution runs once; afterwards the pin only moves
+     * on explicit selection or if the pinned village vanishes (split/merge).
+     */
+    public boolean anchorLatched = false;
+    /**
+     * Village-identity settle state (requirement 2026-12-10): NO village name
+     * may be shown until identity is SETTLED — the computed village set has
+     * been stable across consecutive syncs for a minimum window. Until then
+     * the map shows an explicit Loading state and resolves no village at all.
+     * This is what makes a wrong intermediate name impossible, rather than
+     * merely unlikely: during load, chunks stream in and the village set
+     * keeps changing, so the settle clock keeps resetting.
+     */
+    private String lastVillageSignature = null;
+    private int stableVillageBuilds = 0;
+    private long villageSignatureFirstSeenMs = 0;
+
+    /** Reset settle tracking for a new map session (called on map open). */
+    public void resetVillageIdentitySettle() {
+        lastVillageSignature = null;
+        stableVillageBuilds = 0;
+        villageSignatureFirstSeenMs = 0;
+    }
+
+    /** True when the computed village set is stable enough to TRUST identity. */
+    public boolean isVillageIdentitySettled() {
+        return !villages.isEmpty()
+                && stableVillageBuilds >= SETTLE_MIN_STABLE_BUILDS
+                && villageSignatureFirstSeenMs > 0
+                && System.currentTimeMillis() - villageSignatureFirstSeenMs >= SETTLE_MIN_WINDOW_MS;
+    }
+
+    /** Consecutive syncs with an identical village signature required to settle. */
+    public static final int SETTLE_MIN_STABLE_BUILDS = 2;
+    /** Minimum wall-clock window the same signature must persist before settling. */
+    public static final long SETTLE_MIN_WINDOW_MS = 4000L;
+
+    /** Recompute the settle signature from the current village list (called per payload). */
+    private void updateVillageSettleState() {
+        StringBuilder sig = new StringBuilder();
+        for (var v : villages) {
+            sig.append(v.id()).append(':').append(v.pois().size())
+               .append(':').append(v.beds()).append(',').append(v.jobs()).append(',').append(v.bells())
+               .append('@').append(Math.round(v.cx())).append(',').append(Math.round(v.cz())).append(';');
+        }
+        String s = sig.toString();
+        long now = System.currentTimeMillis();
+        if (s.equals(lastVillageSignature)) {
+            stableVillageBuilds++;
+        } else {
+            lastVillageSignature = s;
+            stableVillageBuilds = 0;
+            villageSignatureFirstSeenMs = now;
+        }
+    }
+
     private boolean namesLoaded = false;
     // True once a full POI-structure build has been performed; after that, payloads that
     // only move villagers can take the cheap fast path.
@@ -92,6 +173,29 @@ public class ClientMapData {
         totalBeds = 0;
         totalJobs = 0;
         totalBells = 0;
+    }
+
+    /**
+     * Apply the server's custom village names. The payload's int-keyed map is the
+     * authoritative set of user renames (the server no longer ships biome defaults
+     * in it), so entries absent from the payload are dropped — EXCEPT ids with a
+     * pending un-acked local rename, which are kept so an in-flight edit can't be
+     * reverted by a snapshot that predates it. This also purges stale defaults
+     * that older builds persisted into the client-local names file.
+     */
+    private void applyVillageNames(MapPayload payload) {
+        var incoming = payload.villageNames();
+        villageNames.keySet().removeIf(k -> {
+            try {
+                int id = Integer.parseInt(k);
+                return !incoming.containsKey(id) && !NameSync.isPendingVillage(id);
+            } catch (NumberFormatException e) {
+                return true; // non-int keys are legacy junk; server is authoritative
+            }
+        });
+        incoming.forEach((id, name) -> {
+            if (!NameSync.isPendingVillage(id)) villageNames.put(String.valueOf(id), name);
+        });
     }
 
     public void set(MapPayload payload) {
@@ -140,9 +244,7 @@ public class ClientMapData {
             // Server-owned names: server wins so renames by any player propagate to all.
             // Edits the client committed locally but hasn't had acked yet are guarded so
             // the server's snapshot (which may not include them yet) can't revert them.
-            payload.villageNames().forEach((id, name) -> {
-                if (!NameSync.isPendingVillage(id)) villageNames.put(String.valueOf(id), name);
-            });
+            applyVillageNames(payload);
             payload.villagerNames().forEach((uuid, name) -> {
                 if (!NameSync.isPendingVillager(uuid)) villagerNames.put(uuid, name);
             });
@@ -151,6 +253,7 @@ public class ClientMapData {
             });
             payload.regionRecords().forEach(regionRecords::put);
             payload.villageRecords().forEach((id, rec) -> villageRecords.put(id, rec));
+            updateVillageSettleState();
             Log.d("[WorldMap][client] payload fast-path: villagers="
                     + payload.villagers().size() + " pois=" + payload.pois().size()
                     + " (connectivity rebuild skipped)");
@@ -199,9 +302,7 @@ public class ClientMapData {
         // Server-owned names: server wins so renames by any player propagate to all.
         // Edits the client committed locally but hasn't had acked yet are guarded so
         // the server's snapshot (which may not include them yet) can't revert them.
-        payload.villageNames().forEach((id, name) -> {
-            if (!NameSync.isPendingVillage(id)) villageNames.put(String.valueOf(id), name);
-        });
+        applyVillageNames(payload);
         payload.villagerNames().forEach((uuid, name) -> {
             if (!NameSync.isPendingVillager(uuid)) villagerNames.put(uuid, name);
         });
@@ -210,6 +311,7 @@ public class ClientMapData {
         });
         payload.regionRecords().forEach(regionRecords::put);
         payload.villageRecords().forEach((id, rec) -> villageRecords.put(id, rec));
+        updateVillageSettleState();
     }
 
     private void computeConnectivity() {
@@ -278,6 +380,14 @@ public class ClientMapData {
             String defName = defaultVillageNames.get(id);
             villages.add(new Village(id, null, cx, cz, radius, pois, new ArrayList<>(), beds, jobs, bells, defName));
         }
+
+        // ---- Deterministic order (matches VillageComputer) ----
+        // membersByRoot is a HashMap: iteration order varies between rebuilds,
+        // which silently re-pointed every index-based consumer (header, dots,
+        // naming target) at a different village. Sort by the stable center id.
+        villages.sort(Comparator.comparingInt(Village::id)
+                .thenComparingDouble(Village::cx)
+                .thenComparingDouble(Village::cz));
 
         // ---- Assign villagers to villages ----
         assignVillagers();
@@ -390,12 +500,100 @@ public class ClientMapData {
         return 31 * ix + iz;
     }
 
-    /** Resolved display name for a village (stored village resource name, else legacy
-     *  computed-village custom name, else biome default, else "Village N"). */
+    /**
+     * The stored VillageRecord (durable, UUID-keyed) a computed village belongs
+     * to: nearest stored center within max(stored radius, computed radius) of
+     * the computed center — the same matching the server gatherer uses, so
+     * client and server agree on identity. Null if none matches.
+     */
+    public VillageRecord storedRecordFor(Village v) {
+        VillageRecord best = null;
+        double bestD = Double.MAX_VALUE;
+        for (var rec : villageRecords.values()) {
+            double d = Math.hypot(rec.centerX() - v.cx(), rec.centerZ() - v.cz());
+            double eff = Math.max(rec.radius(), v.radius());
+            if (d <= eff && d < bestD) { bestD = d; best = rec; }
+        }
+        return best;
+    }
+
+    /**
+     * Resolve the map's CURRENT village (requirement: anchored to the Town Map
+     * block the map was opened from, stable for the whole session).
+     *
+     * <p>Identity is the durable stored-record UUID — never the centroid-derived
+     * int id, which drifts while chunks stream in during load (the 2026-12-10
+     * flip: pins 720→813→844→968 in 3 s). Resolution order:
+     * <ol>
+     *   <li>The village whose stored record matches the pinned UUID.</li>
+     *   <li>The village whose stored record matches the pinned region UUID's
+     *       area (explicit region pin).</li>
+     *   <li>The village whose stored record CONTAINS the anchor point, else
+     *       nearest stored record to the anchor.</li>
+     *   <li>Containing/nearest computed village to the anchor (pre-first-sync
+     *       or records absent).</li>
+     * </ol>
+     * Pure w.r.t. the lists: returns the village; the caller stores the pin.
+     */
+    public Village resolveCurrentVillage(List<Village> villages, UUID pinnedVillageUuid,
+                                         UUID pinnedRegionUuid, double anchorX, double anchorZ) {
+        if (villages == null || villages.isEmpty()) return null;
+        // 1) Pinned stored village.
+        if (pinnedVillageUuid != null) {
+            for (var v : villages) {
+                var rec = storedRecordFor(v);
+                if (rec != null && pinnedVillageUuid.equals(rec.id())) return v;
+            }
+        }
+        // 2) Pinned region/area: village whose stored record is nearest the region center.
+        if (pinnedRegionUuid != null) {
+            var region = regionRecords.get(pinnedRegionUuid);
+            if (region != null) {
+                Village best = null;
+                double bestD = Double.MAX_VALUE;
+                for (var v : villages) {
+                    double d = Math.hypot(v.cx() - region.centerX(), v.cz() - region.centerZ());
+                    if (d < bestD) { bestD = d; best = v; }
+                }
+                if (best != null) return best;
+            }
+        }
+        // 3) Stored record containing / nearest the anchor.
+        VillageRecord bestRec = null;
+        double bestRecD = Double.MAX_VALUE;
+        for (var rec : villageRecords.values()) {
+            double d = Math.hypot(rec.centerX() - anchorX, rec.centerZ() - anchorZ);
+            if (d <= rec.radius()) { bestRec = rec; bestRecD = d; break; }
+            if (d < bestRecD) { bestRecD = d; bestRec = rec; }
+        }
+        if (bestRec != null) {
+            for (var v : villages) {
+                var rec = storedRecordFor(v);
+                if (rec != null && bestRec.id().equals(rec.id())) return v;
+            }
+        }
+        // 4) Computed containing / nearest to anchor.
+        Village nearest = null;
+        double bestD = Double.MAX_VALUE;
+        for (var v : villages) {
+            double d = Math.hypot(v.cx() - anchorX, v.cz() - anchorZ);
+            if (d <= v.radius()) return v;
+            if (d < bestD) { bestD = d; nearest = v; }
+        }
+        return nearest;
+    }
+
+    /** Resolved display name for a village. Precedence: user custom name (int-keyed,
+     *  set via the rename UI and confirmed by the server) → stored village resource
+     *  name → biome default → "Village N". The custom name wins over the stored record
+     *  so a rename can never be shadowed by a stale record name; the server keeps the
+     *  two in sync on rename, and the stored record is the fallback that survives
+     *  computed-id churn from POI connectivity changes. */
     public String villageName(Village v) {
+        String custom = villageNames.get(String.valueOf(v.id()));
+        if (custom != null && !custom.isEmpty()) return custom;
         // Stored village resource (durable, UUID-keyed): nearest stored village whose
-        // radius contains this computed village's center wins, so names survive POI
-        // connectivity changes and respect each village's actual radius.
+        // radius contains this computed village's center.
         VillageRecord nearest = null;
         double bestD = Double.MAX_VALUE;
         for (var rec : villageRecords.values()) {
@@ -408,8 +606,6 @@ public class ClientMapData {
         if (nearest != null && nearest.name() != null && !nearest.name().isEmpty()) {
             return nearest.name();
         }
-        String custom = villageNames.get(String.valueOf(v.id()));
-        if (custom != null && !custom.isEmpty()) return custom;
         if (v.defaultName != null && !v.defaultName.isEmpty()) return v.defaultName;
         return "Village " + (v.id() + 1);
     }

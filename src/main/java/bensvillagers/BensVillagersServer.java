@@ -126,7 +126,9 @@ public class BensVillagersServer implements ModInitializer {
                 String editorName = editor.getName().getString();
                 boolean ok;
                 if (payload.kind() == 1) {
-                    ok = names.setVillageName(payload.id(), payload.name());
+                    // Updates the int-keyed custom name AND the matched durable
+                    // VillageRecord in one save so the two stores cannot diverge.
+                    ok = names.renameVillage(payload.id(), payload.name());
                     Log.event("NAME village id=" + payload.id() + " name='" + payload.name()
                             + "' edited by " + editorName + " -> " + ok);
                 } else if (payload.kind() == 2) {

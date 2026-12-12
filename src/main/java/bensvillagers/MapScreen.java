@@ -73,6 +73,11 @@ public class MapScreen extends Screen {
     private boolean namingMode = false;
     private int namingTargetKind = 0; // 0 none, 1 village, 2 villager, 3 region/group
     private int namingTargetIndex = -1;
+    // Stable identities captured at naming start. List indices are NOT stable
+    // across payload rebuilds (villages/villagers lists are rebuilt every sync),
+    // so commits and live-update checks must resolve by these, never by index.
+    private int namingVillageId = Integer.MIN_VALUE;
+    private java.util.UUID namingVillagerUuid = null;
     private java.util.UUID namingRegionId = null; // region id when kind==3
     // Region move (recenter) mode: set by the group popup "Move" button; the next
     // left-click on the map recenters that region to the clicked world position.
@@ -971,11 +976,22 @@ public class MapScreen extends Screen {
         // Shows the selected village, else the first village, so village naming is
         // always reachable regardless of which tab is open.
         int headerH = 0;
-        if (!data.villages.isEmpty()) {
-            ClientMapData.Village v = currentVillage(data);
+        ClientMapData.Village headerVillage = (!data.villages.isEmpty()) ? currentVillage(data) : null;
+        if (!data.villages.isEmpty() && headerVillage == null) {
+            // Village identity not settled yet: show Loading, NEVER a tentative
+            // name (requirement: no wrong name, ever — Loading is the only
+            // acceptable intermediate state).
+            int headerTextOff0 = Math.max(2, Math.round(3 * uiScale));
+            int labelW0 = Math.max(12, Math.round(38 * uiScale));
+            sidebarText(canvas, "Village:", sidebarX + 6, sy + headerTextOff0, 0xFFCCCCCC, false);
+            sidebarText(canvas, "Loading…", sidebarX + 6 + labelW0, sy + headerTextOff0, 0xFF888888, false);
+            vilEditVisible = false;
+            headerH = Math.max(10, Math.round(18 * uiScale));
+        } else if (headerVillage != null) {
+            ClientMapData.Village v = headerVillage;
             int vi = data.villages.indexOf(v);
             // LIVE name while editing this village, else committed name.
-            String vname = (namingMode && namingTargetKind == 1 && namingTargetIndex == vi)
+            String vname = (namingMode && namingTargetKind == 1 && namingVillageId == v.id())
                     ? nameBuffer : data.villageName(v);
             Font f = clientFont();
             int headerTextOff = Math.max(2, Math.round(3 * uiScale));
@@ -1592,9 +1608,11 @@ public class MapScreen extends Screen {
                 drawFilledCircle(canvas, sx, sy, r, col);
                 drawCircleOutline(canvas, sx, sy, r, 0xFF000000);
             }
-            if (text) {
+            if (text && data.isVillageIdentitySettled()) {
+                // Names only once identity is SETTLED (requirement): until then
+                // no village label is drawn at all — never a tentative wrong name.
                 // LIVE name while editing this village, else committed name.
-                String name = (namingMode && namingTargetKind == 1 && namingTargetIndex == vi)
+                String name = (namingMode && namingTargetKind == 1 && namingVillageId == v.id())
                         ? nameBuffer : data.villageName(v);
                 // Far zoom out: just the name; closer: name + count summary.
                 String label = zoom <= VILLAGE_SUPER_ZOOM ? name
@@ -1625,20 +1643,66 @@ public class MapScreen extends Screen {
         return cur.villagers();
     }
 
-    /** The current village: selected village if any, else the village nearest the player. */
+    /**
+     * The current village — ANCHORED to the Town Map block this map session was
+     * opened from (requirement): pinned by stable village id, so scrolling,
+     * panning, centroid drift, and payload rebuilds can NEVER change which
+     * village is shown. Only explicit selection re-pins it.
+     */
     private ClientMapData.Village currentVillage(ClientMapData data) {
         if (data.villages.isEmpty()) return null;
-        if (data.selectedVillageId >= 0 && data.selectedVillageId < data.villages.size())
-            return data.villages.get(data.selectedVillageId);
-        Minecraft client = Minecraft.getInstance();
-        double px = client.player != null ? client.player.getX() : 0;
-        double pz = client.player != null ? client.player.getZ() : 0;
-        ClientMapData.Village nearest = null; double best = Double.MAX_VALUE;
-        for (ClientMapData.Village v : data.villages) {
-            double d = Math.hypot(v.cx() - px, v.cz() - pz);
-            if (d < best) { best = d; nearest = v; }
+        // REQUIREMENT: never resolve (or display) a possibly-wrong village.
+        // Until the computed village set is SETTLED (stable across syncs),
+        // there is NO current village — the UI shows Loading instead.
+        if (!data.isVillageIdentitySettled()) return null;
+        // Anchor point: the clicked block if set, else the player (legacy opens).
+        double ax, az;
+        if (data.hasOpenAnchor) {
+            ax = data.openAnchorX; az = data.openAnchorZ;
+        } else {
+            Minecraft client = Minecraft.getInstance();
+            ax = client.player != null ? client.player.getX() : 0;
+            az = client.player != null ? client.player.getZ() : 0;
         }
-        return nearest;
+        ClientMapData.Village v = data.resolveCurrentVillage(
+                data.villages, data.pinnedVillageUuid, data.pinnedRegionUuid, ax, az);
+        if (v != null) {
+            var rec = data.storedRecordFor(v);
+            java.util.UUID recId = rec != null ? rec.id() : null;
+            if (!data.anchorLatched) {
+                // FIRST resolution this session: latch the pin permanently.
+                // While chunks stream in, the anchor's nearest stored record
+                // changes 2–3 times (09:54:49 Savanna → Village 2 → torta
+                // ville); re-pinning on drift is the reported flip. The latch
+                // was the missing invariant in both previous fixes.
+                data.pinnedVillageUuid = recId;
+                data.pinnedRegionUuid = null;
+                data.anchorLatched = true;
+                Log.event("[WorldMap][village] PINNED (latched) current village uuid=" + recId
+                        + " name='" + data.villageName(v) + "' anchor=" + Math.round(ax)
+                        + "," + Math.round(az));
+            } else if (data.pinnedVillageUuid != null && recId != null
+                    && !recId.equals(data.pinnedVillageUuid)) {
+                // Latched pin's village vanished (split/merge): resolveCurrentVillage
+                // already fell back via the anchor; re-latch to the fallback.
+                data.pinnedVillageUuid = recId;
+                Log.event("[WorldMap][village] PINNED village vanished; re-latched uuid=" + recId
+                        + " name='" + data.villageName(v) + "'");
+            }
+        }
+        return v;
+    }
+
+    /** Pin the current village to the village at a list index (explicit selection). */
+    private void pinVillageAt(ClientMapData data, int villageIndex) {
+        if (villageIndex >= 0 && villageIndex < data.villages.size()) {
+            var v = data.villages.get(villageIndex);
+            var rec = data.storedRecordFor(v);
+            data.pinnedVillageUuid = rec != null ? rec.id() : null;
+            data.pinnedRegionUuid = null;
+            data.anchorLatched = true; // explicit selection is a latch too
+            data.selectedVillageId = villageIndex;
+        }
     }
 
     private List<MapPayload.PoiRecord> filterPoisByTab(List<MapPayload.PoiRecord> all) {
@@ -1688,7 +1752,8 @@ public class MapScreen extends Screen {
             MapPayload.VillagerRecord v = data.villagers.get(selectedVillagerIndex);
             canvas.text(clientFont(), "VILLAGER SELECTED", x + 6, y + 8, 0xFFFF60FF, false);
             // LIVE name while editing (buffer), else committed name.
-            String vilName = (namingMode && namingTargetKind == 2 && namingTargetIndex == selectedVillagerIndex)
+            String vilName = (namingMode && namingTargetKind == 2 && namingVillagerUuid != null
+                    && namingVillagerUuid.equals(v.uuid()))
                     ? nameBuffer : data.villagerName(v);
             canvas.text(clientFont(), vilName, x + 6, y + 20, 0xFFFFFFFF, false);
             String prof = data.villagerName(v);
@@ -1806,14 +1871,14 @@ public class MapScreen extends Screen {
             if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
                 ClientMapData data = BensVillagersMod.CLIENT_DATA;
                 String committed = nameBuffer;
-                if (namingTargetKind == 1 && namingTargetIndex >= 0 && namingTargetIndex < data.villages.size()) {
-                    int vid = data.villages.get(namingTargetIndex).id();
-                    data.setVillageName(vid, committed);
-                    BensVillagersMod.sendPendingRename(1, vid, null, "", committed);
-                } else if (namingTargetKind == 2 && namingTargetIndex >= 0 && namingTargetIndex < data.villagers.size()) {
-                    java.util.UUID vuuid = data.villagers.get(namingTargetIndex).uuid();
-                    data.setVillagerName(vuuid, committed);
-                    BensVillagersMod.sendPendingRename(2, 0, vuuid, "", committed);
+                // Commit by STABLE identity captured at naming start — the captured
+                // index may point at a different village/villager after a rebuild.
+                if (namingTargetKind == 1 && namingVillageId != Integer.MIN_VALUE) {
+                    data.setVillageName(namingVillageId, committed);
+                    BensVillagersMod.sendPendingRename(1, namingVillageId, null, "", committed);
+                } else if (namingTargetKind == 2 && namingVillagerUuid != null) {
+                    data.setVillagerName(namingVillagerUuid, committed);
+                    BensVillagersMod.sendPendingRename(2, 0, namingVillagerUuid, "", committed);
                 } else if (namingTargetKind == 3 && namingRegionId != null) {
                     data.setRegionName(namingRegionId, committed);
                     RegionView rv = regionForId(namingRegionId);
@@ -1942,8 +2007,9 @@ public class MapScreen extends Screen {
     /** Start naming whatever is currently selected (village, villager, or group). */
     private void startNamingForSelected() {
         ClientMapData data = BensVillagersMod.CLIENT_DATA;
-        if (data.selectedVillageId >= 0 && data.selectedVillageId < data.villages.size()) {
-            startNaming(1, data.selectedVillageId);
+        ClientMapData.Village cur = currentVillage(data);
+        if (cur != null) {
+            startNaming(1, data.villages.indexOf(cur));
         } else if (selectedVillagerIndex >= 0 && selectedVillagerIndex < data.villagers.size()) {
             startNaming(2, selectedVillagerIndex);
         } else if (selectedRegionIndex >= 0 && selectedRegionIndex < regionsView.size()) {
@@ -1971,11 +2037,15 @@ public class MapScreen extends Screen {
             case 1 -> {
                 if (index < 0 || index >= data.villages.size()) { namingMode = false; return; }
                 namingTargetKind = 1; namingTargetIndex = index;
+                namingVillageId = data.villages.get(index).id();
+                namingVillagerUuid = null;
                 nameBuffer = data.villageName(data.villages.get(index));
             }
             case 2 -> {
                 if (index < 0 || index >= data.villagers.size()) { namingMode = false; return; }
                 namingTargetKind = 2; namingTargetIndex = index;
+                namingVillagerUuid = data.villagers.get(index).uuid();
+                namingVillageId = Integer.MIN_VALUE;
                 nameBuffer = data.villagerName(data.villagers.get(index));
             }
             case 3 -> {

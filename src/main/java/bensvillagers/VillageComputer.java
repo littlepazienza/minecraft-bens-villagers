@@ -1,6 +1,7 @@
 package bensvillagers;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -116,6 +117,14 @@ public final class VillageComputer {
             int id = villageId(cx, cz);
             villages.add(new Village(id, cx, cz, radius, memberPois, new ArrayList<>(), beds, jobs, bells));
         }
+
+        // ---- Deterministic order ----
+        // HashMap iteration order is unstable across rebuilds; every consumer
+        // (renames, matching, display) must see the same village sequence for
+        // the same POI set. Sort by the stable center-derived id.
+        villages.sort(Comparator.comparingInt(Village::id)
+                .thenComparingDouble(Village::cx)
+                .thenComparingDouble(Village::cz));
 
         // ---- Assign villagers to villages ----
         for (var v : villagers) {

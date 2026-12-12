@@ -54,7 +54,18 @@ public class BensVillagersMod implements ClientModInitializer {
         // Open the map overlay when the server tells us the town-map block was right-clicked.
         ClientPlayNetworking.registerGlobalReceiver(OpenMapPayload.TYPE, (payload, context) -> {
             context.client().submit(() -> {
-                Log.event("[mapflow] client: OpenMapPayload received -> opening MapScreen");
+                Log.event("[mapflow] client: OpenMapPayload received -> opening MapScreen at block "
+                        + payload.blockX() + "," + payload.blockY() + "," + payload.blockZ());
+                // Anchor this map session to the clicked block: the current village is
+                // pinned to the village containing/nearest it and never changes with
+                // scrolling, panning, or payload rebuilds (requirement).
+                CLIENT_DATA.openAnchorX = payload.blockX();
+                CLIENT_DATA.openAnchorZ = payload.blockZ();
+                CLIENT_DATA.hasOpenAnchor = true;
+                CLIENT_DATA.pinnedVillageUuid = null;
+                CLIENT_DATA.pinnedRegionUuid = null;
+                CLIENT_DATA.anchorLatched = false;
+                CLIENT_DATA.resetVillageIdentitySettle();
                 context.client().setScreenAndShow(new MapScreen());
                 BensVillagersMod.mapOpen = true;
                 // Tell the server this player wants map data streamed to them.

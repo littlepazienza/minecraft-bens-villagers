@@ -42,6 +42,14 @@ public record MapPayload(
         this(villagers, pois, villages, villageNames, villagerNames, villagerVillage, Map.of(), Map.of(), Map.of());
     }
 
+    /** Back-compat 8-arg ctor (empty stored-village records) for tests/legacy callers. */
+    public MapPayload(List<VillagerRecord> villagers, List<PoiRecord> pois, List<VillageRecord> villages,
+                      Map<Integer, String> villageNames, Map<UUID, String> villagerNames,
+                      Map<UUID, Integer> villagerVillage, Map<String, String> clusterNames,
+                      Map<UUID, RegionRecord> regionRecords) {
+        this(villagers, pois, villages, villageNames, villagerNames, villagerVillage, clusterNames, regionRecords, Map.of());
+    }
+
     public static final CustomPacketPayload.Type<MapPayload> TYPE =
             new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(BensVillagersMod.MOD_ID, "map_data"));
 

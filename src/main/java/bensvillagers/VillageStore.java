@@ -3,9 +3,12 @@ package bensvillagers;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,15 +21,22 @@ import java.util.UUID;
  * <p>Stored per-world in {@code worldmap_names.properties} next to the world save
  * as the single source of truth for named map entities:
  * <pre>
- *   village.<id>=...
- *   villager.<uuid>=...
- *   region.<uuid>.name=...
- *   region.<uuid>.cx=...
- *   region.<uuid>.cz=...
- *   region.<uuid>.radius=...
+ *   village.&lt;id&gt;=...                          (legacy UI rename, keyed by computed int id)
+ *   village.&lt;uuid&gt;.name|cx|cz=...              (durable village resource; radius is
+ *                                                COMPUTED, never persisted — see below)
+ *   villager.&lt;uuid&gt;=...
+ *   region.&lt;uuid&gt;.name|cx|cz|radius=...
  * </pre>
  * The file is plain text and hand-editable: rename, move (cx/cz), or resize
- * (radius) a region by editing its lines, then restart (or reload) the server.
+ * (radius) a region/village by editing its lines, then restart (or reload) the
+ * server.
+ *
+ * <p>Hardening (2026-12-10): loads tolerate bad lines — a malformed or partial
+ * entry is skipped and logged, never materialized as a phantom record at 0,0,
+ * and never aborts the rest of the file. Saves are atomic (temp file + backup
+ * copy + rename) so a crash mid-write cannot truncate the only copy, the
+ * previous good file is kept as {@code .bak} and used as a load fallback, and a
+ * failed load blocks saves instead of clobbering the file with partial state.
  *
  * <p>This is the ONLY class that writes {@code worldmap_names.properties}, so
  * village, villager, and region data can never clobber each other.
@@ -41,7 +51,15 @@ public class VillageStore {
     private final Map<UUID, String> villagerNames = new HashMap<>();
     /** Region id -> region definition (center + radius + name). */
     private final Map<UUID, RegionRecord> regions = new HashMap<>();
+    /**
+     * Transient computed-village int id -> durable VillageRecord UUID, refreshed
+     * by ServerMapGatherer on every build. Lets a UI rename update BOTH name
+     * stores in one save so the int entry and the UUID record never diverge.
+     */
+    private final Map<Integer, UUID> computedToRecord = new HashMap<>();
     private boolean loaded = false;
+    /** True when the file existed but could not be read: saves are refused. */
+    private boolean loadFailed = false;
 
     public VillageStore(Path path) {
         this.path = path;
@@ -50,89 +68,148 @@ public class VillageStore {
 
     /* ---------- village names ---------- */
 
-    public String villageName(int id) {
+    public synchronized String villageName(int id) {
         load();
         return villageNames.getOrDefault(id, null);
     }
 
-    public boolean setVillageName(int id, String name) {
+    public synchronized boolean setVillageName(int id, String name) {
         load();
-        if (name == null || name.isEmpty()) villageNames.remove(id);
-        else villageNames.put(id, name);
+        String clean = sanitize(name);
+        if (clean == null || clean.isEmpty()) villageNames.remove(id);
+        else villageNames.put(id, clean);
         return save();
+    }
+
+    /**
+     * Rename a computed village (UI rename path): updates the int-keyed custom
+     * name AND the matched durable VillageRecord (if the gatherer has linked
+     * them) in a single save, so the two name sources cannot diverge. Clearing
+     * the name (empty) also clears the record's name, reverting display to the
+     * biome default (the gatherer re-derives an auto name for the record).
+     */
+    public synchronized boolean renameVillage(int computedId, String name) {
+        load();
+        String clean = sanitize(name);
+        if (clean == null || clean.isEmpty()) {
+            villageNames.remove(computedId);
+        } else {
+            villageNames.put(computedId, clean);
+        }
+        UUID recordId = computedToRecord.get(computedId);
+        if (recordId != null) {
+            VillageRecord rec = villages.get(recordId);
+            if (rec != null) {
+                villages.put(recordId, new VillageRecord(rec.id(),
+                        clean == null ? "" : clean, rec.centerX(), rec.centerZ(), rec.radius()));
+            }
+        }
+        Log.event("VillageStore.renameVillage id=" + computedId + " record=" + recordId
+                + " name='" + (clean == null ? "" : clean) + "'");
+        return save();
+    }
+
+    /** Link a computed village id to its durable record ( called by the gatherer). */
+    public synchronized void linkComputedVillage(int computedId, UUID recordId) {
+        if (recordId != null) computedToRecord.put(computedId, recordId);
     }
 
     /* ---------- persisted village resources (UUID-keyed, not locked to POIs) ---------- */
 
-    public VillageRecord village(UUID id) {
+    public synchronized VillageRecord village(UUID id) {
         load();
         return villages.get(id);
     }
 
-    public List<VillageRecord> allVillages() {
+    public synchronized List<VillageRecord> allVillages() {
         load();
         return new ArrayList<>(villages.values());
     }
 
-    public int villageCount() {
+    public synchronized int villageCount() {
         load();
         return villages.size();
     }
 
     /** Create or update a village resource. Returns true if persisted. */
-    public boolean setVillage(VillageRecord village) {
+    public synchronized boolean setVillage(VillageRecord village) {
         load();
-        villages.put(village.id(), village);
+        if (!isValid(village)) {
+            Log.eventError("VillageStore.setVillage REJECTED invalid record: " + village, null);
+            return false;
+        }
+        villages.put(village.id(), withCleanName(village));
         return save();
     }
 
     /** Remove a village resource. Returns true if persisted. */
-    public boolean removeVillage(UUID id) {
+    public synchronized boolean removeVillage(UUID id) {
         load();
         boolean had = villages.remove(id) != null;
         return had && save();
     }
 
+    private static boolean isValid(VillageRecord v) {
+        return v != null && v.id() != null
+                && Double.isFinite(v.centerX()) && Double.isFinite(v.centerZ())
+                && Double.isFinite(v.radius()) && v.radius() > 0;
+    }
+
+    private static VillageRecord withCleanName(VillageRecord v) {
+        String clean = sanitize(v.name());
+        return new VillageRecord(v.id(), clean == null ? "" : clean,
+                v.centerX(), v.centerZ(), v.radius());
+    }
+
     /* ---------- villager names ---------- */
 
-    public String villagerName(UUID uuid) {
+    public synchronized String villagerName(UUID uuid) {
         load();
         return villagerNames.getOrDefault(uuid, null);
     }
 
-    public boolean setVillagerName(UUID uuid, String name) {
+    public synchronized boolean setVillagerName(UUID uuid, String name) {
         load();
-        if (name == null || name.isEmpty()) villagerNames.remove(uuid);
-        else villagerNames.put(uuid, name);
+        String clean = sanitize(name);
+        if (clean == null || clean.isEmpty()) villagerNames.remove(uuid);
+        else villagerNames.put(uuid, clean);
         return save();
     }
 
     /* ---------- region definitions ---------- */
 
-    public RegionRecord region(UUID id) {
+    public synchronized RegionRecord region(UUID id) {
         load();
         return regions.get(id);
     }
 
-    public List<RegionRecord> allRegions() {
+    public synchronized List<RegionRecord> allRegions() {
         load();
         return new ArrayList<>(regions.values());
     }
 
-    public int regionCount() {
+    public synchronized int regionCount() {
         load();
         return regions.size();
     }
 
     /** Create or update a region. Returns true if persisted. */
-    public boolean setRegion(RegionRecord region) {
+    public synchronized boolean setRegion(RegionRecord region) {
         load();
-        regions.put(region.id(), region);
+        if (region == null || region.id() == null
+                || !Double.isFinite(region.centerX()) || !Double.isFinite(region.centerZ())
+                || !Double.isFinite(region.radius()) || region.radius() <= 0) {
+            Log.eventError("VillageStore.setRegion REJECTED invalid record: " + region, null);
+            return false;
+        }
+        regions.put(region.id(), new RegionRecord(region.id(),
+                sanitize(region.name()) == null ? "Area" : sanitize(region.name()),
+                region.centerX(), region.centerZ(), region.radius()));
         return save();
     }
 
     /** Remove a region. Returns true if persisted. */
-    public boolean removeRegion(UUID id) {
+    public synchronized boolean removeRegion(UUID id) {
         load();
         boolean had = regions.remove(id) != null;
         return had && save();
@@ -140,139 +217,246 @@ public class VillageStore {
 
     /* ---------- persistence (single file owner) ---------- */
 
-    private void load() {
+    private Path backupPath() {
+        return path == null ? null : path.resolveSibling(path.getFileName() + ".bak");
+    }
+
+    private synchronized void load() {
         if (loaded) return;
         loaded = true;
         if (path == null) {
             Log.event("VillageStore.load -> path null (tests); names will not persist");
             return;
         }
-        if (!Files.isRegularFile(path)) {
-            Log.event("VillageStore.load -> no names file at " + path + " (first run)");
-            return;
+        if (Files.isRegularFile(path)) {
+            try {
+                parseFile(path);
+                return;
+            } catch (IOException e) {
+                Log.eventError("VillageStore.load FAILED reading " + path
+                        + " — falling back to backup", e);
+            }
         }
-        int v = 0, vil = 0, r = 0;
-        try {
-            try (BufferedReader reader = Files.newBufferedReader(path)) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    line = line.trim();
-                    if (line.isEmpty() || line.startsWith("#")) continue;
-                    int eq = line.indexOf('=');
-                    if (eq < 0) continue;
-                    String key = line.substring(0, eq);
-                    String value = line.substring(eq + 1);
+        // Main file missing or unreadable: try the last-good backup before giving up.
+        Path bak = backupPath();
+        if (bak != null && Files.isRegularFile(bak)) {
+            try {
+                parseFile(bak);
+                Log.event("VillageStore.load -> recovered from backup " + bak);
+                return;
+            } catch (IOException e) {
+                Log.eventError("VillageStore.load FAILED reading backup " + bak, e);
+            }
+            loadFailed = true;
+        } else if (Files.isRegularFile(path)) {
+            loadFailed = true;
+        }
+        if (loadFailed) {
+            Log.eventError("VillageStore.load -> NO readable names file; saves disabled "
+                    + "to protect " + path, null);
+        } else {
+            Log.event("VillageStore.load -> no names file at " + path + " (first run)");
+        }
+    }
+
+    /** Staging builder: a record is only accepted once name+cx+cz were all seen. */
+    private static final class VillageBuilder {
+        String name; Double cx, cz;
+    }
+
+    private static final class RegionBuilder {
+        String name; Double cx, cz, radius;
+    }
+
+    private void parseFile(Path file) throws IOException {
+        Map<UUID, VillageBuilder> vStage = new HashMap<>();
+        Map<UUID, RegionBuilder> rStage = new HashMap<>();
+        int skippedLines = 0, skippedRecords = 0;
+        try (BufferedReader reader = Files.newBufferedReader(file)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                line = line.trim();
+                if (line.isEmpty() || line.startsWith("#")) continue;
+                int eq = line.indexOf('=');
+                if (eq < 0) { skippedLines++; continue; }
+                String key = line.substring(0, eq).trim();
+                String value = line.substring(eq + 1).trim();
+                try {
                     if (key.startsWith("village.")) {
-                        // Legacy: village.<int>=name (computed-village custom names).
-                        // New: village.<uuid>.name | .cx | .cz | .radius (durable resource).
                         String rest = key.substring(8);
                         int dot = rest.indexOf('.');
                         if (dot < 0) {
-                            try {
-                                villageNames.put(Integer.parseInt(rest), value);
-                                v++;
-                            } catch (NumberFormatException ignored) {}
+                            // Legacy: village.<int>=name (computed-village custom names).
+                            villageNames.put(Integer.parseInt(rest), value);
                         } else {
-                            String uuidStr = rest.substring(0, dot);
+                            // New: village.<uuid>.name | .cx | .cz
+                            // (.radius lines from other builds are IGNORED: village
+                            // radius is computed, never persisted.)
+                            UUID id = UUID.fromString(rest.substring(0, dot));
                             String field = rest.substring(dot + 1);
-                            try {
-                                UUID id = UUID.fromString(uuidStr);
-                                VillageRecord cur = villages.getOrDefault(
-                                        id, new VillageRecord(id, "Village", 0, 0, VillageRecord.DEFAULT_RADIUS));
-                                switch (field) {
-                                    case "name" ->
-                                            cur = new VillageRecord(id, value, cur.centerX(), cur.centerZ(), cur.radius());
-                                    case "cx" ->
-                                            cur = new VillageRecord(id, cur.name(), Double.parseDouble(value), cur.centerZ(), cur.radius());
-                                    case "cz" ->
-                                            cur = new VillageRecord(id, cur.name(), cur.centerX(), Double.parseDouble(value), cur.radius());
-                                    case "radius" ->
-                                            cur = new VillageRecord(id, cur.name(), cur.centerX(), cur.centerZ(), Double.parseDouble(value));
-                                    default -> {}
-                                }
-                                villages.put(id, cur);
-                                if (field.equals("name")) v++;
-                            } catch (IllegalArgumentException ignored) {}
+                            VillageBuilder b = vStage.computeIfAbsent(id, k -> new VillageBuilder());
+                            switch (field) {
+                                case "name" -> b.name = value;
+                                case "cx" -> b.cx = parseFinite(value);
+                                case "cz" -> b.cz = parseFinite(value);
+                                default -> { /* radius / unknown field: ignore line */ }
+                            }
                         }
                     } else if (key.startsWith("villager.")) {
-                        try {
-                            villagerNames.put(UUID.fromString(key.substring(9)), value);
-                            vil++;
-                        } catch (IllegalArgumentException ignored) {}
+                        villagerNames.put(UUID.fromString(key.substring(9)), value);
                     } else if (key.startsWith("region.")) {
                         // key = region.<uuid>.name | .cx | .cz | .radius
                         String rest = key.substring(7);
                         int dot = rest.indexOf('.');
-                        if (dot < 0) continue;
-                        String uuidStr = rest.substring(0, dot);
+                        if (dot < 0) { skippedLines++; continue; }
+                        UUID id = UUID.fromString(rest.substring(0, dot));
                         String field = rest.substring(dot + 1);
-                        try {
-                            UUID id = UUID.fromString(uuidStr);
-                            RegionRecord cur = regions.getOrDefault(
-                                    id, new RegionRecord(id, "Area", 0, 0, RegionRecord.DEFAULT_RADIUS));
-                            switch (field) {
-                                case "name" ->
-                                        cur = new RegionRecord(id, value, cur.centerX(), cur.centerZ(), cur.radius());
-                                case "cx" ->
-                                        cur = new RegionRecord(id, cur.name(), Double.parseDouble(value), cur.centerZ(), cur.radius());
-                                case "cz" ->
-                                        cur = new RegionRecord(id, cur.name(), cur.centerX(), Double.parseDouble(value), cur.radius());
-                                case "radius" ->
-                                        cur = new RegionRecord(id, cur.name(), cur.centerX(), cur.centerZ(), Double.parseDouble(value));
-                                default -> {}
+                        RegionBuilder b = rStage.computeIfAbsent(id, k -> new RegionBuilder());
+                        switch (field) {
+                            case "name" -> b.name = value;
+                            case "cx" -> b.cx = parseFinite(value);
+                            case "cz" -> b.cz = parseFinite(value);
+                            case "radius" -> {
+                                Double r = parseFinite(value);
+                                if (r != null && r > 0) b.radius = r;
                             }
-                            regions.put(id, cur);
-                            if (field.equals("name")) r++;
-                        } catch (IllegalArgumentException ignored) {}
+                            default -> { /* unknown field: ignore line */ }
+                        }
                     }
+                    // Unknown top-level keys are ignored (forward/backward compat).
+                } catch (IllegalArgumentException bad) {
+                    skippedLines++;
                 }
             }
-        } catch (IOException ignored) {}
-        Log.event("VillageStore.loaded from " + path + " -> " + villageNames.size()
-                + " village names, " + villagerNames.size() + " villager names, " + regions.size() + " regions");
+        }
+        // Accept only COMPLETE records — a partial entry (e.g. only .name after a
+        // bad hand-edit) must not materialize as a phantom record at 0,0.
+        for (var e : vStage.entrySet()) {
+            VillageBuilder b = e.getValue();
+            if (b.name != null && b.cx != null && b.cz != null) {
+                // Radius starts at the default and is recomputed from the matched
+                // computed village on the first sync (ServerMapGatherer).
+                villages.put(e.getKey(), new VillageRecord(e.getKey(), b.name, b.cx, b.cz,
+                        VillageRecord.DEFAULT_RADIUS));
+            } else {
+                skippedRecords++;
+                Log.event("VillageStore.load -> skipped INCOMPLETE village " + e.getKey()
+                        + " (name=" + (b.name != null) + " cx=" + (b.cx != null)
+                        + " cz=" + (b.cz != null) + ") in " + file.getFileName());
+            }
+        }
+        for (var e : rStage.entrySet()) {
+            RegionBuilder b = e.getValue();
+            if (b.name != null && b.cx != null && b.cz != null) {
+                regions.put(e.getKey(), new RegionRecord(e.getKey(), b.name, b.cx, b.cz,
+                        b.radius != null ? b.radius : RegionRecord.DEFAULT_RADIUS));
+            } else {
+                skippedRecords++;
+                Log.event("VillageStore.load -> skipped INCOMPLETE region " + e.getKey()
+                        + " (name=" + (b.name != null) + " cx=" + (b.cx != null)
+                        + " cz=" + (b.cz != null) + ") in " + file.getFileName());
+            }
+        }
+        Log.event("VillageStore.loaded from " + file + " -> " + villageNames.size()
+                + " village names, " + villages.size() + " village records, "
+                + villagerNames.size() + " villager names, " + regions.size() + " regions"
+                + (skippedLines > 0 || skippedRecords > 0
+                        ? " (skipped " + skippedLines + " bad lines, "
+                          + skippedRecords + " incomplete records)" : ""));
     }
 
-    private boolean save() {
+    private static Double parseFinite(String value) {
+        try {
+            double d = Double.parseDouble(value);
+            return Double.isFinite(d) ? d : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** Names must be single-line: strip CR/LF so a name can never corrupt the file format. */
+    static String sanitize(String name) {
+        if (name == null) return null;
+        return name.replace('\n', ' ').replace('\r', ' ');
+    }
+
+    private synchronized boolean save() {
         if (path == null) {
             Log.event("VillageStore.save -> path null; not persisting names");
             return false;
         }
+        if (loadFailed) {
+            Log.eventError("VillageStore.save REFUSED -> load failed earlier; "
+                    + "not overwriting " + path, null);
+            return false;
+        }
+        Path tmp = null;
         try {
             if (path.getParent() != null) Files.createDirectories(path.getParent());
+            tmp = path.resolveSibling(path.getFileName() + ".tmp-" + UUID.randomUUID());
             int v = 0, vil = 0, r = 0;
-            try (BufferedWriter w = Files.newBufferedWriter(path)) {
+            List<Integer> intIds = new ArrayList<>(villageNames.keySet());
+            intIds.sort(Integer::compareTo);
+            List<UUID> villageIds = new ArrayList<>(villages.keySet());
+            villageIds.sort(Comparator.comparing(UUID::toString));
+            List<UUID> villagerIds = new ArrayList<>(villagerNames.keySet());
+            villagerIds.sort(Comparator.comparing(UUID::toString));
+            List<UUID> regionIds = new ArrayList<>(regions.keySet());
+            regionIds.sort(Comparator.comparing(UUID::toString));
+            try (BufferedWriter w = Files.newBufferedWriter(tmp)) {
                 w.write("# bens-villagers custom village/villager/group names (server)\n");
-                for (var e : villageNames.entrySet()) {
-                    w.write("village." + e.getKey() + "=" + e.getValue() + "\n");
+                for (int id : intIds) {
+                    w.write("village." + id + "=" + sanitize(villageNames.get(id)) + "\n");
                     v++;
                 }
-                for (var e : villages.entrySet()) {
-                    VillageRecord vilRec = e.getValue();
-                    w.write("village." + e.getKey() + ".name=" + vilRec.name() + "\n");
-                    w.write("village." + e.getKey() + ".cx=" + vilRec.centerX() + "\n");
-                    w.write("village." + e.getKey() + ".cz=" + vilRec.centerZ() + "\n");
+                for (UUID id : villageIds) {
+                    VillageRecord rec = villages.get(id);
+                    // Village radius is COMPUTED (recomputed from POIs every sync by
+                    // ServerMapGatherer) and is NEVER written here — persisting it
+                    // froze a stale value that later broke matching. Regions below
+                    // DO persist radius: they are user-edited geography.
+                    w.write("village." + id + ".name=" + sanitize(rec.name()) + "\n");
+                    w.write("village." + id + ".cx=" + rec.centerX() + "\n");
+                    w.write("village." + id + ".cz=" + rec.centerZ() + "\n");
                     v++;
                 }
-                for (var e : villagerNames.entrySet()) {
-                    w.write("villager." + e.getKey() + "=" + e.getValue() + "\n");
+                for (UUID id : villagerIds) {
+                    w.write("villager." + id + "=" + sanitize(villagerNames.get(id)) + "\n");
                     vil++;
                 }
-                for (var e : regions.entrySet()) {
-                    RegionRecord reg = e.getValue();
-                    w.write("region." + e.getKey() + ".name=" + reg.name() + "\n");
-                    w.write("region." + e.getKey() + ".cx=" + reg.centerX() + "\n");
-                    w.write("region." + e.getKey() + ".cz=" + reg.centerZ() + "\n");
-                    w.write("region." + e.getKey() + ".radius=" + reg.radius() + "\n");
+                for (UUID id : regionIds) {
+                    RegionRecord reg = regions.get(id);
+                    w.write("region." + id + ".name=" + sanitize(reg.name()) + "\n");
+                    w.write("region." + id + ".cx=" + reg.centerX() + "\n");
+                    w.write("region." + id + ".cz=" + reg.centerZ() + "\n");
+                    w.write("region." + id + ".radius=" + reg.radius() + "\n");
                     r++;
                 }
                 w.flush();
             }
+            // Keep the previous good file as .bak, then atomically replace. A crash
+            // anywhere above leaves the original file untouched.
+            Path bak = backupPath();
+            if (Files.isRegularFile(path)) {
+                Files.copy(path, bak, StandardCopyOption.REPLACE_EXISTING);
+            }
+            try {
+                Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
+            }
+            tmp = null;
             Log.event("VillageStore.saved -> " + path + " (" + v
                     + " village, " + vil + " villager, " + r + " region entries)");
             return true;
         } catch (IOException e) {
-            Log.eventError("VillageStore.save FAILED -> " + path, e);
+            Log.eventError("VillageStore.save FAILED -> " + path
+                    + " (original file untouched)", e);
             return false;
+        } finally {
+            if (tmp != null) {
+                try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
+            }
         }
     }
 }

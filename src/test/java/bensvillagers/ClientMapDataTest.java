@@ -301,7 +301,16 @@ class ClientMapDataTest {
     void firstPayloadFullBuild() {
         MapPayload.VillagerRecord v = vil(0.0, 0.0);
         ClientMapData data = new ClientMapData();
-        data.set(payload(bed(0, 0), bed(40, 0)));
+        data.set(new MapPayload(
+            List.of(v),
+            List.of(bed(0, 0), bed(40, 0)),
+            List.<MapPayload.VillageRecord>of(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>(),
+            new HashMap<>()
+        ));
 
         // Two beds within 48 blocks -> one link, one group
         assertEquals(1, data.poiLinks.size());
@@ -393,7 +402,7 @@ class ClientMapDataTest {
         ClientMapData data = new ClientMapData();
         data.set(new MapPayload(
             List.of(v1, v2, v3),
-            List.<MapPayload.PoiRecord>of(),
+            List.of(bed(0, 0)),
             List.<MapPayload.VillageRecord>of(),
             new HashMap<>(),
             new HashMap<>(),
@@ -404,5 +413,183 @@ class ClientMapDataTest {
 
         assertEquals(3, data.villagers.size());
         assertEquals(1, data.totalBeds);
+    }
+
+    // ---- Village name precedence (2026-12-10 rename regression) ----
+
+    private static ClientMapData.Village villageAt(int id, double cx, double cz, String defName) {
+        return new ClientMapData.Village(id, null, cx, cz, 48.0,
+                java.util.List.of(), new java.util.ArrayList<>(), 0, 0, 0, defName);
+    }
+
+    @Test
+    @DisplayName("custom rename wins over stored record name (no shadowing)")
+    void customNameWinsOverStoredRecord() {
+        ClientMapData data = new ClientMapData();
+        UUID recId = UUID.randomUUID();
+        data.villageRecords.put(recId, new VillageRecord(recId, "Village 4", 506.0, 608.0, 64.0));
+        data.villageNames.put("968", "torta ville");
+        assertEquals("torta ville", data.villageName(villageAt(968, 506.0, 608.0, "Savanna Village")));
+    }
+
+    @Test
+    @DisplayName("stored record name used when no custom rename exists")
+    void storedRecordNameFallback() {
+        ClientMapData data = new ClientMapData();
+        UUID recId = UUID.randomUUID();
+        data.villageRecords.put(recId, new VillageRecord(recId, "Hand Edited", 506.0, 608.0, 64.0));
+        assertEquals("Hand Edited", data.villageName(villageAt(968, 506.0, 608.0, "Savanna Village")));
+    }
+
+    @Test
+    @DisplayName("biome default used when neither custom nor stored name exists")
+    void biomeDefaultFallback() {
+        ClientMapData data = new ClientMapData();
+        assertEquals("Savanna Village", data.villageName(villageAt(968, 506.0, 608.0, "Savanna Village")));
+    }
+
+    // ---- Current-village anchoring (2026-12-10: names flipped on load) ----
+
+    @Test
+    @DisplayName("pinned stored village survives centroid-int-id drift during load")
+    void pinnedVillageIsStable() {
+        // Regression (2026-12-10): during load, chunks stream in and the SAME
+        // village's centroid int id drifted 720 -> 813 -> 844 -> 968 in 3 s,
+        // flipping the displayed name. Identity must be the durable stored
+        // UUID, which never changes for a village.
+        ClientMapData data = new ClientMapData();
+        UUID recA = UUID.randomUUID(), recB = UUID.randomUUID();
+        data.villageRecords.put(recA, new VillageRecord(recA, "Village 2", 346, 603, 64.0));
+        data.villageRecords.put(recB, new VillageRecord(recB, "torta ville", 488, 610, 224.0));
+        // Early-load computed village: centroid still near Village 2's record.
+        var early = villageAt(720, 346, 603, "Village 2");
+        assertEquals(recA, data.storedRecordFor(early).id());
+        // Late-load: same physical village, centroid now in torta ville's area
+        // and a completely different int id — pin (recB) must still resolve to a
+        // village belonging to recB, not fall through to the anchor.
+        var late = villageAt(968, 488, 610, "torta ville");
+        var other = villageAt(813, 397, 601, "Village 2");
+        var resolved = data.resolveCurrentVillage(
+                java.util.List.of(other, late), recB, null, 328, 625);
+        assertNotNull(resolved);
+        assertEquals(recB, data.storedRecordFor(resolved).id(),
+                "pin must follow the durable stored UUID, not the drifting centroid id");
+    }
+
+    @Test
+    @DisplayName("unpinned: stored record containing the anchor wins")
+    void containingStoredRecordWins() {
+        ClientMapData data = new ClientMapData();
+        UUID recBig = UUID.randomUUID(), recSmall = UUID.randomUUID();
+        data.villageRecords.put(recBig, new VillageRecord(recBig, "Big", 0, 0, 200.0));
+        data.villageRecords.put(recSmall, new VillageRecord(recSmall, "Small", 140, 0, 24.0));
+        var big = villageAt(1, 0, 0, "Big");
+        var small = villageAt(2, 140, 0, "Small");
+        // Anchor (80,0): inside big's stored radius; nearest stored center is small's (60<80).
+        var resolved = data.resolveCurrentVillage(
+                java.util.List.of(small, big), null, null, 80, 0);
+        assertNotNull(resolved);
+        assertEquals(recBig, data.storedRecordFor(resolved).id(),
+                "anchor inside a stored record must win over a nearer foreign center");
+    }
+
+    @Test
+    @DisplayName("vanished pinned village re-pins via anchor stored record")
+    void vanishedPinFallsBackToAnchor() {
+        ClientMapData data = new ClientMapData();
+        UUID recA = UUID.randomUUID(), recB = UUID.randomUUID();
+        data.villageRecords.put(recA, new VillageRecord(recA, "A", 0, 0, 64.0));
+        data.villageRecords.put(recB, new VillageRecord(recB, "B", 500, 500, 64.0));
+        var a = villageAt(10, 0, 0, "A");
+        var b = villageAt(20, 500, 500, "B");
+        var resolved = data.resolveCurrentVillage(
+                java.util.List.of(a, b), UUID.randomUUID(), null, 495, 500);
+        assertNotNull(resolved);
+        assertEquals(recB, data.storedRecordFor(resolved).id());
+    }
+
+    @Test
+    @DisplayName("load drift sequence: resolve with fixed pin is stable across syncs")
+    void loadDriftSequenceIsStable() {
+        // Replays the 2026-12-10 09:54 load: as chunks stream in, the village at
+        // anchor (328,625) resolves to Savanna (phantom, early) -> Village 2
+        // (mid) -> torta ville (late). With the pin latched to the FIRST
+        // resolution's record... the latch keeps that village; the resolver
+        // with that pin must return a village of the SAME record on every
+        // subsequent sync, even as centroids walk hundreds of blocks.
+        ClientMapData data = new ClientMapData();
+        UUID recV2 = UUID.fromString("a4530dc1-dba1-47a8-9b90-3e61ea4a1f7a");
+        UUID recTorta = UUID.fromString("0688ce6d-4203-413b-a596-adfed36484a4");
+        data.villageRecords.put(recV2, new VillageRecord(recV2, "Village 2", 346, 603, 171.0));
+        data.villageRecords.put(recTorta, new VillageRecord(recTorta, "torta ville", 488, 610, 224.0));
+
+        // Sync 2 (mid-load): village at 410,601 belongs to Village 2's record.
+        var mid = villageAt(813, 410, 601, "Village 2");
+        var resolvedMid = data.resolveCurrentVillage(
+                java.util.List.of(mid), recV2, null, 328, 625);
+        assertNotNull(resolvedMid);
+        assertEquals(recV2, data.storedRecordFor(resolvedMid).id());
+
+        // Sync 3 (late-load): the computed village has walked to 488,610 and now
+        // belongs to torta ville's record; Village 2's village may be gone or
+        // co-present. Pinning recV2 must still resolve to a recV2 village if
+        // one exists — never silently to torta's.
+        var late = villageAt(968, 488, 610, "torta ville");
+        var resolvedLate = data.resolveCurrentVillage(
+                java.util.List.of(mid, late), recV2, null, 328, 625);
+        assertNotNull(resolvedLate);
+        assertEquals(recV2, data.storedRecordFor(resolvedLate).id(),
+                "latched pin must hold its village across load drift");
+    }
+
+    // ---- Village identity settle gate (2026-12-10 requirement) ----
+    // No village name may be shown until identity is SETTLED: the computed
+    // village set stable across syncs for a minimum window. Until then the
+    // UI must show Loading and resolve NO village — a wrong name is never
+    // acceptable, not even briefly during load.
+
+    @Test
+    @DisplayName("identity never settles while the village set keeps changing (load drift)")
+    void neverSettlesWhileChanging() {
+        ClientMapData data = new ClientMapData();
+        data.resetVillageIdentitySettle();
+        data.set(payload(bed(0, 0), bed(20, 0)));
+        assertFalse(data.isVillageIdentitySettled(), "first build cannot be settled");
+        data.set(payload(bed(0, 0), bed(20, 0), bed(40, 0)));
+        assertFalse(data.isVillageIdentitySettled());
+        data.set(payload(bed(0, 0), bed(20, 0), bed(40, 0), bed(60, 0)));
+        data.set(payload(bed(0, 0), bed(20, 0), bed(40, 0), bed(60, 0), bed(80, 0)));
+        assertFalse(data.isVillageIdentitySettled(),
+                "changing village set (chunk streaming) must never settle");
+    }
+
+    @Test
+    @DisplayName("identity settles only after stable builds spanning the minimum window")
+    void settlesAfterStableWindow() throws Exception {
+        ClientMapData data = new ClientMapData();
+        data.resetVillageIdentitySettle();
+        var p = payload(bed(0, 0), bed(20, 0));
+        data.set(p);
+        data.set(p);
+        data.set(p);
+        assertFalse(data.isVillageIdentitySettled(),
+                "stable builds inside the minimum window must not settle yet");
+        Thread.sleep(ClientMapData.SETTLE_MIN_WINDOW_MS + 250);
+        data.set(p);
+        assertTrue(data.isVillageIdentitySettled(),
+                "same village set persisting past the window must settle");
+    }
+
+    @Test
+    @DisplayName("villages list is sorted by stable id regardless of POI order")
+    void villagesSortedById() {
+        var forward = new ClientMapData();
+        forward.set(payload(bed(0, 0), bed(20, 0), bed(400, 400), bed(420, 400)));
+        var reversed = new ClientMapData();
+        reversed.set(payload(bed(420, 400), bed(400, 400), bed(20, 0), bed(0, 0)));
+        assertEquals(2, forward.villages.size());
+        assertEquals(
+                forward.villages.stream().map(ClientMapData.Village::id).toList(),
+                reversed.villages.stream().map(ClientMapData.Village::id).toList());
     }
 }

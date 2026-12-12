@@ -9,13 +9,23 @@ import net.minecraft.resources.Identifier;
  * Server -> client packet telling the client to open the map overlay.
  * Sent from {@link TownMapBlock} when the block is right-clicked, so the map opens
  * in singleplayer AND on a dedicated server.
+ *
+ * <p>Carries the clicked block's position: the map's "current village" is anchored
+ * to this block (requirement — scrolling/panning/syncs must never change which
+ * village is shown), so the client pins the village containing/nearest this point.
  */
-public record OpenMapPayload() implements CustomPacketPayload {
+public record OpenMapPayload(int blockX, int blockY, int blockZ) implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<OpenMapPayload> TYPE =
             new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(BensVillagersMod.MOD_ID, "open_map"));
 
-    public static final StreamCodec<FriendlyByteBuf, OpenMapPayload> CODEC =
-            StreamCodec.of((buf, value) -> {}, buf -> new OpenMapPayload());
+    public static final StreamCodec<FriendlyByteBuf, OpenMapPayload> CODEC = StreamCodec.of(
+            (buf, value) -> {
+                buf.writeInt(value.blockX());
+                buf.writeInt(value.blockY());
+                buf.writeInt(value.blockZ());
+            },
+            buf -> new OpenMapPayload(buf.readInt(), buf.readInt(), buf.readInt())
+    );
 
     @Override
     public CustomPacketPayload.Type<OpenMapPayload> type() {

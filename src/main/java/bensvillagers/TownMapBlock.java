@@ -46,7 +46,7 @@ public class TownMapBlock extends Block {
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
                                                Player player, BlockHitResult hitResult) {
-        return openMap(level, player);
+        return openMap(level, player, pos);
     }
 
     @Override
@@ -54,7 +54,7 @@ public class TownMapBlock extends Block {
                                           BlockPos pos, Player player, InteractionHand hand,
                                           BlockHitResult hitResult) {
         // Returning SUCCESS consumes the interaction so the held item is never placed.
-        return openMap(level, player);
+        return openMap(level, player, pos);
     }
 
     /**
@@ -62,9 +62,11 @@ public class TownMapBlock extends Block {
      * the interaction (SUCCESS) so nothing is placed. On the logical client we simply
      * return SUCCESS (the server sends the payload).
      */
-    private InteractionResult openMap(Level level, Player player) {
+    private InteractionResult openMap(Level level, Player player, BlockPos pos) {
         if (!level.isClientSide() && player instanceof ServerPlayer sp) {
-            ServerPlayNetworking.send(sp, new OpenMapPayload());
+            // Anchor the map to THIS block: the current village is the one
+            // containing/nearest the block, pinned for the whole map session.
+            ServerPlayNetworking.send(sp, new OpenMapPayload(pos.getX(), pos.getY(), pos.getZ()));
             // Always-on audit line so the server log shows exactly when (and how often)
             // the town-map block was clicked — compare with the client's
             // "OpenMapPayload received" line to trace the open flow end to end.

@@ -145,3 +145,93 @@ Optimize rendering algorithms further WITHOUT launching Minecraft: capture per-f
 
 ### Q: Naming / Edit accessible only via `N` keybind
 **Expected:** the M keybinding was intentionally removed; the Town Map block (right-click) opens the map. `N` triggers `startNamingForSelected()` for the current selection. Once naming is open, typing now works via the `keycode()` fix above. `ClientMapDataTest` gained `isolatedBedJobPairAreDeadEnds` and `villagersCanExceedBedCount` (41 tests total, 0 failures).
+
+## Session 2026-12-10 — Village identity stability (user-reported: names flip on load)
+
+### Requirements confirmed
+- **Village radius is COMPUTED, never persisted.** Computed villages carry
+  `radius = max POI distance from centroid + 8 (min 24)` recomputed every sync
+  from claimed POIs. The stored VillageRecord radius is transient matching
+  geography only: it must be RECOMPUTED from the matched computed village on
+  every sync (self-healing), never hand-restored and never the source of truth
+  for display. (RegionRecord radius IS persisted — regions are user-edited
+  geography; villages are derived. Do not confuse the two.)
+- **The village shown/edited is anchored to the Town Map BLOCK the player
+  right-clicked to open the map**, not to "nearest village center to player".
+  Scrolling/panning/zooming must never change which village is current.
+  With no block anchor (legacy paths), pin to the village selected at open and
+  keep it pinned across payload rebuilds; re-pin only on explicit selection.
+- **No stored VillageRecord may be created during ordinary loading/sync** —
+  creation requires a computed village that matches NO existing record even
+  after radius recomputation. A load that changes names must be impossible.
+
+### Root causes
+1. `MapScreen.currentVillage()` = nearest village centroid to the player,
+   recomputed every frame; centroids move as villager POI claims churn across
+   2s syncs, so the header silently switched villages (observed:
+   Savanna Village -> Village 2 -> torta ville with no input).
+2. Villages list order came from HashMap iteration (ClientMapData + server
+   VillageComputer) — unstable across rebuilds; any index-based selection
+   (selectedVillageId, namingTargetIndex) silently re-pointed at other villages.
+3. Stored-record radius was fixed at creation and (old save bug) reset to 64 on
+   reload, so real villages failed matching and phantom records were created
+   on load.
+
+### Fixes applied (2026-12-10, user-reported unload stability)
+- **Radius**: `VillageStore.save()` no longer writes `village.<uuid>.radius`
+  (loader ignores such lines); regions still persist radius. Gatherer
+  RECOMPUTES matched record center+radius from the computed village every
+  sync (heal + refresh in one edit, threshold-gated) and matching uses
+  max(stored, computed) radius so load order cannot spawn phantoms.
+- **Anchoring**: `OpenMapPayload` carries the clicked Town Map block pos;
+  client pins the current village by stable id (`pinnedVillageId`),
+  resolved via `ClientMapData.resolveCurrentVillage` (pin -> containing
+  anchor -> nearest anchor). Scroll/pan/syncs never re-pin; only explicit
+  selection or the pinned village vanishing (split/merge) re-pins.
+  `MapScreen.currentVillage()` no longer recomputes nearest-to-player
+  every frame.
+- **Deterministic order**: `VillageComputer` and `ClientMapData` sort
+  villages by stable id (then cx, cz). Naming commits resolve by stable
+  identity captured at naming start (`namingVillageId` /
+  `namingVillagerUuid`), never by list index.
+- **Tests** (59 total, all pass): `VillageComputerTest` (computed radius
+  formula, order determinism under permutation, unclaimed exclusion),
+  `VillageStoreTest.villageRadiusIsComputedNeverPersisted` (village radius
+  absent from file, region radius round-trips), `ClientMapDataTest`
+  pinning tests (pin survives reorder/drift, containing beats nearest,
+  vanished pin re-pins, sorted list).
+
+### Correction (2026-12-10, second load still flipped Village 2 -> torta ville)
+Pinning by centroid int id was insufficient: the int id is derived from the
+centroid, which DRIFTS while chunks stream in during load (observed pins
+720 -> 813 -> 844 -> 968 within 3 s; the physical village was one, its
+identity key changed under us). **Village identity must be the durable
+stored-record UUID end-to-end** (server matching is already UUID-based).
+Client `resolveCurrentVillage` now pins by stored UUID: pin -> pinned
+region -> stored record containing/nearest anchor -> computed fallback.
+`storedRecordFor()` mirrors server matching (max stored/computed radius).
+Pin changes log `uuid=` (not int id) so any future flip is attributable.
+
+### Correction #2 (2026-12-10, third load still flipped)
+UUID pinning alone was insufficient: `currentVillage()` RE-PINNED whenever
+the resolved village's stored record changed — during load the anchor's
+nearest record changes 2-3x as chunks stream (09:54:49 Savanna -> Village 2
+-> torta ville), so the pin chased the drift. **The anchor resolution must
+LATCH once per map session** (`anchorLatched`): first resolution pins
+permanently; only explicit selection or the pinned village vanishing moves
+it. Also: gatherer matching must be snapshot-based + exclusive (one record
+claimed by one computed village per sync); the previous in-place refresh
+let a second load fragment miss its record and spawn a phantom.
+
+### Requirement (2026-12-10, user): never show a wrong village name
+- **No wrong name, ever.** The only acceptable intermediate state while
+  village identity is not yet trustworthy is an explicit **Loading** state.
+- **Nothing village-related may be resolved before the Town Map block is
+  clicked** (map open anchors the session; no pre-load resolution).
+- Implementation: settle gate in ClientMapData — a signature of the computed
+  village set (ids, POI counts, beds/jobs/bells, rounded centroids) must be
+  identical across >=2 consecutive syncs AND persist >=4 s before identity
+  is SETTLED. Until settled: `currentVillage()` returns null, header shows
+  "Loading…" with no Edit button, village dot labels are not drawn.
+  (POI dots/links/status counts are raw computation, not identity, and are
+  unaffected.) Tests: neverSettlesWhileChanging, settlesAfterStableWindow.

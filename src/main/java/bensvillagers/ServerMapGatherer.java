@@ -158,7 +158,10 @@ public class ServerMapGatherer {
             // Biome default name is computed once per village id (the cache lives on
             // the server) instead of re-reading world biomes every sync.
             String defaultName = biomeNameCache.computeIfAbsent(v.id(), k -> biomeDefaultName(v.cx(), v.cz()));
-            villageNames.put(v.id(), custom == null ? defaultName : custom);
+            // Only CUSTOM names go in the int-keyed map. Biome defaults already travel
+            // in VillageRecord.defaultName; shipping them here too polluted the client's
+            // persistent names file with default names masquerading as user renames.
+            if (custom != null && !custom.isEmpty()) villageNames.put(v.id(), custom);
             villageRecords.add(new MapPayload.VillageRecord(
                     v.id(), v.cx(), v.cz(), v.radius(), v.beds(), v.jobs(), v.bells(),
                     v.pois().size(), v.villagers().size(), defaultName));
@@ -180,29 +183,101 @@ public class ServerMapGatherer {
         // into it — but it gives each village a persistent UUID and a name that survives
         // POI churn, connectivity merges/splits and server restarts.
         List<VillageRecord> storedVillages = new ArrayList<>(names.allVillages());
+        // Match against the SNAPSHOT taken at loop start, and claim each record
+        // for at most one computed village per sync. Without this, during load
+        // two fragments of one physical village both match the same record;
+        // the first fragment's center/radius refresh then moves the record out
+        // from under the second, which spawns a phantom record (observed
+        // 2026-12-10 09:54:46 "Savanna Village" at 346,603). The second
+        // fragment is a genuine split and gets its own record — correctly.
+        List<VillageRecord> matchSnapshot = new ArrayList<>(storedVillages);
+        java.util.Set<UUID> claimedRecords = new java.util.HashSet<>();
         int nextVillageNum = storedVillages.size() + 1;
         for (var vil : vills) {
             VillageRecord nearest = null;
             double bestD = Double.MAX_VALUE;
-            for (var rec : storedVillages) {
+            for (var rec : matchSnapshot) {
+                if (claimedRecords.contains(rec.id())) continue;
                 double d = Math.hypot(vil.cx() - rec.centerX(), vil.cz() - rec.centerZ());
-                if (d <= rec.radius() && d < bestD) { bestD = d; nearest = rec; }
+                // Effective radius = larger of stored (matching geography, possibly
+                // still at the loader default on the first sync after a restart)
+                // and the village's COMPUTED radius. Prevents phantom-record
+                // creation purely due to processing order on load.
+                double effectiveRadius = Math.max(rec.radius(), vil.radius());
+                if (d <= effectiveRadius && d < bestD) { bestD = d; nearest = rec; }
             }
             if (nearest == null) {
                 UUID id = UUID.randomUUID();
+                // Name the new record with the village's resolved display name (UI
+                // custom name, else biome default, else numbered) so the durable
+                // record and the int-keyed store agree from creation.
+                String custom = names.villageName(vil.id());
+                String displayName = custom != null && !custom.isEmpty() ? custom
+                        : biomeNameCache.computeIfAbsent(vil.id(), k -> biomeDefaultName(vil.cx(), vil.cz()));
+                if (displayName == null || displayName.isEmpty()) {
+                    displayName = VillageRecord.defaultName(nextVillageNum++);
+                }
                 VillageRecord rec = new VillageRecord(
-                        id, VillageRecord.defaultName(nextVillageNum++),
-                        vil.cx(), vil.cz(), vil.radius());
+                        id, displayName, vil.cx(), vil.cz(), vil.radius());
                 names.setVillage(rec); // persists to worldmap_names.properties
                 storedVillages.add(rec);
+                nearest = rec;
                 Log.event("VILLAGE created id=" + id + " name='" + rec.name()
                         + "' center=" + Math.round(vil.cx()) + "," + Math.round(vil.cz())
                         + " radius=" + rec.radius());
+            } else {
+                // Existing village found within radius — keep the existing name.
+                // Self-heal (a): if the record still carries an auto-generated name
+                // ("Village N" / "Village" from older builds or the loader default)
+                // but a UI rename exists under the int key, adopt the UI name into
+                // the record so both stores agree. Hand-edited record names are
+                // never auto names, so they are preserved untouched.
+                // Self-heal (b): RECOMPUTE the record's center + radius from the
+                // matched computed village. Village radius is computed, never
+                // persisted (requirement) — the stored values are matching
+                // geography that must track the village as its POIs churn, or
+                // matching silently degrades to the 64-block loader default and
+                // phantom records get created on load. Threshold-gated so a
+                // stable village doesn't rewrite the file every sync.
+                String custom = names.villageName(vil.id());
+                String healedName = nearest.name();
+                if (custom != null && !custom.isEmpty() && isAutoVillageName(nearest.name())
+                        && !custom.equals(nearest.name())) {
+                    healedName = custom;
+                }
+                boolean centerMoved = Math.hypot(vil.cx() - nearest.centerX(),
+                        vil.cz() - nearest.centerZ()) > 4.0;
+                boolean radiusChanged = Math.abs(vil.radius() - nearest.radius()) > 4.0;
+                if (!healedName.equals(nearest.name()) || centerMoved || radiusChanged) {
+                    VillageRecord healed = new VillageRecord(nearest.id(), healedName,
+                            centerMoved ? vil.cx() : nearest.centerX(),
+                            centerMoved ? vil.cz() : nearest.centerZ(),
+                            radiusChanged ? vil.radius() : nearest.radius());
+                    names.setVillage(healed);
+                    storedVillages.set(storedVillages.indexOf(nearest), healed);
+                    Log.event("VILLAGE healed record id=" + healed.id() + " name='" + healedName
+                            + "' center=" + Math.round(healed.centerX()) + "," + Math.round(healed.centerZ())
+                            + " radius=" + Math.round(healed.radius())
+                            + (centerMoved || radiusChanged ? " (recomputed center/radius)" : " (name)"));
+                    nearest = healed;
+                }
+                Log.event("VILLAGE kept existing name='" + nearest.name()
+                        + "' for village at center=" + Math.round(vil.cx()) + "," + Math.round(vil.cz()));
             }
+            claimedRecords.add(nearest.id());
+            // Link computed id -> durable record so UI renames update both stores.
+            names.linkComputedVillage(vil.id(), nearest.id());
+        }
+
+        // Ship every stored village (including ones just created above) so clients
+        // resolve durable names/radii from these records instead of the int-keyed map.
+        Map<UUID, VillageRecord> villageRecordMap = new HashMap<>();
+        for (var rec : storedVillages) {
+            villageRecordMap.put(rec.id(), rec);
         }
 
         return new MapPayload(records, pois, villageRecords, villageNames, villagerNames, villagerVillage,
-                Map.<String, String>of(), regionRecords, Map.<UUID, VillageRecord>of());
+                Map.<String, String>of(), regionRecords, villageRecordMap);
     }
 
     /**
@@ -251,5 +326,19 @@ public class ServerMapGatherer {
 
     private static double round2(double d) {
         return Math.round(d * 10.0) / 10.0;
+    }
+
+    /** True for names the mod generated itself ("Village", "Village 12") — not user edits. */
+    private static boolean isAutoVillageName(String name) {
+        if (name == null) return true;
+        String n = name.trim();
+        if (n.equals("Village")) return true;
+        if (!n.startsWith("Village ")) return false;
+        String rest = n.substring("Village ".length()).trim();
+        if (rest.isEmpty()) return false;
+        for (int i = 0; i < rest.length(); i++) {
+            if (!Character.isDigit(rest.charAt(i))) return false;
+        }
+        return true;
     }
 }
