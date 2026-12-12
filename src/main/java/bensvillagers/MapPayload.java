@@ -123,6 +123,7 @@ public record MapPayload(
      */
     static MapPayload read(FriendlyByteBuf buf) {
         int readerIndex = buf.readerIndex();
+        MapPayload result;
         try {
             if (buf.readableBytes() >= 5) {
                 int magic = buf.getInt(readerIndex);
@@ -130,22 +131,36 @@ public record MapPayload(
                     buf.readerIndex(readerIndex + Integer.BYTES);
                     int version = buf.readVarInt();
                     if (version >= LEGACY_FORMAT && version <= FORMAT_VERSION) {
-                        return readBody(buf, version);
+                        result = readBody(buf, version);
+                    } else {
+                        Log.event("[compat] MapPayload: unsupported wire version " + version
+                                + " (this build reads 1.." + FORMAT_VERSION + "); ignoring payload");
+                        result = emptyPayload();
                     }
-                    Log.event("[compat] MapPayload: unsupported wire version " + version
-                            + " (this build reads 1.." + FORMAT_VERSION + "); ignoring payload");
-                    buf.skipBytes(buf.readableBytes());
-                    return emptyPayload();
+                    drainBuffer(buf);
+                    return result;
                 }
             }
             // No envelope: pre-versioning legacy format.
-            return readBody(buf, LEGACY_FORMAT);
+            result = readBody(buf, LEGACY_FORMAT);
         } catch (Throwable t) {
             Log.eventError("[compat] MapPayload decode failed; degrading to empty payload "
                     + "instead of disconnecting", t);
-            try { buf.skipBytes(buf.readableBytes()); } catch (Throwable ignored) {}
-            return emptyPayload();
+            result = emptyPayload();
         }
+        // CRITICAL (2026-12-12 "271 bytes extra"): the framework rejects any
+        // packet with unread bytes and DISCONNECTS. Every return path must
+        // leave the buffer fully consumed — including a successful legacy
+        // parse that stopped early on a skewed stream.
+        drainBuffer(buf);
+        return result;
+    }
+
+    /** Consume any unread bytes so the packet framework never sees leftovers. */
+    static void drainBuffer(FriendlyByteBuf buf) {
+        try {
+            if (buf.readableBytes() > 0) buf.skipBytes(buf.readableBytes());
+        } catch (Throwable ignored) {}
     }
 
     static MapPayload emptyPayload() {

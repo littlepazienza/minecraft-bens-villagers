@@ -28,15 +28,21 @@ public record NameChangePayload(int kind, int id, UUID uuid, String key, String 
             StreamCodec.of(NameChangePayload::write, NameChangePayload::read);
 
     static NameChangePayload read(FriendlyByteBuf buf) {
-        int kind = buf.readByte();
-        int id = 0;
-        UUID uuid = null;
-        String key = "";
-        if (kind == 1) id = buf.readInt();
-        else if (kind == 2) uuid = buf.readUUID();
-        else if (kind == 3) key = buf.readUtf(64);
-        String name = buf.readUtf(64);
-        return new NameChangePayload(kind, id, uuid, key, name);
+        try {
+            int kind = buf.readByte();
+            int id = 0;
+            UUID uuid = null;
+            String key = "";
+            if (kind == 1) id = buf.readInt();
+            else if (kind == 2) uuid = buf.readUUID();
+            else if (kind == 3) key = buf.readUtf(64);
+            String name = buf.readUtf(64);
+            MapPayload.drainBuffer(buf);
+            return new NameChangePayload(kind, id, uuid, key, name);
+        } catch (Throwable t) {
+            MapPayload.drainBuffer(buf);
+            return new NameChangePayload(0, 0, null, "", "");
+        }
     }
 
     static void write(FriendlyByteBuf buf, NameChangePayload p) {

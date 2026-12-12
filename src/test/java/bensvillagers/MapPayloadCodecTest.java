@@ -225,6 +225,38 @@ class MapPayloadCodecTest {
     }
 
     @Test
+    @DisplayName("trailing bytes are drained (never 'bytes extra' disconnect)")
+    void trailingBytesDrained() {
+        // Regression 2026-12-12: "Packet ... was larger than I expected, found
+        // 271 bytes extra" — decoders must consume the ENTIRE buffer on every
+        // path or the framework disconnects the player.
+        MapPayload original = samplePayload();
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        MapPayload.write(buf, original, MapPayload.LEGACY_FORMAT);
+        byte[] bytes = new byte[buf.readableBytes() + 271];
+        buf.getBytes(buf.readerIndex(), bytes, 0, buf.readableBytes());
+        java.util.Arrays.fill(bytes, buf.readableBytes(), bytes.length, (byte) 7);
+        FriendlyByteBuf skewed = new FriendlyByteBuf(Unpooled.wrappedBuffer(bytes));
+        MapPayload decoded = MapPayload.read(skewed);
+        assertEquals(1, decoded.pois().size());
+        assertEquals(0, skewed.readableBytes(), "decoder must drain the buffer completely");
+    }
+
+    @Test
+    @DisplayName("truncated payload degrades to empty, never throws")
+    void truncatedDegrades() {
+        MapPayload original = samplePayload();
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        MapPayload.write(buf, original);
+        byte[] half = new byte[buf.readableBytes() / 2];
+        buf.getBytes(buf.readerIndex(), half);
+        FriendlyByteBuf cut = new FriendlyByteBuf(Unpooled.wrappedBuffer(half));
+        MapPayload decoded = MapPayload.read(cut); // must not throw
+        assertNotNull(decoded);
+        assertEquals(0, cut.readableBytes());
+    }
+
+    @Test
     @DisplayName("ModHelloPayload round-trips")
     void modHelloRoundTrip() {
         assertEquals(MapPayload.FORMAT_VERSION,

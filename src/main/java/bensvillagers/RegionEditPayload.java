@@ -29,13 +29,19 @@ public record RegionEditPayload(UUID id, int kind, String name, double centerX, 
             StreamCodec.of(RegionEditPayload::write, RegionEditPayload::read);
 
     static RegionEditPayload read(FriendlyByteBuf buf) {
-        UUID id = buf.readUUID();
-        int kind = buf.readByte();
-        String name = buf.readUtf(64);
-        double cx = buf.readDouble();
-        double cz = buf.readDouble();
-        double radius = buf.readDouble();
-        return new RegionEditPayload(id, kind, name, cx, cz, radius);
+        try {
+            UUID id = buf.readUUID();
+            int kind = buf.readByte();
+            String name = buf.readUtf(64);
+            double cx = buf.readDouble();
+            double cz = buf.readDouble();
+            double radius = buf.readDouble();
+            MapPayload.drainBuffer(buf);
+            return new RegionEditPayload(id, kind, name, cx, cz, radius);
+        } catch (Throwable t) {
+            MapPayload.drainBuffer(buf);
+            return new RegionEditPayload(new UUID(0, 0), 0, "", 0, 0, RegionRecord.DEFAULT_RADIUS);
+        }
     }
 
     static void write(FriendlyByteBuf buf, RegionEditPayload p) {

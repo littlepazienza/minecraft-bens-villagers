@@ -19,7 +19,14 @@ public record MapViewPayload(boolean open) implements CustomPacketPayload {
             StreamCodec.of(MapViewPayload::write, MapViewPayload::read);
 
     static MapViewPayload read(FriendlyByteBuf buf) {
-        return new MapViewPayload(buf.readBoolean());
+        try {
+            boolean open = buf.readableBytes() > 0 && buf.readBoolean();
+            MapPayload.drainBuffer(buf);
+            return new MapViewPayload(open);
+        } catch (Throwable t) {
+            MapPayload.drainBuffer(buf);
+            return new MapViewPayload(false);
+        }
     }
 
     static void write(FriendlyByteBuf buf, MapViewPayload payload) {

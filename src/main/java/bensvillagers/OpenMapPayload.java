@@ -24,7 +24,18 @@ public record OpenMapPayload(int blockX, int blockY, int blockZ) implements Cust
                 buf.writeInt(value.blockY());
                 buf.writeInt(value.blockZ());
             },
-            buf -> new OpenMapPayload(buf.readInt(), buf.readInt(), buf.readInt())
+            buf -> {
+                try {
+                    int x = buf.readableBytes() >= 4 ? buf.readInt() : 0;
+                    int y = buf.readableBytes() >= 4 ? buf.readInt() : 0;
+                    int z = buf.readableBytes() >= 4 ? buf.readInt() : 0;
+                    MapPayload.drainBuffer(buf);
+                    return new OpenMapPayload(x, y, z);
+                } catch (Throwable t) {
+                    MapPayload.drainBuffer(buf);
+                    return new OpenMapPayload(0, 0, 0);
+                }
+            }
     );
 
     @Override

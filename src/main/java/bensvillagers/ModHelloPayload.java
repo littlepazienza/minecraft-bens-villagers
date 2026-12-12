@@ -25,7 +25,16 @@ public record ModHelloPayload(int formatVersion) implements CustomPacketPayload 
 
     public static final StreamCodec<FriendlyByteBuf, ModHelloPayload> CODEC = StreamCodec.of(
             (buf, value) -> buf.writeVarInt(value.formatVersion()),
-            buf -> new ModHelloPayload(buf.readVarInt())
+            buf -> {
+                try {
+                    int v = buf.readableBytes() > 0 ? buf.readVarInt() : 0;
+                    MapPayload.drainBuffer(buf);
+                    return new ModHelloPayload(v);
+                } catch (Throwable t) {
+                    MapPayload.drainBuffer(buf);
+                    return new ModHelloPayload(0);
+                }
+            }
     );
 
     @Override

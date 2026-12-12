@@ -25,9 +25,15 @@ public record RegionEditAckPayload(UUID id, boolean ok) implements CustomPacketP
             StreamCodec.of(RegionEditAckPayload::write, RegionEditAckPayload::read);
 
     static RegionEditAckPayload read(FriendlyByteBuf buf) {
-        UUID id = buf.readUUID();
-        boolean ok = buf.readBoolean();
-        return new RegionEditAckPayload(id, ok);
+        try {
+            UUID id = buf.readUUID();
+            boolean ok = buf.readBoolean();
+            MapPayload.drainBuffer(buf);
+            return new RegionEditAckPayload(id, ok);
+        } catch (Throwable t) {
+            MapPayload.drainBuffer(buf);
+            return new RegionEditAckPayload(new UUID(0, 0), false);
+        }
     }
 
     static void write(FriendlyByteBuf buf, RegionEditAckPayload p) {
