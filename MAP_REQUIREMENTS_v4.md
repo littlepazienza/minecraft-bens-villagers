@@ -235,3 +235,19 @@ let a second load fragment miss its record and spawn a phantom.
   "Loading…" with no Edit button, village dot labels are not drawn.
   (POI dots/links/status counts are raw computation, not identity, and are
   unaffected.) Tests: neverSettlesWhileChanging, settlesAfterStableWindow.
+
+### Requirement (2026-12-12, user): split fragments inherit parent identity
+- Killing the neck villager of torta ville split it into west/east halves.
+  WRONG observed: west="Savanna Village" (biome archetype), east="Village 3"
+  (unrelated record) — geometry matched nearest records; neither inherited
+  the parent. RIGHT: **both fragments are named after the parent
+  village/region** until/unless the user renames a fragment.
+- Remerging must restore the parent name with no user action AND leave no
+  trace in the props file. Mechanisms: POI lineage votes (each POI remembers
+  its village); split loser = TRANSIENT fragment (parent name, never
+  persisted); merge absorbs smaller record (durable record DELETED from
+  file per villager-name-persistence requirement); renaming a fragment
+  promotes it to durable.
+- File hygiene: records created during partial-load syncs (e.g. phantom
+  Savanna at load) poison later matching. New durable records only for
+  villages with zero lineage; live-file cleanup requires the game closed.

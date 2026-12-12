@@ -75,6 +75,29 @@ public class VillageStore {
      * {@link #renameVillage}). Keyed by UUID.
      */
     private final Map<UUID, VillageRecord> transientVillages = new HashMap<>();
+    /**
+     * Stale-record GC counters: consecutive gather syncs a durable record has
+     * owned NO computed village. Records orphaned by merges/splits/load-order
+     * artifacts accumulate in the file forever otherwise (the recurring
+     * "Village 3" stale entry). After {@link #STALE_SYNC_LIMIT} consecutive
+     * absent syncs the gatherer deletes the record. Any sync where the record
+     * resolves a village resets its counter. In-memory only.
+     */
+    private final Map<UUID, Integer> staleSyncs = new HashMap<>();
+    public static final int STALE_SYNC_LIMIT = 5;
+
+    /** @return true if this sync should count as absent toward stale GC. */
+    public synchronized boolean noteVillageAbsent(UUID recordId) {
+        int n = staleSyncs.getOrDefault(recordId, 0) + 1;
+        staleSyncs.put(recordId, n);
+        return n >= STALE_SYNC_LIMIT;
+    }
+
+    /** Record resolved a village this sync: reset its stale counter. */
+    public synchronized void noteVillagePresent(UUID recordId) {
+        if (recordId != null) staleSyncs.remove(recordId);
+    }
+
     private boolean loaded = false;
     /** True when the file existed but could not be read: saves are refused. */
     private boolean loadFailed = false;

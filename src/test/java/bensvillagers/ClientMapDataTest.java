@@ -602,6 +602,23 @@ class ClientMapDataTest {
     }
 
     @Test
+    @DisplayName("server-assigned record UUID beats nearer stale geometric record")
+    void assignedUuidBeatsGeometry() {
+        // Regression ("Village 3" stale entry): the client geometrically matched
+        // a fragment to a stale nearby record. The server's authoritative
+        // assignment (recordUuid) must always win.
+        ClientMapData data = new ClientMapData();
+        UUID stale = UUID.randomUUID(), parent = UUID.randomUUID();
+        data.villageRecords.put(stale, new VillageRecord(stale, "Village 3", 603, 618, 140.0));
+        data.villageRecords.put(parent, new VillageRecord(parent, "torta ville", 488, 610, 224.0));
+        var frag = villageAt(968, 590, 615, "torta ville"); // geometrically nearest stale
+        data.villageRecordUuidById.put(968, parent);
+        assertEquals(parent, data.storedRecordFor(frag).id(),
+                "authoritative server UUID must override geometric matching");
+        assertEquals("torta ville", data.villageName(frag));
+    }
+
+    @Test
     @DisplayName("villages list is sorted by stable id regardless of POI order")
     void villagesSortedById() {
         var forward = new ClientMapData();

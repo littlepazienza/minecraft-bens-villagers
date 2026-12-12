@@ -162,9 +162,8 @@ public class ServerMapGatherer {
             // in VillageRecord.defaultName; shipping them here too polluted the client's
             // persistent names file with default names masquerading as user renames.
             if (custom != null && !custom.isEmpty()) villageNames.put(v.id(), custom);
-            villageRecords.add(new MapPayload.VillageRecord(
-                    v.id(), v.cx(), v.cz(), v.radius(), v.beds(), v.jobs(), v.bells(),
-                    v.pois().size(), v.villagers().size(), defaultName));
+            // VillageRecord summary is BUILT AFTER lineage resolution (below),
+            // which assigns the authoritative record UUID per computed village.
             for (var vil : v.villagers()) {
                 String vn = names.villagerName(vil.uuid());
                 villagerNames.put(vil.uuid(), vn == null ? vil.profession() + " (L" + vil.level() + ")" : vn);
@@ -304,20 +303,30 @@ public class ServerMapGatherer {
         // (requirement: bigger absorbs smaller; only the smaller's saved
         // fields are deleted). Transient fragments with no village are dropped.
         java.util.Set<UUID> resolvedIds = new java.util.HashSet<>();
-        for (var r : resolvedRecords) resolvedIds.add(r.id());
+        for (var r : resolvedRecords) {
+            resolvedIds.add(r.id());
+            names.noteVillagePresent(r.id());
+        }
         for (var rec : matchSnapshot) {
             if (resolvedIds.contains(rec.id())) continue;
             if (names.isTransientVillage(rec.id())) {
                 names.dropTransientVillage(rec.id());
-            } else if (recordVotesGlobal.getOrDefault(rec.id(), 0) > 0) {
-                // Its POIs now live inside a bigger village -> absorbed.
+                continue;
+            }
+            boolean absorbed = recordVotesGlobal.getOrDefault(rec.id(), 0) > 0;
+            boolean stale = !absorbed && names.noteVillageAbsent(rec.id());
+            if (absorbed || stale) {
+                // Absorbed: its POIs live inside a bigger village -> delete now.
+                // Stale: owned no village for STALE_SYNC_LIMIT consecutive syncs
+                // (orphaned by merge/split/load artifacts) -> GC from the file.
                 names.deleteVillageRecord(rec.id());
                 storedVillages.removeIf(r -> r.id().equals(rec.id()));
-                Log.event("VILLAGE absorbed (merged) id=" + rec.id() + " name='" + rec.name()
+                Log.event("VILLAGE " + (absorbed ? "absorbed (merged)" : "stale-GC")
+                        + " id=" + rec.id() + " name='" + rec.name()
                         + "' -> record deleted from file");
             }
-            // else: record's village simply absent this sync (e.g. chunks not
-            // loaded yet) — keep it; absence is not evidence of a merge.
+            // else: absent this sync only (e.g. chunks still loading) — keep
+            // counting; deletion requires sustained absence, never one sync.
         }
 
         // Pass 3: heal/refresh durable resolved records (name from int custom
@@ -373,6 +382,16 @@ public class ServerMapGatherer {
         Map<UUID, VillageRecord> villageRecordMap = new HashMap<>();
         for (var rec : names.allVillagesAndFragments()) {
             villageRecordMap.put(rec.id(), rec);
+        }
+
+        // Build per-village summaries NOW, with the authoritative record UUID
+        // from lineage resolution (clients must not re-derive identity geometrically).
+        for (int i = 0; i < vills.size(); i++) {
+            var v = vills.get(i);
+            String defaultName = biomeNameCache.computeIfAbsent(v.id(), k -> biomeDefaultName(v.cx(), v.cz()));
+            villageRecords.add(new MapPayload.VillageRecord(
+                    v.id(), v.cx(), v.cz(), v.radius(), v.beds(), v.jobs(), v.bells(),
+                    v.pois().size(), v.villagers().size(), defaultName, resolvedRecords.get(i).id()));
         }
 
         return new MapPayload(records, pois, villageRecords, villageNames, villagerNames, villagerVillage,

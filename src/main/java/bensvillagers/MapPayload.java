@@ -53,6 +53,26 @@ public record MapPayload(
     public static final CustomPacketPayload.Type<MapPayload> TYPE =
             new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(BensVillagersMod.MOD_ID, "map_data"));
 
+    /**
+     * Wire-format versioning (2026-12-12): client/server jar skew previously
+     * disconnected players with DecoderException on join. Every payload now
+     * starts with a magic + version varint. {@code FORMAT_VERSION} is written
+     * by new encoders; readers auto-detect: versioned buffers use the new
+     * format, unmarked buffers are parsed as the pre-versioning legacy format
+     * (recordUuid absent). Decoding NEVER throws for a readable legacy/v2
+     * payload — worst case it yields an empty payload. Combined with
+     * {@link ModHelloPayload}, senders also learn the peer's version and only
+     * send formats the peer declared.
+     */
+    public static final int FORMAT_MAGIC = 0x424D4150; // "BMAP"
+    public static final int FORMAT_VERSION = 2;
+    /** Format of builds before recordUuid was added (9 trailing sections differ). */
+    public static final int LEGACY_FORMAT = 1;
+
+    private static MapPayload readLegacy(FriendlyByteBuf buf) {
+        return readBody(buf, LEGACY_FORMAT);
+    }
+
     public record VillagerRecord(
             UUID uuid,
             String profession,
@@ -77,14 +97,62 @@ public record MapPayload(
             double radius,
             int beds, int jobs, int bells,
             int poiCount, int villagerCount,
-            String defaultName
-    ) {}
+            String defaultName,
+            // Authoritative durable/transient VillageRecord UUID assigned by the
+            // server gatherer (POI lineage). Clients MUST use this for identity —
+            // geometric re-matching on the client picks stale records (the
+            // "Village 3" bug). Null only in legacy/test constructions.
+            UUID recordUuid
+    ) {
+        /** Legacy 10-arg construction (no authoritative record UUID). */
+        public VillageRecord(int id, double cx, double cz, double radius,
+                             int beds, int jobs, int bells,
+                             int poiCount, int villagerCount, String defaultName) {
+            this(id, cx, cz, radius, beds, jobs, bells, poiCount, villagerCount, defaultName, null);
+        }
+    }
 
     public static final StreamCodec<FriendlyByteBuf, MapPayload> CODEC = StreamCodec.of(
             MapPayload::write, MapPayload::read
     );
 
+    /**
+     * Tolerant entry point: detects the versioned envelope, falls back to the
+     * legacy format, and NEVER throws (a malformed/skewed payload degrades to
+     * an empty snapshot instead of disconnecting the player).
+     */
     static MapPayload read(FriendlyByteBuf buf) {
+        int readerIndex = buf.readerIndex();
+        try {
+            if (buf.readableBytes() >= 5) {
+                int magic = buf.getInt(readerIndex);
+                if (magic == FORMAT_MAGIC) {
+                    buf.readerIndex(readerIndex + Integer.BYTES);
+                    int version = buf.readVarInt();
+                    if (version >= LEGACY_FORMAT && version <= FORMAT_VERSION) {
+                        return readBody(buf, version);
+                    }
+                    Log.event("[compat] MapPayload: unsupported wire version " + version
+                            + " (this build reads 1.." + FORMAT_VERSION + "); ignoring payload");
+                    buf.skipBytes(buf.readableBytes());
+                    return emptyPayload();
+                }
+            }
+            // No envelope: pre-versioning legacy format.
+            return readBody(buf, LEGACY_FORMAT);
+        } catch (Throwable t) {
+            Log.eventError("[compat] MapPayload decode failed; degrading to empty payload "
+                    + "instead of disconnecting", t);
+            try { buf.skipBytes(buf.readableBytes()); } catch (Throwable ignored) {}
+            return emptyPayload();
+        }
+    }
+
+    static MapPayload emptyPayload() {
+        return new MapPayload(List.of(), List.of());
+    }
+
+    private static MapPayload readBody(FriendlyByteBuf buf, int version) {
         int vilCount = buf.readVarInt();
         List<VillagerRecord> villagers = new ArrayList<>();
         for (int i = 0; i < vilCount; i++) {
@@ -132,7 +200,8 @@ public record MapPayload(
             int poiCount2 = buf.readInt();
             int villagerCount = buf.readInt();
             String defaultName = buf.readUtf(64);
-            villages.add(new VillageRecord(id, cx, cz, radius, beds, jobs, bells, poiCount2, villagerCount, defaultName));
+            UUID recordUuid = (version >= 2 && buf.readBoolean()) ? buf.readUUID() : null;
+            villages.add(new VillageRecord(id, cx, cz, radius, beds, jobs, bells, poiCount2, villagerCount, defaultName, recordUuid));
         }
         // Village names
         int vnCount = buf.readVarInt();
@@ -177,6 +246,17 @@ public record MapPayload(
     }
 
     static void write(FriendlyByteBuf buf, MapPayload payload) {
+        write(buf, payload, FORMAT_VERSION);
+    }
+
+    /** Write with an explicit format version (legacy peers get LEGACY_FORMAT). */
+    static void write(FriendlyByteBuf buf, MapPayload payload, int version) {
+        buf.writeInt(FORMAT_MAGIC);
+        buf.writeVarInt(version);
+        writeBody(buf, payload, version);
+    }
+
+    private static void writeBody(FriendlyByteBuf buf, MapPayload payload, int version) {
         buf.writeVarInt(payload.villagers.size());
         for (var v : payload.villagers) {
             buf.writeUUID(v.uuid());
@@ -216,6 +296,10 @@ public record MapPayload(
             buf.writeInt(v.poiCount());
             buf.writeInt(v.villagerCount());
             buf.writeUtf(v.defaultName, 64);
+            if (version >= 2) {
+                buf.writeBoolean(v.recordUuid() != null);
+                if (v.recordUuid() != null) buf.writeUUID(v.recordUuid());
+            }
         }
         // Village names
         buf.writeVarInt(payload.villageNames.size());

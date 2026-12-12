@@ -64,6 +64,13 @@ public class TownMapBlock extends Block {
      */
     private InteractionResult openMap(Level level, Player player, BlockPos pos) {
         if (!level.isClientSide() && player instanceof ServerPlayer sp) {
+            // Compat: pre-handshake (old) clients cannot decode the current
+            // OpenMapPayload — leave them in vanilla instead of disconnecting.
+            if (!BensVillagersServer.clientCompatible(sp.getUUID())) {
+                Log.event("[compat] town-map click from pre-handshake client "
+                        + sp.getName().getString() + " — not sending map payload");
+                return InteractionResult.SUCCESS;
+            }
             // Anchor the map to THIS block: the current village is the one
             // containing/nearest the block, pinned for the whole map session.
             ServerPlayNetworking.send(sp, new OpenMapPayload(pos.getX(), pos.getY(), pos.getZ()));

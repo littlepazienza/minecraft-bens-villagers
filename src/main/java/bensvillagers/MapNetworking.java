@@ -37,5 +37,10 @@ public class MapNetworking {
         // Server -> client: acknowledges whether a region edit was persisted (ok=true)
         // or could not be stored (ok=false). Drives the client's save/retry logic.
         PayloadTypeRegistry.clientboundPlay().register(RegionEditAckPayload.TYPE, RegionEditAckPayload.CODEC);
+
+        // Client -> server: format-version handshake on join. Servers use it to
+        // withhold MapPayloads from pre-versioning clients instead of letting
+        // them disconnect on decode (2026-12-12 compat requirement).
+        PayloadTypeRegistry.serverboundPlay().register(ModHelloPayload.TYPE, ModHelloPayload.CODEC);
     }
 }

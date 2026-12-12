@@ -42,6 +42,18 @@ public class BensVillagersServer implements ModInitializer {
     private final Set<UUID> openMapPlayers = new HashSet<>();
     /** Biome default name per village id — village centers never move, so compute once. */
     private final Map<Integer, String> biomeNameCache = new HashMap<>();
+    /**
+     * Players whose client completed the format handshake (new builds only).
+     * MapPayloads/OpenMap are NEVER sent to anyone else: a pre-versioning
+     * client would disconnect decoding them. Old clients degrade to vanilla
+     * (block right-click does nothing) instead of losing the connection.
+     */
+    private static final Set<UUID> HELLOED_CLIENTS = java.util.Collections.synchronizedSet(new HashSet<>());
+
+    /** True if this client speaks the current wire format (completed handshake). */
+    public static boolean clientCompatible(java.util.UUID playerId) {
+        return HELLOED_CLIENTS.contains(playerId);
+    }
 
     @Override
     public void onInitialize() {
@@ -82,6 +94,20 @@ public class BensVillagersServer implements ModInitializer {
                         Log.eventError("JOIN: EXCEPTION gathering data for " + name, t);
                     }
                 });
+
+        // Format handshake (compat): new clients announce their MapPayload wire
+        // version on join. Until a player helloes, they are assumed to run a
+        // pre-versioning build and receive NO mod payloads (see gatherAndSend).
+        ServerPlayNetworking.registerGlobalReceiver(ModHelloPayload.TYPE, (payload, context) -> {
+            UUID id = context.player().getUUID();
+            HELLOED_CLIENTS.add(id);
+            Log.event("[compat] hello from " + context.player().getName().getString()
+                    + " formatVersion=" + payload.formatVersion());
+        });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            HELLOED_CLIENTS.remove(handler.player.getUUID());
+            openMapPlayers.remove(handler.player.getUUID());
+        });
 
         // Track which players have the map open so we only gather + stream the
         // snapshot to clients that actually need it (see MapViewPayload).
@@ -242,6 +268,11 @@ public class BensVillagersServer implements ModInitializer {
     private MapPayload gatherAndSend(ServerLevel world, ServerPlayer player) {
         ServerMapGatherer gatherer = new ServerMapGatherer(world, names, biomeNameCache);
         MapPayload payload = gatherer.buildPayload();
+        if (!clientCompatible(player.getUUID())) {
+            // Pre-handshake (old) client: sending would disconnect them on
+            // decode. Withhold silently — they simply get no map data.
+            return payload;
+        }
         ServerPlayNetworking.send(player, payload);
         return payload;
     }

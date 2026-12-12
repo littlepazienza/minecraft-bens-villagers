@@ -51,6 +51,10 @@ public class ClientMapData {
     public List<Village> villages = new ArrayList<>();
     // Biome-based default names shipped by the server, keyed by village id.
     public Map<Integer, String> defaultVillageNames = new HashMap<>();
+    /** Server-assigned authoritative VillageRecord UUID per computed village id.
+     *  Clients MUST use this for identity; geometric re-matching picks stale
+     *  records (the recurring "Village 3" bug). Refreshed every payload. */
+    public Map<Integer, java.util.UUID> villageRecordUuidById = new HashMap<>();
     // Custom user names, keyed by stable village signature (rounded center) and villager UUID.
     public Map<String, String> villageNames = new HashMap<>();
     public Map<UUID, String> villagerNames = new HashMap<>();
@@ -268,6 +272,9 @@ public class ClientMapData {
             });
             payload.regionRecords().forEach(regionRecords::put);
             payload.villageRecords().forEach((id, rec) -> villageRecords.put(id, rec));
+            for (var vr : payload.villages()) {
+                if (vr.recordUuid() != null) villageRecordUuidById.put(vr.id(), vr.recordUuid());
+            }
             updateVillageSettleState();
             Log.d("[WorldMap][client] payload fast-path: villagers="
                     + payload.villagers().size() + " pois=" + payload.pois().size()
@@ -307,9 +314,13 @@ public class ClientMapData {
             villagerCommutes.add(new VillagerCommute(v));
         }
 
-        // --- Server-shipped biome default names (by village id) ---
+        // --- Server-shipped biome default names + authoritative record UUIDs ---
         defaultVillageNames.clear();
-        for (var vr : payload.villages()) defaultVillageNames.put(vr.id(), vr.defaultName());
+        villageRecordUuidById.clear();
+        for (var vr : payload.villages()) {
+            defaultVillageNames.put(vr.id(), vr.defaultName());
+            if (vr.recordUuid() != null) villageRecordUuidById.put(vr.id(), vr.recordUuid());
+        }
 
         // --- Connectivity analysis (mirrors the HTML village map) ---
         computeConnectivity();
@@ -522,6 +533,13 @@ public class ClientMapData {
      * client and server agree on identity. Null if none matches.
      */
     public VillageRecord storedRecordFor(Village v) {
+        // Authoritative server assignment wins — geometric re-matching on the
+        // client is what kept resurrecting stale records ("Village 3").
+        java.util.UUID assigned = villageRecordUuidById.get(v.id());
+        if (assigned != null) {
+            VillageRecord rec = villageRecords.get(assigned);
+            if (rec != null) return rec;
+        }
         VillageRecord best = null;
         double bestD = Double.MAX_VALUE;
         for (var rec : villageRecords.values()) {
@@ -622,17 +640,9 @@ public class ClientMapData {
     public String villageName(Village v) {
         String custom = villageNames.get(String.valueOf(v.id()));
         if (custom != null && !custom.isEmpty()) return custom;
-        // Stored village resource (durable, UUID-keyed): nearest stored village whose
-        // radius contains this computed village's center.
-        VillageRecord nearest = null;
-        double bestD = Double.MAX_VALUE;
-        for (var rec : villageRecords.values()) {
-            double d = Math.hypot(rec.centerX() - v.cx(), rec.centerZ() - v.cz());
-            if (d <= rec.radius() && d < bestD) {
-                bestD = d;
-                nearest = rec;
-            }
-        }
+        // Stored record via the AUTHORITATIVE server assignment (storedRecordFor);
+        // a private geometric loop here previously resurrected stale records.
+        VillageRecord nearest = storedRecordFor(v);
         if (nearest != null && nearest.name() != null && !nearest.name().isEmpty()) {
             return nearest.name();
         }

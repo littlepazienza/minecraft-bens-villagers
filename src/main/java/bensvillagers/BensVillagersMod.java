@@ -1,6 +1,7 @@
 package bensvillagers;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 
@@ -35,6 +36,19 @@ public class BensVillagersMod implements ClientModInitializer {
     public void onInitializeClient() {
         // Register custom payload type so the client knows how to decode the server's map data
         MapNetworking.register();
+
+        // Compat handshake: announce our wire format on every join so a new
+        // server knows it may send us current-format payloads (and an old
+        // server simply ignores the unknown channel instead of us dying on
+        // its legacy payloads — our decoder is tolerant either way).
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            try {
+                sender.sendPacket(new ModHelloPayload(MapPayload.FORMAT_VERSION));
+                Log.event("[compat] sent hello formatVersion=" + MapPayload.FORMAT_VERSION);
+            } catch (Throwable t) {
+                Log.eventError("[compat] hello send failed (old server?) — continuing", t);
+            }
+        });
 
         // NOTE: the M keybinding is intentionally NOT registered — the Town Map block
         // is the only way to open the map (town-building vision: map-for-sale via

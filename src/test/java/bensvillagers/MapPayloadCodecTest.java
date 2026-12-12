@@ -166,4 +166,68 @@ class MapPayloadCodecTest {
             assertEquals(open, decoded.open(), "round-trip should preserve open=" + open);
         }
     }
+
+    // ---- Compat: jar skew must never disconnect (2026-12-12) ----
+
+    private MapPayload samplePayload() {
+        var recUuid = UUID.randomUUID();
+        var village = new MapPayload.VillageRecord(
+                968, 488.0, 610.0, 224.0, 10, 5, 1, 16, 9, "Savanna Village", recUuid);
+        return new MapPayload(
+                List.of(), List.of(samplePoi()), List.of(village),
+                new HashMap<>(), new HashMap<>(), new HashMap<>(),
+                new HashMap<>(), new HashMap<>(), new HashMap<>());
+    }
+
+    @Test
+    @DisplayName("legacy-format payload decodes without recordUuid (old server)")
+    void legacyFormatDecodes() {
+        MapPayload original = samplePayload();
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        MapPayload.write(buf, original, MapPayload.LEGACY_FORMAT);
+        MapPayload decoded = MapPayload.read(buf);
+        assertEquals(1, decoded.pois().size());
+        assertEquals(1, decoded.villages().size());
+        assertNull(decoded.villages().get(0).recordUuid(),
+                "legacy format has no recordUuid field");
+        assertEquals("Savanna Village", decoded.villages().get(0).defaultName());
+    }
+
+    @Test
+    @DisplayName("v2 payload round-trips recordUuid")
+    void v2RoundTripsRecordUuid() {
+        MapPayload original = samplePayload();
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        MapPayload.write(buf, original);
+        MapPayload decoded = MapPayload.read(buf);
+        assertEquals(original.villages().get(0).recordUuid(), decoded.villages().get(0).recordUuid());
+    }
+
+    @Test
+    @DisplayName("garbage bytes degrade to empty payload, never throw")
+    void garbageDegradesToEmpty() {
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.wrappedBuffer(
+                new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }));
+        MapPayload decoded = MapPayload.read(buf); // must not throw
+        assertNotNull(decoded);
+        assertEquals(0, decoded.villagers().size());
+    }
+
+    @Test
+    @DisplayName("future wire version is ignored, not fatal")
+    void futureVersionIgnored() {
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        buf.writeInt(MapPayload.FORMAT_MAGIC);
+        buf.writeVarInt(99);
+        buf.writeBytes(new byte[] { 1, 2, 3 });
+        MapPayload decoded = MapPayload.read(buf);
+        assertEquals(0, decoded.villagers().size());
+    }
+
+    @Test
+    @DisplayName("ModHelloPayload round-trips")
+    void modHelloRoundTrip() {
+        assertEquals(MapPayload.FORMAT_VERSION,
+                ModHelloPayload.roundTrip(new ModHelloPayload(MapPayload.FORMAT_VERSION)).formatVersion());
+    }
 }

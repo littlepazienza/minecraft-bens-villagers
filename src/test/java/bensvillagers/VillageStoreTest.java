@@ -193,6 +193,22 @@ class VillageStoreTest {
     }
 
     @Test
+    void staleCounterRequiresSustainedAbsenceAndResetsOnPresence(@TempDir Path dir) {
+        // Stale GC must never delete on a single absent sync (chunks may still
+        // be loading), and any owning sync resets the counter.
+        VillageStore store = new VillageStore(dir.resolve("worldmap_names.properties"));
+        UUID rec = UUID.randomUUID();
+        for (int i = 1; i < VillageStore.STALE_SYNC_LIMIT; i++) {
+            assertFalse(store.noteVillageAbsent(rec), "sync " + i + " must not trigger GC yet");
+        }
+        store.noteVillagePresent(rec);
+        for (int i = 1; i < VillageStore.STALE_SYNC_LIMIT; i++) {
+            assertFalse(store.noteVillageAbsent(rec), "counter must have reset on presence");
+        }
+        assertTrue(store.noteVillageAbsent(rec), "sustained absence must trigger GC");
+    }
+
+    @Test
     void newlineInNameCannotCorruptFile(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("worldmap_names.properties");
         VillageStore store = new VillageStore(file);
