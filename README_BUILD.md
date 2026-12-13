@@ -1,5 +1,11 @@
 # Bens Villagers — Fabric Mod (26.3)
 
+> **Status note (2026-12-13):** Original build/run guide, partly superseded:
+> the map opens by right-clicking the Town Map block (no M keybind), packets
+> are versioned (MapPayload v2 + hello handshake), sync is every 2 s only
+> while the map is open. Canonical requirements: **MAP_REQUIREMENTS_v4.md**
+> (consolidated section).
+
 Press **M** for an in-game top-down world map: villagers, claimed beds, jobsites,
 bells, and the bed→jobsite commute line. Works in **single-player and multiplayer**
 because a **server component** reads the claim data from JVM memory and ships it

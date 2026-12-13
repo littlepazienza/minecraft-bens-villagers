@@ -1,5 +1,11 @@
 # Deploying the Bens Villagers mod to a server
 
+> **Status note (2026-12-13):** Wire compatibility is enforced both ways
+> (versioned envelope + hello handshake): old clients on a new server get
+> no mod payloads instead of disconnects; new clients on an old server
+> tolerant-decode legacy payloads. Version skew must never kick a player.
+> Canonical requirements: **MAP_REQUIREMENTS_v4.md**.
+
 The mod jar is **universal** (`environment: "*"`) — the SAME jar runs on client and server.
 The server entrypoint (`BensVillagersServer`) gathers villager/bed/job/bell data and
 streams it to each connected client; the client entrypoint (`BensVillagersMod`) renders
