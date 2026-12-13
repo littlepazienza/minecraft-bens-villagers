@@ -276,15 +276,21 @@ public class ServerMapGatherer {
                 }
                 VillageRecord parent = names.villageRecordAny(bestOwner);
                 if (parent != null) {
+                    // Winner test FIRST, before any claimed check: villages are
+                    // processed in list order, so a loser processed before the
+                    // winner would otherwise find the parent "unclaimed" and
+                    // steal it as a fallback — both halves then resolve to the
+                    // same durable record and display its name twice (bug seen
+                    // 2026-12-13: two "torta ville (2)" halves, no fragment).
                     if (recordWinner.getOrDefault(bestOwner, -1) == i && !names.isTransientVillage(bestOwner)) {
                         resolved = parent; // durable winner keeps the record
                     } else if (names.isTransientVillage(bestOwner)) {
                         // Fragment of a fragment: keep following the same transient
                         // record while it still exists (stable split identity).
                         resolved = parent;
-                    } else if (!claimedRecords.contains(bestOwner)) {
-                        resolved = parent; // unclaimed durable parent (winner was transient/noise)
-                    } else {
+                    } else if (!names.isTransientVillage(bestOwner)) {
+                        // Loser half of a split: ALWAYS a directional transient
+                        // fragment, regardless of processing order.
                         // Split fragment: TRANSIENT record DERIVED from the parent
                         // name but UNIQUE (requirement: two villages can never
                         // share a name). Directional suffix vs parent center,
@@ -315,6 +321,28 @@ public class ServerMapGatherer {
             // stored center 89 blocks away with 83-block effective radius)
             // and minted a phantom. Overlap is the correct "same place" test
             // for two discs describing one village at different load stages.
+            if (resolved == null) {
+                // Name match beats geometry: this computed village's int-keyed
+                // custom name identifies its record exactly. Without this, a
+                // load-time fragment nearest a NEIGHBORING record steals that
+                // record and heals its name onto it (2026-12-13: the merged
+                // torta ville village latched onto the "Village 3" record
+                // because a partial fragment at 484,611 overlapped it most).
+                String customName = names.villageName(vil.id());
+                if (customName != null && !customName.isEmpty()) {
+                    for (var rec : matchSnapshot) {
+                        if (!claimedRecords.contains(rec.id())
+                                && !names.isTransientVillage(rec.id())
+                                && customName.equalsIgnoreCase(rec.name())) {
+                            resolved = rec;
+                            Log.event("VILLAGE bootstrap name-match id=" + rec.id()
+                                    + " name='" + rec.name() + "' for village at center="
+                                    + Math.round(vil.cx()) + "," + Math.round(vil.cz()));
+                            break;
+                        }
+                    }
+                }
+            }
             if (resolved == null) {
                 VillageRecord nearest = null;
                 double bestOverlap = 0;
@@ -418,8 +446,17 @@ public class ServerMapGatherer {
             String custom = names.villageName(vil.id());
             String healedName = nearest.name();
             if (!transientFrag && custom != null && !custom.isEmpty()
-                    && isAutoVillageName(nearest.name()) && !custom.equals(nearest.name())) {
+                    && isAutoVillageName(nearest.name()) && !custom.equals(nearest.name())
+                    && !nameOwnedByOther(storedVillages, custom, nearest.id())) {
                 healedName = custom;
+            }
+            // Even a directly-resolved record must never heal INTO a name
+            // another durable record owns (that is how "Village 3" became
+            // "torta ville (2)" at load on 2026-12-13).
+            if (!transientFrag && nameOwnedByOther(storedVillages, healedName, nearest.id())) {
+                Log.event("VILLAGE heal suppressed name collision name='" + healedName
+                        + "' for record " + nearest.id() + " (owned by another record)");
+                healedName = nearest.name();
             }
             boolean centerMoved = Math.hypot(vil.cx() - nearest.centerX(),
                     vil.cz() - nearest.centerZ()) > 4.0;
@@ -454,9 +491,15 @@ public class ServerMapGatherer {
             Log.event("VILLAGE kept existing name='" + nearest.name()
                     + "' for village at center=" + Math.round(vil.cx()) + "," + Math.round(vil.cz())
                     + (transientFrag ? " (transient fragment)" : ""));
-            // Seed/refresh POI lineage for every member POI.
-            for (var p : vil.pois()) {
-                names.assignPoiToVillage(VillageStore.poiKey(p.type(), p.x(), p.z()), nearest.id());
+            // Seed/refresh POI lineage — ONLY when the village set is settled
+            // (or the record is a transient fragment). Seeding during load
+            // locks in whichever record a partial fragment happened to resolve
+            // to; the 2026-12-13 load steal persisted because every torta POI
+            // was seeded to the wrong record before the set stabilized.
+            if (settled || transientFrag) {
+                for (var p : vil.pois()) {
+                    names.assignPoiToVillage(VillageStore.poiKey(p.type(), p.x(), p.z()), nearest.id());
+                }
             }
             // Link computed id -> durable record so UI renames update both stores.
             names.linkComputedVillage(vil.id(), nearest.id());
@@ -560,7 +603,25 @@ public class ServerMapGatherer {
         for (var e : votes.entrySet()) {
             if (e.getValue() > bestVotes) { bestVotes = e.getValue(); best = e.getKey(); }
         }
-        return best != null ? names.villageRecordAny(best) : null;
+        if (best == null) return null;
+        VillageRecord frag = names.villageRecordAny(best);
+        // Only reuse fragments derived from THIS parent (directional name);
+        // a fragment of a different parent must never be adopted.
+        if (frag == null || frag.name() == null
+                || !frag.name().toLowerCase(java.util.Locale.ROOT)
+                        .startsWith(parent.name().toLowerCase(java.util.Locale.ROOT) + " · ")) {
+            return null;
+        }
+        return frag;
+    }
+
+    /** True when a durable record OTHER than {@code excludeId} already owns this name. */
+    static boolean nameOwnedByOther(java.util.Collection<VillageRecord> records, String name, UUID excludeId) {
+        if (name == null) return false;
+        for (var r : records) {
+            if (!r.id().equals(excludeId) && name.equalsIgnoreCase(r.name())) return true;
+        }
+        return false;
     }
 
     /** True for names the mod generated itself ("Village", "Village 12") — not user edits. */
