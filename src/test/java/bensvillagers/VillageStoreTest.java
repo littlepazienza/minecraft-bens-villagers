@@ -183,8 +183,13 @@ class VillageStoreTest {
         String k = VillageStore.poiKey("bed", 603, 618);
         store.assignPoiToVillage(k, smaller);
         assertEquals(smaller, store.villageForPoi(k));
+        // Legacy int-keyed name linked to the smaller record must die with it —
+        // merge absorption is irreversible, no resurrection vectors.
+        store.linkComputedVillage(1030, smaller);
+        assertTrue(store.setVillageName(1030, "Village 3"));
 
         assertTrue(store.deleteVillageRecord(smaller));
+        assertNull(store.villageName(1030), "absorbed village's int-keyed name must be deleted too");
         assertNull(store.village(smaller));
         assertNull(store.villageForPoi(k), "absorbed village lineage must be cleared");
         String text = Files.readString(file);

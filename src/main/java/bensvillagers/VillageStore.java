@@ -290,13 +290,34 @@ public class VillageStore {
         poiToVillage.values().removeIf(id::equals);
     }
 
-    /** Remove a durable village from memory AND file (merge absorption). */
+    /**
+     * Remove a durable village from memory AND file (merge absorption).
+     *
+     * <p>Merge semantics are IRREVERSIBLE (requirement): the bigger village
+     * swallows the smaller; the smaller's record can never be restored. So
+     * deletion covers EVERY trace: the UUID record, POI lineage pointing at
+     * it, computed-id links, AND the legacy int-keyed custom-name entries
+     * for computed ids that mapped to it — otherwise a future village at a
+     * drifting centroid id could resurrect the dead village's name.
+     * Transient fragments of it are dropped too.
+     */
     public synchronized boolean deleteVillageRecord(UUID id) {
         load();
         boolean had = villages.remove(id) != null;
+        // Legacy int-keyed names belonging to this record go with it.
+        java.util.List<Integer> deadComputedIds = new java.util.ArrayList<>();
+        for (var e : computedToRecord.entrySet()) {
+            if (id.equals(e.getValue())) deadComputedIds.add(e.getKey());
+        }
+        for (int computedId : deadComputedIds) {
+            villageNames.remove(computedId);
+            computedToRecord.remove(computedId);
+        }
         poiToVillage.values().removeIf(id::equals);
-        computedToRecord.values().removeIf(id::equals);
-        Log.event("VillageStore.deleteVillageRecord id=" + id + " existed=" + had);
+        transientVillages.remove(id);
+        staleSyncs.remove(id);
+        Log.event("VillageStore.deleteVillageRecord id=" + id + " existed=" + had
+                + " intNamesRemoved=" + deadComputedIds);
         return had && save();
     }
 
