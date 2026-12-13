@@ -405,3 +405,8 @@ client-local names file.
   watcher + timestamped backup); `audit-namesdb.py` is the read-only checker.
   Test-world file audited clean 2026-12-13: 3 complete village records, no
   phantom/split residue, no persisted village radii, 7 regions intact.
+- **No group labels on the map (user, 2026-12-13):** "showing the group names
+  for torta ville west is kinda ugly" — at village zoom just a central dot +
+  village name. Removed the mid-zoom group-label block entirely; no group
+  names are drawn on the map at any zoom. Groups remain listed/editable in
+  the Areas tab sidebar only.

@@ -46,7 +46,7 @@ public class MapScreen extends Screen {
     // ---- Map detail LOD thresholds (non-linear spread so details don't turn on while
     // still squished). RegionView groupings stay until 4.9x; individual POI labels appear
     // at 4.9x; x,z coords only once zoomed well in at 6.0. Villagers follow the same. ----
-    private static final double ZOOM_CLUSTERS = 4.9;
+    // ZOOM_CLUSTERS retired 2026-12-13: no group labels on the map at any zoom.
     private static final double ZOOM_LABELS = 4.9;
     private static final double ZOOM_COORDS = 6.0;
     // Village aggregation: at/below this zoom, individual POIs/regionsView give way to one
@@ -1505,32 +1505,13 @@ public class MapScreen extends Screen {
             }
         }
 
-        // ================= GROUP / CLUSTER LABELS (zoomed out, not village-aggregated) =================
-        // Group name labels (e.g. "Bed ×2 🔔") shown between the village-dot zoom and the
-        // individual-label zoom, so there is never a zoom band with no labels at all.
-        if (!villageAgg && !focusMode && zoom <= ZOOM_CLUSTERS) {
-            for (RegionView cl : regionsView) {
-                int sx = apply(wx, cl.region().centerX()), sy = apply(wz, cl.region().centerZ());
-                if (sx < mapLeft - 80 || sx > mapRight + 80 || sy < mapTop - 80 || sy > mapBottom + 80) continue;
-                if (text) {
-                    UUID ckey2 = cl.region().id();
-                    String label;
-                    if (data.hasRegion(ckey2)) {
-                        label = data.regionName(ckey2, cl.region().name());
-                    } else {
-                        String cname = cl.region().name();
-                        label = cname + (cl.beds > 0 ? " ×" + cl.beds : "") + (cl.bells > 0 ? " 🔔" : "");
-                    }
-                    Font cf = clientFont();
-                    int cw = cf.width(label), ch = 10;
-                    int clx = sx - cw / 2, cly = sy - 8;
-                    if (labelFits(clx, cly, cw, ch)) {
-                        textWithBorder(canvas, cf, label, clx, cly, 0xFFFFFFFF);
-                        registerLabel(clx, cly, cw, ch);
-                    }
-                }
-            }
-        }
+        // ================= GROUP / CLUSTER LABELS: intentionally NONE on the map =================
+        // User requirement 2026-12-13: group names plastered over a village look
+        // ugly ("showing the group names for torta ville west is kinda ugly").
+        // At village zoom the village dot + village name (renderVillageDots) is
+        // the clean central label; groups are managed in the Areas tab sidebar,
+        // never labeled on the map at any zoom. Selected-group highlights still
+        // show via the selection ring below.
 
         // ================= VILLAGERS =================
         double maxCommute = 0;
