@@ -970,7 +970,12 @@ public class MapScreen extends Screen {
     private void rebuildRegions(ClientMapData data) {
         // Hash the region set (ids + centers + radii) so we only rebuild views when
         // the server's regions actually change, not on every villager-position tick.
-        long hash = 1469598103934665603L;
+        // The scope village id is folded in: group MEMBERSHIP depends on the
+        // current village's POIs, which change on split/merge/pin without any
+        // region record changing — omitting it left the Areas list stale after
+        // a split (groups not shown for the new half) and a merge (groups not
+        // dynamically restored). Found 2026-12-13 by user question.
+        long hash = 1469598103934665603L ^ (scopeVillageId * 1099511628211L);
         for (RegionRecord r : data.regionRecords.values()) {
             hash = hash * 1099511628211L
                     ^ r.id().hashCode()

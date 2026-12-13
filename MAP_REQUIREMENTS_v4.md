@@ -410,3 +410,13 @@ client-local names file.
   village name. Removed the mid-zoom group-label block entirely; no group
   names are drawn on the map at any zoom. Groups remain listed/editable in
   the Areas tab sidebar only.
+- **Scope-cache bug (found by user question, fixed 2026-12-13):** `rebuildRegions`
+  cache hash ignored scope changes, so the Areas list went stale on
+  split/merge/pin. Scope village id is now folded into the hash. Intended
+  behavior: split halves list their own groups immediately; merge dynamically
+  restores the full group list without reload.
+- **1.0.0 UX direction (user, 2026-12-13):** professionalize the map UI —
+  central theme, reusable widget archetypes (button/text box/panel/list row)
+  behind interfaces, icons, logo, consistent typography; OOP/SOLID
+  decomposition of the MapScreen monolith. Phased: toolkit+theme first
+  (behavior-identical), then restyle, then decomposition.
