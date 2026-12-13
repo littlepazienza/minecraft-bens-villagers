@@ -7,9 +7,11 @@ import java.util.UUID;
  *
  * <p>Unlike the server-computed villages (re-derived every sync from POI
  * connectivity and keyed by a derived {@code int}), a {@code VillageRecord} is a
- * durable resource: it has a stable {@link #id()} (UUID), a user-editable name,
- * center and radius, persisted server-side by {@link VillageStore} into
- * {@code worldmap_names.properties} as {@code village.<uuid>.name/.cx/.cz/.radius}.
+ * durable resource: it has a stable {@link #id()} (UUID), a user-editable name
+ * and center, persisted server-side by {@link VillageStore} into
+ * {@code worldmap_names.properties} as {@code village.<uuid>.name/.cx/.cz}.
+ * Radius is computed from POIs every sync and is NEVER persisted (an older
+ * {@code .radius} line in the file is ignored on load).
  *
  * <p>Villagers and POIs are never locked into a village — villagers still claim
  * beds/jobsites/bells directly, and computed villages (for villager grouping and

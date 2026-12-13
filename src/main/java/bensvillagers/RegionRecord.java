@@ -11,7 +11,7 @@ import java.util.UUID;
  * and {@link #radius()} define a circular area; any POI within that radius (or
  * nearest to the center when no region is close enough) belongs to it.
  *
- * <p>Persisted server-side by {@link RegionStore} into {@code worldmap_names.properties}
+ * <p>Persisted server-side by {@link VillageStore} (the sole writer) into {@code worldmap_names.properties}
  * as {@code region.<uuid>.name / .cx / .cz / .radius}, so the file is hand-editable.
  */
 public record RegionRecord(
