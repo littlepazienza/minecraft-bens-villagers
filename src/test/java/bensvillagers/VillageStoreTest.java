@@ -193,6 +193,27 @@ class VillageStoreTest {
     }
 
     @Test
+    void villageNamesAreUnique(@TempDir Path dir) throws Exception {
+        // Requirement (2026-12-12): two villages can never share a name.
+        Path file = dir.resolve("worldmap_names.properties");
+        VillageStore store = new VillageStore(file);
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID(), c = UUID.randomUUID();
+        assertTrue(store.setVillage(new VillageRecord(a, "torta ville", 0, 0, 64.0)));
+        assertTrue(store.setVillage(new VillageRecord(b, "torta ville", 100, 0, 64.0)));
+        assertEquals("torta ville (2)", store.village(b).name());
+        // Case-insensitive collision also suffixed.
+        assertTrue(store.setVillage(new VillageRecord(c, "TORTA VILLE", 200, 0, 64.0)));
+        assertEquals("TORTA VILLE (3)", store.village(c).name());
+        // Re-saving an unchanged name is stable (excludeId).
+        assertTrue(store.setVillage(new VillageRecord(a, "torta ville", 0, 0, 64.0)));
+        assertEquals("torta ville", store.village(a).name());
+        // Rename onto an existing name gets suffixed, never duplicated.
+        store.linkComputedVillage(42, b);
+        assertTrue(store.renameVillage(42, "torta ville"));
+        assertEquals("torta ville (2)", store.village(b).name());
+    }
+
+    @Test
     void staleCounterRequiresSustainedAbsenceAndResetsOnPresence(@TempDir Path dir) {
         // Stale GC must never delete on a single absent sync (chunks may still
         // be loading), and any owning sync resets the counter.

@@ -246,17 +246,24 @@ public class ServerMapGatherer {
                     } else if (!claimedRecords.contains(bestOwner)) {
                         resolved = parent; // unclaimed durable parent (winner was transient/noise)
                     } else {
-                        // Split fragment: TRANSIENT record inheriting parent name.
-                        // Reuse an existing transient fragment for this parent if
-                        // one already serves this computed village's POIs.
+                        // Split fragment: TRANSIENT record DERIVED from the parent
+                        // name but UNIQUE (requirement: two villages can never
+                        // share a name). Directional suffix vs parent center,
+                        // e.g. "torta ville · West"; uniquified against all
+                        // records. Reuse an existing fragment for this village's
+                        // POIs so its UUID/name stay stable across syncs.
                         VillageRecord frag = findFragmentFor(names, parent, vil);
                         if (frag == null) {
-                            frag = new VillageRecord(UUID.randomUUID(), parent.name(),
+                            String fragName = names.uniqueVillageName(
+                                    parent.name() + " · " + directionSuffix(
+                                            vil.cx() - parent.centerX(), vil.cz() - parent.centerZ()),
+                                    null);
+                            frag = new VillageRecord(UUID.randomUUID(), fragName,
                                     vil.cx(), vil.cz(), vil.radius());
                             names.setTransientVillage(frag);
                             Log.event("VILLAGE split fragment (transient, not persisted) id=" + frag.id()
-                                    + " parent='" + parent.name() + "' @ " + Math.round(vil.cx())
-                                    + "," + Math.round(vil.cz()));
+                                    + " name='" + fragName + "' parent='" + parent.name() + "' @ "
+                                    + Math.round(vil.cx()) + "," + Math.round(vil.cz()));
                         }
                         resolved = frag;
                     }
@@ -444,6 +451,16 @@ public class ServerMapGatherer {
 
     private static double round2(double d) {
         return Math.round(d * 10.0) / 10.0;
+    }
+
+    /** Compass direction of a fragment relative to its parent center (8-way). */
+    static String directionSuffix(double dx, double dz) {
+        if (Math.abs(dx) < 1.0 && Math.abs(dz) < 1.0) return "Fragment";
+        double angle = Math.atan2(dz, dx); // radians, +x east, +z south
+        String[] dirs = {"East", "Southeast", "South", "Southwest", "West", "Northwest", "North", "Northeast"};
+        int idx = (int) Math.round(angle / (Math.PI / 4.0));
+        idx = ((idx % 8) + 8) % 8;
+        return dirs[idx];
     }
 
     /**

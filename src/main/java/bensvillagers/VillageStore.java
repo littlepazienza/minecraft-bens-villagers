@@ -141,8 +141,14 @@ public class VillageStore {
         if (recordId != null) {
             VillageRecord rec = villages.get(recordId);
             if (rec != null) {
+                // Uniqueness invariant: a rename colliding with another village
+                // gets suffixed rather than duplicating a name.
+                String unique = (clean == null || clean.isEmpty()) ? clean
+                        : uniqueVillageName(clean, recordId);
+                if (unique != null && !unique.isEmpty()) villageNames.put(computedId, unique);
                 villages.put(recordId, new VillageRecord(rec.id(),
-                        clean == null ? "" : clean, rec.centerX(), rec.centerZ(), rec.radius()));
+                        unique == null ? "" : unique, rec.centerX(), rec.centerZ(), rec.radius()));
+                clean = unique;
             } else {
                 // Renaming a transient split fragment PROMOTES it to a durable
                 // record: a user-chosen name for a genuinely separate village
@@ -150,8 +156,11 @@ public class VillageStore {
                 VillageRecord frag = transientVillages.get(recordId);
                 if (frag != null && clean != null && !clean.isEmpty()) {
                     transientVillages.remove(recordId);
-                    villages.put(recordId, new VillageRecord(recordId, clean,
+                    String unique = uniqueVillageName(clean, recordId);
+                    villages.put(recordId, new VillageRecord(recordId, unique,
                             frag.centerX(), frag.centerZ(), frag.radius()));
+                    if (!unique.equals(clean)) villageNames.put(computedId, unique);
+                    clean = unique;
                     Log.event("VillageStore.renameVillage PROMOTED transient fragment id=" + recordId
                             + " to durable record name='" + clean + "'");
                 }
@@ -184,6 +193,30 @@ public class VillageStore {
         return villages.size();
     }
 
+    /**
+     * Return {@code base} made unique across all durable + transient village
+     * records (requirement: two villages can never share a name). Collisions
+     * get " (2)", " (3)", … appended. {@code excludeId} (the record being
+     * named) is ignored so re-saving an unchanged name is stable.
+     */
+    public synchronized String uniqueVillageName(String base, UUID excludeId) {
+        String wanted = sanitize(base);
+        if (wanted == null || wanted.isEmpty()) return wanted;
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        for (var r : villages.values()) {
+            if (!r.id().equals(excludeId) && r.name() != null) taken.add(r.name().toLowerCase(java.util.Locale.ROOT));
+        }
+        for (var r : transientVillages.values()) {
+            if (!r.id().equals(excludeId) && r.name() != null) taken.add(r.name().toLowerCase(java.util.Locale.ROOT));
+        }
+        String candidate = wanted;
+        int n = 2;
+        while (taken.contains(candidate.toLowerCase(java.util.Locale.ROOT))) {
+            candidate = wanted + " (" + (n++) + ")";
+        }
+        return candidate;
+    }
+
     /** Create or update a village resource. Returns true if persisted. */
     public synchronized boolean setVillage(VillageRecord village) {
         load();
@@ -191,7 +224,13 @@ public class VillageStore {
             Log.eventError("VillageStore.setVillage REJECTED invalid record: " + village, null);
             return false;
         }
-        villages.put(village.id(), withCleanName(village));
+        VillageRecord cleaned = withCleanName(village);
+        // Uniqueness invariant: no two villages share a display name.
+        String unique = uniqueVillageName(cleaned.name(), cleaned.id());
+        if (!java.util.Objects.equals(unique, cleaned.name())) {
+            cleaned = new VillageRecord(cleaned.id(), unique, cleaned.centerX(), cleaned.centerZ(), cleaned.radius());
+        }
+        villages.put(cleaned.id(), cleaned);
         return save();
     }
 
