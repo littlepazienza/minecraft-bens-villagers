@@ -1,5 +1,9 @@
 package bensvillagers;
 
+import bensvillagers.ui.UiButton;
+import bensvillagers.ui.UiPanel;
+import bensvillagers.ui.UiTextField;
+import bensvillagers.ui.UiTheme;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -534,36 +538,24 @@ public class MapScreen extends Screen {
             int bx = uiLeft + Math.max(0, (uiRight - uiLeft - bw) / 2);
             int by = uiTop + Math.round(10 * uiScale);
             int pad = Math.round(8 * uiScale);
-            // Panel + drop shadow
+            // Panel + drop shadow (parchment archetype, 1.0.0 warm theme)
             canvas.fill(bx + 2, by + 2, bx + bw + 2, by + bh + 2, 0x66000000);
-            canvas.fill(bx, by, bx + bw, by + bh, 0xF0121214);
-            canvas.outline(bx, by, bx + bw, by + bh, 0xFFFFD447);
+            new UiPanel(bx, by, bw, bh).render(canvas, clientFont(), false);
             // Title
-            sidebarText(canvas, title, bx + pad, by + Math.round(5 * uiScale), 0xFF9AA0A6, false);
-            // Inset text field
+            sidebarText(canvas, title, bx + pad, by + Math.round(5 * uiScale), UiTheme.TEXT_MUTED, false);
+            // Inset text field archetype. Select-all-on-open: first keystroke
+            // replaces the pre-filled name (no selection box drawn).
             int inX = bx + pad, inY = by + Math.round(17 * uiScale);
             int inW = bw - pad * 2, inH = Math.round(18 * uiScale);
-            canvas.fill(inX, inY, inX + inW, inY + inH, 0xFF0A0A0A);
-            canvas.outline(inX, inY, inX + inW, inY + inH, 0xFF777777);
-            int textX = inX + Math.round(5 * uiScale);
-            int textY = inY + Math.round(5 * uiScale);
-            if (nameBuffer.isEmpty()) {
-                sidebarText(canvas, "type a name…", textX, textY, 0xFF666666, false);
-            } else if (nameSelectAll) {
-                // Select-all-on-open: first keystroke replaces the pre-filled name.
-                // No blue box — a highlighted selection implies typing deletes everything,
-                // which isn't the intent here.
-                sidebarText(canvas, nameBuffer, textX, textY, 0xFFFFFFFF, false);
-            } else {
-                sidebarText(canvas, nameBuffer + "_", textX, textY, 0xFFFFFFFF, false);
-            }
+            new UiTextField(inX, inY, inW, inH, nameBuffer, "type a name…",
+                    !nameSelectAll).render(canvas, clientFont(), false);
             // Key hint + character counter
             int hintY = by + Math.round(39 * uiScale);
             sidebarText(canvas, "Enter save · Esc cancel · Backspace delete",
-                    bx + pad, hintY, 0xFF8A8A8A, false);
+                    bx + pad, hintY, UiTheme.TEXT_MUTED, false);
             String cc = nameBuffer.length() + "/32";
             int ccW = Math.round(clientFont().width(cc) * uiScale);
-            sidebarText(canvas, cc, bx + bw - pad - ccW, hintY, 0xFF8A8A8A, false);
+            sidebarText(canvas, cc, bx + bw - pad - ccW, hintY, UiTheme.TEXT_MUTED, false);
         }
 
         // ================= FLASH FEEDBACK (rename saved / canceled) =================
@@ -1804,18 +1796,17 @@ public class MapScreen extends Screen {
     private void renderSelectedVillagerPopup(MapCanvas canvas, ClientMapData data, int screenW, int screenH) {
         int x = popupX(), y = popupY();
         int w = Math.round(POPUP_W * uiScale), h = Math.round(POPUP_H * uiScale);
-        // Neutral dark panel with gray outline (no yellow).
-        canvas.fill(x, y, x + w, y + h, 0xE01E1F22);
-        canvas.outline(x, y, x + w, y + h, 0xFF666666);
+        // Parchment panel archetype (1.0.0 warm theme).
+        new UiPanel(x, y, w, h).render(canvas, clientFont(), false);
 
         if (selectedVillagerIndex >= 0) {
             MapPayload.VillagerRecord v = data.villagers.get(selectedVillagerIndex);
-            canvas.text(clientFont(), "VILLAGER SELECTED", x + 6, y + 8, 0xFFFF60FF, false);
+            canvas.text(clientFont(), "VILLAGER SELECTED", x + 6, y + 8, UiTheme.ACCENT_DARK, false);
             // LIVE name while editing (buffer), else committed name.
             String vilName = (namingMode && namingTargetKind == 2 && namingVillagerUuid != null
                     && namingVillagerUuid.equals(v.uuid()))
                     ? nameBuffer : data.villagerName(v);
-            canvas.text(clientFont(), vilName, x + 6, y + 20, 0xFFFFFFFF, false);
+            canvas.text(clientFont(), vilName, x + 6, y + 20, UiTheme.TEXT_ON_PANEL, false);
             String prof = data.villagerName(v);
             if (prof == null || prof.isEmpty()) prof = v.profession();
             // Villagers always have a HOME memory in MC, so bedX() is never null — check
@@ -1824,56 +1815,48 @@ public class MapScreen extends Screen {
             boolean hasJob = villagerHasClaimedPoi(data, v, "job");
             String bedStr = hasBed ? prof + "'s bed" : "no bed";
             String jobStr = hasJob ? prof + "'s jobsite" : "no jobsite";
-            canvas.text(clientFont(), bedStr + "   " + jobStr, x + 6, y + 32, 0xFFCCCCCC, false);
-            canvas.text(clientFont(), "click villager again to clear", x + 6, y + 44, 0xFF888888, false);
+            canvas.text(clientFont(), bedStr + "   " + jobStr, x + 6, y + 32, UiTheme.TEXT_ON_PANEL, false);
+            canvas.text(clientFont(), "click villager again to clear", x + 6, y + 44, UiTheme.TEXT_MUTED, false);
             // Rename button (neutral colors).
             int bx = popupBtnX(), by = popupBtnY();
             int bw = popupBtnW(), bh = popupBtnH();
             rbX = bx; rbY = by; rbW = bw; rbH = bh; // store for hit-test / hover
             boolean rbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
                     && hoverMouseY >= by && hoverMouseY < by + bh;
-            canvas.fill(bx, by, bx + bw, by + bh, rbHover ? 0xFF505050 : 0xFF3A3A3A);
-            canvas.outline(bx, by, bx + bw, by + bh, rbHover ? 0xFFFFFFFF : 0xFF888888);
-            canvas.text(clientFont(), "Rename", bx + 5, by + 3, rbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
+            new UiButton(bx, by, bw, bh, "Rename").render(canvas, clientFont(), rbHover);
             renameBtnVisible = true; renameBtnKind = 2; renameBtnIndex = selectedVillagerIndex;
         } else if (selectedRegionIndex >= 0) {
             RegionView c = regionsView.get(selectedRegionIndex);
             UUID ckey = c.region().id();
             String gname = (namingMode && namingTargetKind == 3 && namingRegionId != null
                     && namingRegionId.equals(ckey)) ? nameBuffer : data.regionName(ckey, c.region().name());
-            canvas.text(clientFont(), "GROUP SELECTED", x + 6, y + 8, 0xFF00FFFF, false);
-            canvas.text(clientFont(), gname, x + 6, y + 20, 0xFFFFFFFF, false);
+            canvas.text(clientFont(), "GROUP SELECTED", x + 6, y + 8, UiTheme.ACCENT_DARK, false);
+            canvas.text(clientFont(), gname, x + 6, y + 20, UiTheme.TEXT_ON_PANEL, false);
             canvas.text(clientFont(), c.size() + " POI · " + c.beds() + "b " + c.jobs() + "j " + c.bells() + "bell",
                     x + 6, y + 32, 0xFFCCCCCC, false);
-            canvas.text(clientFont(), "click group again to clear", x + 6, y + 44, 0xFF888888, false);
+            canvas.text(clientFont(), "click group again to clear", x + 6, y + 44, UiTheme.TEXT_MUTED, false);
             int bx = popupBtnX(), by = popupBtnY();
             int bw = popupBtnW(), bh = popupBtnH();
             rbX = bx; rbY = by; rbW = bw; rbH = bh; // store for hit-test / hover
             boolean rbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
                     && hoverMouseY >= by && hoverMouseY < by + bh;
-            canvas.fill(bx, by, bx + bw, by + bh, rbHover ? 0xFF505050 : 0xFF3A3A3A);
-            canvas.outline(bx, by, bx + bw, by + bh, rbHover ? 0xFFFFFFFF : 0xFF888888);
-            canvas.text(clientFont(), "Rename", bx + 5, by + 3, rbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
+            new UiButton(bx, by, bw, bh, "Rename").render(canvas, clientFont(), rbHover);
             // Move button: recenter this region by clicking on the map afterward.
             int mbY = by + bh + Math.round(3 * uiScale);
             boolean mbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
                     && hoverMouseY >= mbY && hoverMouseY < mbY + bh;
-            canvas.fill(bx, mbY, bx + bw, mbY + bh, mbHover ? 0xFF505050 : 0xFF3A3A3A);
-            canvas.outline(bx, mbY, bx + bw, mbY + bh, mbHover ? 0xFFFFFFFF : 0xFF888888);
-            canvas.text(clientFont(), "Move", bx + 5, mbY + 3, mbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
+            new UiButton(bx, mbY, bw, bh, "Move").render(canvas, clientFont(), mbHover);
             mbX = bx; this.mbY = mbY; mbW = bw; mbH = bh;
             // Delete button: removes this region (group/area) entirely.
             int dbY2 = mbY + bh + Math.round(3 * uiScale);
             boolean dbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
                     && hoverMouseY >= dbY2 && hoverMouseY < dbY2 + bh;
-            canvas.fill(bx, dbY2, bx + bw, dbY2 + bh, dbHover ? 0xFF505050 : 0xFF3A3A3A);
-            canvas.outline(bx, dbY2, bx + bw, dbY2 + bh, dbHover ? 0xFFFFFFFF : 0xFF888888);
-            canvas.text(clientFont(), "Delete", bx + 5, dbY2 + 3, dbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
+            new UiButton(bx, dbY2, bw, bh, "Delete", true).render(canvas, clientFont(), dbHover);
             dbX = bx; this.dbY = dbY2; dbW = bw; dbH = bh;
             renameBtnVisible = true; renameBtnKind = 3; renameBtnIndex = selectedRegionIndex;
         } else if (selectedPoiIndex >= 0) {
             MapPayload.PoiRecord p = data.uniquePois.get(selectedPoiIndex);
-            canvas.text(clientFont(), "POI SELECTED", x + 6, y + 8, 0xFFFFFFFF, false);
+            canvas.text(clientFont(), "POI SELECTED", x + 6, y + 8, UiTheme.ACCENT_DARK, false);
             int ci = regionIndexForPoi(data, p);
             String groupStr = ci >= 0
                     ? "  ·  group: " + data.regionName(
@@ -1881,18 +1864,18 @@ public class MapScreen extends Screen {
                             regionsView.get(ci).region().name())
                     : "  ·  no group";
             String claimant = claimantFor(data, p);
-            canvas.text(clientFont(), labelShort(p, claimant) + groupStr, x + 6, y + 20, 0xFFFFFFFF, false);
+            canvas.text(clientFont(), labelShort(p, claimant) + groupStr, x + 6, y + 20, UiTheme.TEXT_ON_PANEL, false);
             String claimStr = claimant != null
                     ? "claimed by " + claimant + " (" + p.type() + ")"
                     : (p.claimed() == 1 ? "claimed (" + p.type() + ")" : "unclaimed " + p.type());
             canvas.text(clientFont(), claimStr,
-                    x + 6, y + 32, 0xFFCCCCCC, false);
+                    x + 6, y + 32, UiTheme.TEXT_ON_PANEL, false);
             canvas.text(clientFont(), "x " + Math.round(p.x()) + ", z " + Math.round(p.z()) + "   ·  click POI again to clear",
-                    x + 6, y + 44, 0xFF888888, false);
+                    x + 6, y + 44, UiTheme.TEXT_MUTED, false);
             renameBtnVisible = false;
         } else {
-            canvas.text(clientFont(), "SELECTION", x + 6, y + 8, 0xFFCCCCCC, false);
-            canvas.text(clientFont(), "Click a POI or villager to view details here", x + 6, y + 24, 0xFFCCCCCC, false);
+            canvas.text(clientFont(), "SELECTION", x + 6, y + 8, UiTheme.TEXT_ON_PANEL, false);
+            canvas.text(clientFont(), "Click a POI or villager to view details here", x + 6, y + 24, UiTheme.TEXT_MUTED, false);
             renameBtnVisible = false;
         }
         // Close (×) button — bottom-right of the popup, clears the current selection.
@@ -1904,10 +1887,7 @@ public class MapScreen extends Screen {
             cbW = cs; cbH = cs;
             boolean cbHover = hoverMouseX >= cbX && hoverMouseX < cbX + cbW
                     && hoverMouseY >= cbY && hoverMouseY < cbY + cbH;
-            canvas.fill(cbX, cbY, cbX + cbW, cbY + cbH, cbHover ? 0xFF7A2A2A : 0xFF3A3A3A);
-            canvas.outline(cbX, cbY, cbX + cbW, cbY + cbH, cbHover ? 0xFFFFFFFF : 0xFF888888);
-            canvas.text(clientFont(), "x", cbX + Math.round(4 * uiScale), cbY + Math.round(2 * uiScale),
-                    cbHover ? 0xFFFFFFFF : 0xFFCCCCCC, false);
+            new UiButton(cbX, cbY, cbW, cbH, "x", true).render(canvas, clientFont(), cbHover);
         }
         if (frameCount % 60 == 0) {
             Log.d("[WorldMap][popup] at " + x + "," + y + " btn=" + popupBtnX() + "," + popupBtnY()

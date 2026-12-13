@@ -420,3 +420,10 @@ client-local names file.
   behind interfaces, icons, logo, consistent typography; OOP/SOLID
   decomposition of the MapScreen monolith. Phased: toolkit+theme first
   (behavior-identical), then restyle, then decomposition.
+- **1.0.0 UI phase 1 (2026-12-13):** new `bensvillagers.ui` package —
+  `UiTheme` (warm parchment/ink tokens, vanilla-grounded metrics),
+  `UiWidget` interface, `UiPanel`/`UiButton`/`UiTextField`/`UiListRow`
+  archetypes drawn via `MapCanvas` (headless-tested, `UiWidgetsTest`, 84
+  tests total). Selection popup + naming overlay rewired onto archetypes
+  with identical hit geometry; sidebar still legacy-styled (phase 2:
+  sidebar/tabs/list rows + icons + logo mark).
