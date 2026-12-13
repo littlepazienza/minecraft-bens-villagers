@@ -399,3 +399,9 @@ client-local names file.
   its member POIs are that village's POIs. Group create/move are refused
   outside the current village's disc. Selections/naming/move-arms are cleared
   when the scope village changes. Panning/scrolling never changes scope.
+- **Props hand-edit scope (user directive 2026-12-13):** hand repairs are
+  limited to the TEST world's `worldmap_names.properties` only — never any
+  other world's file. Repairs run only after the game closes (deferred
+  watcher + timestamped backup); `audit-namesdb.py` is the read-only checker.
+  Test-world file audited clean 2026-12-13: 3 complete village records, no
+  phantom/split residue, no persisted village radii, 7 regions intact.
