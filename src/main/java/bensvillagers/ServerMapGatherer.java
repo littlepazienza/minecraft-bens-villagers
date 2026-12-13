@@ -39,6 +39,44 @@ public class ServerMapGatherer {
     /** Biome default name per village id — village centers never move, so compute once. */
     private final Map<Integer, String> biomeNameCache;
 
+    /**
+     * Server-side settle state (2026-12-13): persistent identity changes —
+     * creating durable records, deleting absorbed records — are only allowed
+     * once the computed village set is STABLE (same signature across
+     * consecutive syncs for a minimum window). While chunks stream in at
+     * load, the village set changes every sync; acting then is how a phantom
+     * "Savanna Village" record got persisted and the real torta ville record
+     * stale-GC'd in the same load. Gatherer instances are per-call, so this
+     * state lives in static fields keyed by store identity.
+     */
+    private static String lastVillageSetSignature = null;
+    private static int stableVillageSetBuilds = 0;
+    private static long villageSetFirstSeenMs = 0;
+    private static final int SETTLE_STABLE_BUILDS = 2;
+    private static final long SETTLE_WINDOW_MS = 3000L;
+    /** Provisional (transient) records for not-yet-settled new villages, by signature. */
+    private static final Map<String, VillageRecord> pendingProvisionals = new HashMap<>();
+
+    private static boolean villageSetSettled(List<VillageComputer.Village> vills) {
+        StringBuilder sig = new StringBuilder();
+        for (var v : vills) {
+            sig.append(v.id()).append(':').append(v.pois().size())
+               .append('@').append(Math.round(v.cx())).append(',').append(Math.round(v.cz())).append(';');
+        }
+        String s = sig.toString();
+        long now = System.currentTimeMillis();
+        if (s.equals(lastVillageSetSignature)) {
+            stableVillageSetBuilds++;
+        } else {
+            lastVillageSetSignature = s;
+            stableVillageSetBuilds = 0;
+            villageSetFirstSeenMs = now;
+        }
+        return stableVillageSetBuilds >= SETTLE_STABLE_BUILDS
+                && villageSetFirstSeenMs > 0
+                && now - villageSetFirstSeenMs >= SETTLE_WINDOW_MS;
+    }
+
     /** Max blocks from a POI to a region center to assign it to that region. */
     private static final double REGION_ASSIGN_RANGE = 64.0;
 
@@ -194,6 +232,7 @@ public class ServerMapGatherer {
         List<VillageRecord> storedVillages = new ArrayList<>(names.allVillages());
         List<VillageRecord> matchSnapshot = new ArrayList<>(names.allVillagesAndFragments());
         int nextVillageNum = storedVillages.size() + 1;
+        boolean settled = villageSetSettled(vills);
 
         // Pass 1: resolve each computed village to a record UUID.
         // votes: computed village index -> (record UUID -> POI votes)
@@ -269,35 +308,57 @@ public class ServerMapGatherer {
                     }
                 }
             }
-            // (2) Geometric fallback (bootstrap / genuinely new area only).
+            // (2) Geometric bootstrap (first sighting after a restart, or a
+            // genuinely new area). Criterion is DISK OVERLAP between the
+            // computed village disc and the stored disc — the old
+            // center-within-max(radius) test near-missed at load (400,595 vs
+            // stored center 89 blocks away with 83-block effective radius)
+            // and minted a phantom. Overlap is the correct "same place" test
+            // for two discs describing one village at different load stages.
             if (resolved == null) {
                 VillageRecord nearest = null;
-                double bestD = Double.MAX_VALUE;
+                double bestOverlap = 0;
                 for (var rec : matchSnapshot) {
                     if (claimedRecords.contains(rec.id())) continue;
                     double d = Math.hypot(vil.cx() - rec.centerX(), vil.cz() - rec.centerZ());
-                    double effectiveRadius = Math.max(rec.radius(), vil.radius());
-                    if (d <= effectiveRadius && d < bestD) { bestD = d; nearest = rec; }
+                    double overlap = vil.radius() + rec.radius() - d;
+                    if (overlap > 0 && overlap > bestOverlap) { bestOverlap = overlap; nearest = rec; }
                 }
                 if (nearest != null && !names.isTransientVillage(nearest.id())) {
                     resolved = nearest;
                 } else {
-                    // No lineage anywhere: genuinely new village -> durable record.
-                    UUID id = UUID.randomUUID();
-                    String custom = names.villageName(vil.id());
-                    String displayName = custom != null && !custom.isEmpty() ? custom
-                            : biomeNameCache.computeIfAbsent(vil.id(),
-                                    k -> biomeDefaultName(vil.cx(), vil.cz()));
-                    if (displayName == null || displayName.isEmpty()) {
-                        displayName = VillageRecord.defaultName(nextVillageNum++);
+                    // No lineage, no overlapping record: genuinely new village.
+                    // PROVISIONAL (transient) until the village set settles;
+                    // only then is it persisted durably. A load-time partial
+                    // fragment therefore can never write a phantom record.
+                    String sigKey = vil.id() + "@" + Math.round(vil.cx()) + "," + Math.round(vil.cz());
+                    VillageRecord prov = pendingProvisionals.get(sigKey);
+                    if (prov == null) {
+                        String custom = names.villageName(vil.id());
+                        String displayName = custom != null && !custom.isEmpty() ? custom
+                                : biomeNameCache.computeIfAbsent(vil.id(),
+                                        k -> biomeDefaultName(vil.cx(), vil.cz()));
+                        if (displayName == null || displayName.isEmpty()) {
+                            displayName = VillageRecord.defaultName(nextVillageNum++);
+                        }
+                        displayName = names.uniqueVillageName(displayName, null);
+                        prov = new VillageRecord(UUID.randomUUID(), displayName,
+                                vil.cx(), vil.cz(), vil.radius());
+                        pendingProvisionals.put(sigKey, prov);
+                        names.setTransientVillage(prov);
                     }
-                    resolved = new VillageRecord(id, displayName, vil.cx(), vil.cz(), vil.radius());
-                    names.setVillage(resolved); // persists to worldmap_names.properties
-                    storedVillages.add(resolved);
-                    matchSnapshot.add(resolved);
-                    Log.event("VILLAGE created id=" + id + " name='" + resolved.name()
-                            + "' center=" + Math.round(vil.cx()) + "," + Math.round(vil.cz())
-                            + " radius=" + resolved.radius());
+                    resolved = prov;
+                    if (settled) {
+                        // Stable at last: promote provisional -> durable.
+                        pendingProvisionals.remove(sigKey);
+                        names.dropTransientVillage(prov.id());
+                        names.setVillage(resolved);
+                        storedVillages.add(resolved);
+                        matchSnapshot.add(resolved);
+                        Log.event("VILLAGE created (settled) id=" + resolved.id()
+                                + " name='" + resolved.name() + "' center=" + Math.round(vil.cx())
+                                + "," + Math.round(vil.cz()) + " radius=" + resolved.radius());
+                    }
                 }
             }
             claimedRecords.add(resolved.id());
@@ -310,9 +371,21 @@ public class ServerMapGatherer {
         // (requirement: bigger absorbs smaller; only the smaller's saved
         // fields are deleted). Transient fragments with no village are dropped.
         java.util.Set<UUID> resolvedIds = new java.util.HashSet<>();
-        for (var r : resolvedRecords) {
-            resolvedIds.add(r.id());
-            names.noteVillagePresent(r.id());
+        for (var r : resolvedRecords) resolvedIds.add(r.id());
+        // Prune provisionals whose village vanished during load drift.
+        {
+            java.util.Set<String> liveKeys = new java.util.HashSet<>();
+            for (var vil : vills) {
+                liveKeys.add(vil.id() + "@" + Math.round(vil.cx()) + "," + Math.round(vil.cz()));
+            }
+            var it = pendingProvisionals.entrySet().iterator();
+            while (it.hasNext()) {
+                var e = it.next();
+                if (!liveKeys.contains(e.getKey())) {
+                    names.dropTransientVillage(e.getValue().id());
+                    it.remove();
+                }
+            }
         }
         for (var rec : matchSnapshot) {
             if (resolvedIds.contains(rec.id())) continue;
@@ -320,20 +393,19 @@ public class ServerMapGatherer {
                 names.dropTransientVillage(rec.id());
                 continue;
             }
-            boolean absorbed = recordVotesGlobal.getOrDefault(rec.id(), 0) > 0;
-            boolean stale = !absorbed && names.noteVillageAbsent(rec.id());
-            if (absorbed || stale) {
-                // Absorbed: its POIs live inside a bigger village -> delete now.
-                // Stale: owned no village for STALE_SYNC_LIMIT consecutive syncs
-                // (orphaned by merge/split/load artifacts) -> GC from the file.
+            // ABSORPTION only, and only when settled: the record's POIs voted
+            // but it lost to a bigger village, AND the village set is stable.
+            // Absence alone NEVER deletes — that stale-GC is what deleted the
+            // real torta ville record during load (2026-12-13). Records for
+            // areas whose chunks haven't loaded are indistinguishable from
+            // orphans; only positive absorption evidence may delete.
+            boolean absorbed = settled && recordVotesGlobal.getOrDefault(rec.id(), 0) > 0;
+            if (absorbed) {
                 names.deleteVillageRecord(rec.id());
                 storedVillages.removeIf(r -> r.id().equals(rec.id()));
-                Log.event("VILLAGE " + (absorbed ? "absorbed (merged)" : "stale-GC")
-                        + " id=" + rec.id() + " name='" + rec.name()
+                Log.event("VILLAGE absorbed (merged) id=" + rec.id() + " name='" + rec.name()
                         + "' -> record deleted from file");
             }
-            // else: absent this sync only (e.g. chunks still loading) — keep
-            // counting; deletion requires sustained absence, never one sync.
         }
 
         // Pass 3: heal/refresh durable resolved records (name from int custom
@@ -357,8 +429,14 @@ public class ServerMapGatherer {
                         centerMoved ? vil.cx() : nearest.centerX(),
                         centerMoved ? vil.cz() : nearest.centerZ(),
                         radiusChanged ? vil.radius() : nearest.radius());
-                if (transientFrag) {
-                    names.setTransientVillage(healed);
+                if (transientFrag || !settled) {
+                    // Unsettled (load in progress): refresh in memory only via the
+                    // transient map is wrong for durable records — instead update
+                    // the in-memory store record WITHOUT persisting is not
+                    // available, so simply defer the heal until settled. The
+                    // client settle gate hides names meanwhile, so no stale
+                    // center/radius can be displayed as identity.
+                    if (transientFrag) names.setTransientVillage(healed);
                 } else {
                     names.setVillage(healed);
                     int idx = -1;
