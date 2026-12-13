@@ -240,14 +240,145 @@ let a second load fragment miss its record and spawn a phantom.
 - Killing the neck villager of torta ville split it into west/east halves.
   WRONG observed: west="Savanna Village" (biome archetype), east="Village 3"
   (unrelated record) — geometry matched nearest records; neither inherited
-  the parent. RIGHT: **both fragments are named after the parent
-  village/region** until/unless the user renames a fragment.
+  the parent. RIGHT: fragments are DERIVED from the parent village/region
+  identity (see uniqueness correction below), never from biome defaults or
+  unrelated records.
 - Remerging must restore the parent name with no user action AND leave no
   trace in the props file. Mechanisms: POI lineage votes (each POI remembers
-  its village); split loser = TRANSIENT fragment (parent name, never
-  persisted); merge absorbs smaller record (durable record DELETED from
-  file per villager-name-persistence requirement); renaming a fragment
-  promotes it to durable.
+  its village); split loser = TRANSIENT fragment (never persisted); merge
+  absorbs smaller record (durable record DELETED from file per
+  villager-name-persistence requirement); renaming a fragment promotes it
+  to durable.
 - File hygiene: records created during partial-load syncs (e.g. phantom
   Savanna at load) poison later matching. New durable records only for
   villages with zero lineage; live-file cleanup requires the game closed.
+
+---
+
+## CONSOLIDATED REQUIREMENTS (2026-12-13) — canonical current state
+
+This section supersedes conflicting detail above. History below is kept for
+root-cause archaeology; where it disagrees with this section, THIS wins.
+
+### Identity model
+- A **computed village** = connected component of CLAIMED POIs (bed/jobsite/
+  bell from villager brains) linked within 48 blocks XZ (LINK_RANGE).
+  Center = POI centroid; radius = max center→POI + 8, min 24. **Radius is
+  computed every sync and NEVER persisted** (regions are the exception:
+  region radius IS persisted — user-edited geography).
+- A **stored village record** (UUID) is durable named geography: name +
+  center (radius recomputed in memory). Identity = UUID end-to-end.
+  The centroid-derived int id is ONLY a legacy rename key.
+- **POI lineage is village identity**: each POI remembers its record UUID
+  (VillageStore.poiToVillage, in-memory). Split/merge resolution is by
+  POI majority vote, never by geometry alone. Geometry (disc overlap) is
+  bootstrap-only after restart.
+- Server ships the authoritative `recordUuid` per computed village in the
+  payload; clients must not re-derive identity geometrically.
+
+### Uniqueness
+- **Two villages can never share a name** (case-insensitive). Creates and
+  renames are uniquified with " (2)", " (3)" suffixes.
+- Split fragments get a UNIQUE directional variant of the parent name
+  (fragment center vs parent center → compass): e.g. `torta ville` and
+  `torta ville · West`. Directional UNKNOWN case → "Fragment", then uniquified.
+
+### Split / merge
+- **Split**: bigger fragment keeps the durable parent record; smaller
+  fragment = TRANSIENT record (parent-derived unique name, own UUID),
+  NEVER written to the props file. Both display parent-derived names.
+- **Merge is irreversible absorption**: bigger village swallows smaller;
+  the smaller's EVERY trace is deleted at merge time — UUID record, POI
+  lineage, computed-id links, legacy int-keyed names, stale counters.
+  A merged-away village can never be restored or resurrect.
+- Renaming a transient fragment PROMOTES it to a durable record.
+- Remerge after a transient split: parent name restored by lineage, file
+  byte-identical to pre-split. This is not "restoring a deleted village" —
+  the parent record was never deleted, only unclaimed while split.
+
+### Settle gates (no wrong names, no load-time file damage)
+- Client: a village NAME may be shown only when identity is SETTLED —
+  computed village-set signature identical across ≥1 sync AND ≥1.5 s
+  (efficiency revision; was ≥2 syncs/4 s). Until then: explicit "Loading…"
+  header, no Edit button, no village dot labels. Latched identity (same
+  block reopened) is trusted instantly — no Loading.
+- Server: NO durable create/delete/heal-write until the village set is
+  stable (≥2 syncs / ≥3 s). New villages are provisional (transient)
+  until settled, then promoted. Absorption deletion also requires settled.
+- **Absence NEVER deletes.** Only positive merge evidence (record's POIs
+  absorbed by a bigger village, settled) may delete a record. The
+  absence-based stale-GC was removed after it deleted torta ville,
+  Village 3 and Village 1 during load (2026-12-13 incident).
+- Anchor: the current village is pinned by stored UUID to the Town Map
+  BLOCK clicked to open the map; resolution LATCHES once per session.
+  Scroll/pan/syncs never re-pin. Only explicit selection, or the pinned
+  village vanishing (split/merge), moves it.
+
+### Name precedence (display)
+1. User custom name (int-keyed, server-confirmed) — wins over records.
+2. Stored record name via AUTHORITATIVE server UUID assignment.
+3. Biome default name (server-computed, cached per village id).
+4. "Village N".
+Server ships only CUSTOM names in the int-keyed map (defaults travel in
+the VillageRecord payload field) to stop default-name pollution of the
+client-local names file.
+
+### Rename semantics
+- UI rename updates int-keyed name + matched durable record in ONE save.
+- Clearing a name clears both; display falls back to biome default.
+- Rename onto a taken name → uniquified suffix (never duplicated).
+- Rename is pending until server ack (retry ≤8×/1.5 s); ack failure shows
+  "Save FAILED", never silent pretend-success.
+
+### Wire compatibility (resilience is a requirement)
+- **Joining and playing must survive ANY mod failure; only the map may
+  degrade.** No mod payload may disconnect a player, on either side.
+- MapPayload wire format is versioned (magic `BMAP` + version varint;
+  v2 current, v1 = legacy). Decoders auto-detect, NEVER throw, and
+  ALWAYS drain the buffer completely (unread bytes = framework kick).
+- ModHelloPayload handshake on join declares format version; servers
+  withhold payloads from pre-handshake clients; clients tolerant-decode
+  legacy/future/garbage payloads to empty snapshots.
+- All seven payload codecs share this contract (try/catch + drain +
+  safe defaults).
+
+### Props file (`worldmap_names.properties`, single owner VillageStore)
+- Keys: `village.<int>=` (legacy UI rename), `village.<uuid>.name|cx|cz`
+  (durable village; NO radius line), `villager.<uuid>=`,
+  `region.<uuid>.name|cx|cz|radius`.
+- Saves: atomic (temp → .bak copy → rename), sorted deterministic output,
+  names newline-sanitized. Load: per-line tolerance, incomplete records
+  skipped+logged (never phantom-at-0,0), .bak fallback, failed load
+  blocks saves (no partial-state clobber).
+- Live-file edits only while the game is closed; the running server's
+  in-memory store overwrites hand edits on next save. Deferred cleanup
+  scripts (cleanup-stale-villages.py, restore-villages.py) wait for
+  javaw exit, back up first, and are idempotent.
+
+### Performance / sync
+- Server gathers brain memories, streams MapPayload on join + every 2 s
+  ONLY to players with the map open (MapViewPayload gating).
+- Client fast path skips connectivity rebuild when POI structure is
+  unchanged; full rebuild on structure change or first payload.
+- Terrain: vanilla MapColor per top block, chunk granularity, cached
+  draw commands; see MAP_REQUIREMENTS.md acceptance criteria (A1–A10)
+  for layout/render/perf requirements, still in force where not
+  superseded above.
+
+### Testing
+- 75 unit tests (see test inventory below in git history): VillageComputer
+  determinism/radius, VillageStore hardening/lineage/uniqueness/stale
+  counter, ClientMapData pinning/settle/precedence, MapPayload codec +
+  compat (legacy/garbage/future/trailing-bytes), payload round-trips,
+  terrain color, render cost model, profiler calibration.
+- In-game verification owed by user (cannot be automated here):
+  split naming, remerge cleanliness, rename persistence across restart,
+  settle/Loading behavior, MP join resilience vs old server.
+
+### Deployment
+- Same universal jar on client + server (`.minecraft/mods/` and
+  `dist/server-bundle/` kept byte-identical, md5-verified per deploy).
+- Godlike dedicated server upload is credential-gated (never stored);
+  bundle jar is staged ready. Until uploaded, MP map data there is
+  legacy-degraded but connections are safe.
+- Commit every change (repo: safe/fabric_mod, branch master).
