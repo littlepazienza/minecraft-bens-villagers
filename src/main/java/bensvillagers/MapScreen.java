@@ -65,6 +65,16 @@ public class MapScreen extends Screen {
     private int selectedPoiIndex = -1;
     private int selectedVillagerIndex = -1; // -1 = none
     private int selectedRegionIndex = -1; // selected group row in the Villages tab
+    // ---- Village scope (2026-12-13 requirement) ----
+    // The map is opened from a Town Map block in ONE village. Nearby villages
+    // stay VISIBLE as dots/labels (context), but their POIs, villagers and
+    // groups (regions) are invisible and uneditable at every zoom: only the
+    // current (pinned/anchored) village's contents can be seen or edited.
+    // A region belongs to a village when a majority of its member POIs are
+    // that village's POIs. scopeVillageId = the in-scope village's computed id.
+    private int scopeVillageId = Integer.MIN_VALUE;
+    private java.util.Set<String> scopePoiKeys = java.util.Set.of();
+    private java.util.Set<java.util.UUID> scopeRegionIds = java.util.Set.of();
     private long lastGTime = 0; // debounce G so key-repeat can't spam terrain rebuilds
 
     // ---- In-game naming input ----
@@ -393,6 +403,8 @@ public class MapScreen extends Screen {
         // Gray panel background (the whole map area) — terrain is then drawn only inside
         // the circular lens below, giving the telescope effect: real terrain in a circle,
         // gray background on the edges.
+        // Village scope first: terrain overlays and sidebar both filter by it.
+        refreshVillageScope(BensVillagersMod.CLIENT_DATA);
         canvas.fill(mapLeft, mapTop, mapRight, mapBottom, 0xFF2A2A2A);
         renderTerrain(canvas, mapLeft, mapTop, mapRight, mapBottom, wx, wz, scale, client);
 
@@ -908,6 +920,53 @@ public class MapScreen extends Screen {
 
     // ---- Regions (server-owned groups) ----
 
+    /**
+     * Recompute the in-scope village (the pinned current village) and its POI /
+     * region membership. Called every frame before terrain/sidebar rendering;
+     * cheap when the current village id is unchanged. On a scope CHANGE any
+     * selection, naming edit, or region-move targeting the old village is
+     * dropped — nothing outside the current village may be edited.
+     */
+    private void refreshVillageScope(ClientMapData data) {
+        ClientMapData.Village cur = currentVillage(data);
+        int id = cur != null ? cur.id() : Integer.MIN_VALUE;
+        if (id == scopeVillageId && (cur == null || scopePoiKeys.size() == cur.pois().size())) return;
+        scopeVillageId = id;
+        if (cur == null) {
+            // No settled current village yet (Loading): nothing is in scope.
+            scopePoiKeys = java.util.Set.of();
+            scopeRegionIds = java.util.Set.of();
+        } else {
+            java.util.Set<String> keys = new java.util.HashSet<>();
+            for (var poi : cur.pois()) keys.add(VillageStore.poiKey(poi.type(), poi.x(), poi.z()));
+            scopePoiKeys = keys;
+            // Region membership needs members; regionsView is rebuilt below,
+            // so membership is (re)derived there via regionInScope().
+        }
+        selectedPoiIndex = -1;
+        selectedVillagerIndex = -1;
+        selectedRegionIndex = -1;
+        if (namingMode) { namingMode = false; nameBuffer = ""; nameSelectAll = false; }
+        editingRegionId = null;
+        overlayBaked = false; // force overlay rebake under the new scope
+        Log.event("[WorldMap][scope] village scope -> id=" + id
+                + " pois=" + scopePoiKeys.size());
+    }
+
+    /** True when this POI belongs to the current (in-scope) village. */
+    private boolean poiInScope(MapPayload.PoiRecord poi) {
+        return scopeVillageId != Integer.MIN_VALUE
+                && scopePoiKeys.contains(VillageStore.poiKey(poi.type(), poi.x(), poi.z()));
+    }
+
+    /** True when a majority of the region's member POIs are in-scope. */
+    private boolean regionInScope(RegionView rv) {
+        if (scopeVillageId == Integer.MIN_VALUE || rv.members.isEmpty()) return false;
+        int inside = 0;
+        for (var m : rv.members) if (poiInScope(m)) inside++;
+        return inside * 2 > rv.members.size();
+    }
+
     private void rebuildRegions(ClientMapData data) {
         // Hash the region set (ids + centers + radii) so we only rebuild views when
         // the server's regions actually change, not on every villager-position tick.
@@ -922,6 +981,7 @@ public class MapScreen extends Screen {
         if (hash == regionsViewDataHash && !regionsView.isEmpty()) return;
         regionsViewDataHash = hash;
         regionsView.clear();
+        scopeRegionIds = new java.util.HashSet<>();
 
         // Order regions deterministically (by name then center) so the Villages tab
         // and index-based selection stay consistent across payloads.
@@ -945,7 +1005,11 @@ public class MapScreen extends Screen {
                     else if (p.type().startsWith("bell")) bells++;
                 }
             }
-            regionsView.add(new RegionView(reg, members, beds, jobs, bells));
+            RegionView rv = new RegionView(reg, members, beds, jobs, bells);
+            if (regionInScope(rv)) {
+                regionsView.add(rv);
+                scopeRegionIds.add(reg.id());
+            }
         }
     }
 
@@ -1211,8 +1275,10 @@ public class MapScreen extends Screen {
         int textOff1 = Math.max(2, Math.round(4 * uiScale));
         int textOff2 = Math.max(6, Math.round(11 * uiScale));
         int btnMaxW = sidebarW - 14;
-        // The Areas tab shows ALL groups (regionsView), not just the current village's —
-        // nothing is locked into a village; named areas live anywhere on the map.
+        // The Areas tab shows ONLY the current village's groups (regionsView is
+        // scope-filtered in rebuildRegions): another village's groups are
+        // invisible and uneditable from this map block (2026-12-13 requirement).
+        // "+ New area here" is likewise suppressed outside the current village.
         int inRadiusCount = regionsView.size();
         int maxVisibleBySpace = Math.max(1, remaining / (btnH + btnGap));
         int visible = Math.max(1, Math.min(maxVisibleBySpace, inRadiusCount));
@@ -1377,6 +1443,8 @@ public class MapScreen extends Screen {
             // ================= LINKS (drawn first, behind nodes) =================
             // Drawn at every zoom for full connectivity detail.
             for (ClientMapData.PoiLink link : data.poiLinks) {
+                // Village scope: links touching another village's POIs are hidden.
+                if (!poiInScope(link.a()) || !poiInScope(link.b())) continue;
                 int ax = apply(wx, link.a().x()), ay = apply(wz, link.a().z());
                 int bx = apply(wx, link.b().x()), by = apply(wz, link.b().z());
                 if (Math.min(ax, bx) < mapLeft - 50 || Math.max(ax, bx) > mapRight + 50) continue;
@@ -1473,6 +1541,9 @@ public class MapScreen extends Screen {
         if (showVillagers) {
             for (int vi = 0; vi < data.villagers.size(); vi++) {
                 var v = data.villagers.get(vi);
+                // Village scope: villager dots only for the current village.
+                if (scopeVillageId != Integer.MIN_VALUE
+                        && !villagersToShow(data).contains(v)) continue;
                 int sx = apply(wx, v.x()), sy = apply(wz, v.z());
                 if (sx < mapLeft - 10 || sx > mapRight + 10 || sy < mapTop - 10 || sy > mapBottom + 10) continue;
                 boolean isMax = v == maxVil;
@@ -1702,6 +1773,9 @@ public class MapScreen extends Screen {
             data.pinnedRegionUuid = null;
             data.anchorLatched = true; // explicit selection is a latch too
             data.selectedVillageId = villageIndex;
+            // Re-pinning to another village moves the scope: drop everything
+            // selected/armed for the previous village (refreshVillageScope
+            // runs next frame and clears again on the id change).
         }
     }
 
@@ -1938,20 +2012,38 @@ public class MapScreen extends Screen {
             if (nowG - lastGTime < 200) return true;
             lastGTime = nowG;
             ClientMapData data = BensVillagersMod.CLIENT_DATA;
-            if (selectedVillagerIndex >= 0 && !data.villagers.isEmpty()) {
-                selectedVillagerIndex = (selectedVillagerIndex + 1) % data.villagers.size();
+            // Village scope: G cycles ONLY within the current village.
+            java.util.List<MapPayload.VillagerRecord> scopedVils = villagersToShow(data);
+            if (selectedVillagerIndex >= 0 && !scopedVils.isEmpty()) {
+                MapPayload.VillagerRecord curV = data.villagers.get(selectedVillagerIndex);
+                int nextV = (scopedVils.indexOf(curV) + 1) % scopedVils.size();
+                MapPayload.VillagerRecord v = scopedVils.get(nextV);
+                selectedVillagerIndex = data.villagers.indexOf(v);
                 selectedPoiIndex = -1;
                 data.selectedVillageId = -1;
-                MapPayload.VillagerRecord v = data.villagers.get(selectedVillagerIndex);
                 centerX = v.x(); centerZ = v.z(); zoom = 4.5;
                 Log.d("[WorldMap][key] cycled to villager idx=" + selectedVillagerIndex
                         + " " + v.profession());
-            } else if (!data.uniquePois.isEmpty()) {
-                selectedPoiIndex = (selectedPoiIndex + 1) % data.uniquePois.size();
-                MapPayload.PoiRecord sp = data.uniquePois.get(selectedPoiIndex);
-                selectedVillagerIndex = -1;
+            } else if (selectedVillagerIndex < 0 && !scopedVils.isEmpty()) {
+                MapPayload.VillagerRecord v = scopedVils.get(0);
+                selectedVillagerIndex = data.villagers.indexOf(v);
+                selectedPoiIndex = -1;
                 data.selectedVillageId = -1;
-                centerX = sp.x(); centerZ = sp.z(); zoom = 3.5;
+                centerX = v.x(); centerZ = v.z(); zoom = 4.5;
+            } else {
+                java.util.List<MapPayload.PoiRecord> scopedPois = new java.util.ArrayList<>();
+                for (var poi : data.uniquePois) if (poiInScope(poi)) scopedPois.add(poi);
+                if (!scopedPois.isEmpty()) {
+                    int nextP = selectedPoiIndex >= 0
+                            ? (scopedPois.indexOf(data.uniquePois.get(selectedPoiIndex)) + 1) % scopedPois.size()
+                            : 0;
+                    if (nextP < 0) nextP = 0;
+                    MapPayload.PoiRecord sp = scopedPois.get(nextP);
+                    selectedPoiIndex = data.uniquePois.indexOf(sp);
+                    selectedVillagerIndex = -1;
+                    data.selectedVillageId = -1;
+                    centerX = sp.x(); centerZ = sp.z(); zoom = 3.5;
+                }
             }
             return true;
         }
@@ -2113,7 +2205,7 @@ public class MapScreen extends Screen {
             double beforeX = centerX + (mouseX - cx) / oldZoom;
             double beforeZ = centerZ + (mouseY - cy) / oldZoom;
             double afterX = centerX + (mouseX - cx) / zoom;
-            double afterZ = centerZ + (mouseY - cy) / zoom;
+            double afterZ = centerZ + (mouseY - uiCy) / zoom;
             centerX += beforeX - afterX;
             centerZ += beforeZ - afterZ;
             return true;
@@ -2210,6 +2302,7 @@ public class MapScreen extends Screen {
         double poiDist = Double.MAX_VALUE;
         for (int i = 0; i < data.uniquePois.size(); i++) {
             MapPayload.PoiRecord p = data.uniquePois.get(i);
+            if (!poiInScope(p)) continue; // other villages' POIs are not selectable
             double d = Math.hypot(p.x() - worldX, p.z() - worldZ);
             if (d < poiDist) { poiDist = d; bestPoi = p; bestPoiIdx = i; }
         }
@@ -2219,6 +2312,7 @@ public class MapScreen extends Screen {
         if (zoom > ZOOM_LABELS) {
             for (int i = 0; i < data.villagers.size(); i++) {
                 var v = data.villagers.get(i);
+                if (!villagersToShow(data).contains(v)) continue; // current village only
                 double d = Math.hypot(v.x() - worldX, v.z() - worldZ);
                 if (d < vilDist) { vilDist = d; bestVilIdx = i; }
             }
@@ -2355,7 +2449,20 @@ public class MapScreen extends Screen {
                 && mouseY >= uiTop && mouseY < uiBottom) {
             // Region move mode: this click recenters the armed region to the world
             // position under the cursor, then exits move mode.
+            if (editingRegionId != null && !scopeRegionIds.contains(editingRegionId)) {
+                // Scope changed under the armed move: refuse, never edit a
+                // group from another village.
+                editingRegionId = null;
+                return true;
+            }
             if (editingRegionId != null) {
+                ClientMapData.Village curV = currentVillage(BensVillagersMod.CLIENT_DATA);
+                double wxM = centerX + (mouseX - uiCx) / zoom;
+                double wzM = centerZ + (mouseY - uiCy) / zoom;
+                if (curV == null || Math.hypot(wxM - curV.cx(), wzM - curV.cz()) > curV.radius()) {
+                    Log.d("[WorldMap][mouse] region move refused: click outside current village (scope)");
+                    return true;
+                }
                 double scale = Math.max(0.001, zoom);
                 double wx = centerX + (mouseX - uiCx) / scale;
                 double wz = centerZ + (mouseY - uiCy) / scale;
@@ -2413,7 +2520,13 @@ public class MapScreen extends Screen {
                 if (mouseX >= btn.x0 && mouseX < btn.x1 && mouseY >= btn.y0 && mouseY < btn.y1) {
                     if (btn.index <= -30000) {
                         // "Add area here" — create a new named region at the current map center.
+                        // Village scope: only inside the current village (its disc).
                         ClientMapData data = BensVillagersMod.CLIENT_DATA;
+                        ClientMapData.Village curV = currentVillage(data);
+                        if (curV == null || Math.hypot(centerX - curV.cx(), centerZ - curV.cz()) > curV.radius()) {
+                            Log.d("[WorldMap][mouse] add-area refused: map center outside current village (scope)");
+                            return true;
+                        }
                         java.util.UUID newId = java.util.UUID.randomUUID();
                         int nextNum = data.regionRecords.size() + 1;
                         BensVillagersMod.sendPendingRegionEdit(new RegionEditPayload(

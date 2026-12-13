@@ -382,3 +382,20 @@ client-local names file.
   bundle jar is staged ready. Until uploaded, MP map data there is
   legacy-degraded but connections are safe.
 - Commit every change (repo: safe/fabric_mod, branch master).
+
+### ADDENDUM (2026-12-13, evening) — village scope + split test passed
+
+- **Split naming VERIFIED in-game** (user test): neck-kill split yields parent
+  name + directional transient fragment; remerge restores parent. Two bugs
+  found by that test round and fixed: order-dependent fragment resolution
+  (loser processed first stole the durable parent) and load-time record steal
+  (healed "Village 3" into "torta ville (2)"). Props repair applied via
+  deferred watcher; Village 3 record restored.
+- **VILLAGE SCOPE requirement (new, implemented, awaiting human test):** a map
+  opened from a Town Map block shows ONLY that village's contents. Nearby
+  villages remain visible as dots + name labels (context), but their POIs,
+  links, bell rings, villager dots, and groups (regions) are invisible and
+  uneditable at EVERY zoom. A region belongs to a village when a majority of
+  its member POIs are that village's POIs. Group create/move are refused
+  outside the current village's disc. Selections/naming/move-arms are cleared
+  when the scope village changes. Panning/scrolling never changes scope.
