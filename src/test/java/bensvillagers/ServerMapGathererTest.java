@@ -47,4 +47,16 @@ class ServerMapGathererTest {
         assertFalse(ServerMapGatherer.nameOwnedByOther(records, "torta ville", torta));
         assertFalse(ServerMapGatherer.nameOwnedByOther(records, "brand new name", village3));
     }
+
+    @Test
+    void searchMatchIsCaseInsensitiveSubstring() {
+        // Sidebar search (UX batch 2026-12-14): empty matches all; otherwise
+        // case-insensitive substring on villager/group names.
+        org.junit.jupiter.api.Assertions.assertTrue(MapScreen.matchesSearch("torta ville", ""));
+        org.junit.jupiter.api.Assertions.assertTrue(MapScreen.matchesSearch("torta ville", "TORTA"));
+        org.junit.jupiter.api.Assertions.assertTrue(MapScreen.matchesSearch("Farmer", "arm"));
+        org.junit.jupiter.api.Assertions.assertFalse(MapScreen.matchesSearch("Farmer", "librarian"));
+        org.junit.jupiter.api.Assertions.assertFalse(MapScreen.matchesSearch(null, "x"));
+        org.junit.jupiter.api.Assertions.assertTrue(MapScreen.matchesSearch(null, ""));
+    }
 }

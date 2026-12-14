@@ -106,6 +106,12 @@ public class MapScreen extends Screen {
     private long flashUntil = 0;
     private int poiTab = TAB_AREAS;
     private String searchFilter = "";
+    // UX batch 2026-12-14: search focus, delete confirm, placement mode, hints.
+    private boolean searchFocused = false;
+    private long deleteArmUntil = 0;
+    private java.util.UUID deleteArmId = null;
+    private boolean placingNewArea = false;
+    private boolean hintsDismissed = false;
 
     // Sidebar bounds for the current frame (computed in extractRenderState, read by input handlers).
     // The sidebar sits to the right of the fixed panel at panelRight + GAP.
@@ -567,9 +573,28 @@ public class MapScreen extends Screen {
             canvas.fill(fx - 5, fy - 3, fx + fw + 5, fy + 10, 0xCC000000);
             canvas.text(clientFont(), flashMsg, fx, fy, 0xFF7CFC00, false);
         }
+        // First-run hints: shown until the first successful selection or H press.
+        if (!hintsDismissed && !namingMode && !placingNewArea
+                && selectedVillagerIndex < 0 && selectedPoiIndex < 0 && selectedRegionIndex < 0) {
+            String[] hints = {
+                    "Drag to pan · Scroll to zoom",
+                    "Click a villager, bed, or group for details",
+                    "N renames · G cycles selection · H hides hints"
+            };
+            int hx = uiLeft + Math.round(8 * uiScale);
+            int hy = uiBottom - Math.round(52 * uiScale);
+            int widest = 0;
+            for (String s : hints) widest = Math.max(widest, clientFont().width(s));
+            canvas.fill(hx - 6, hy - 4, hx + widest + 8, hy + hints.length * 11 + 2, 0xB02A2118);
+            canvas.outline(hx - 6, hy - 4, hx + widest + 8, hy + hints.length * 11 + 2, UiTheme.ACCENT_DARK);
+            for (int i = 0; i < hints.length; i++) {
+                canvas.text(clientFont(), hints[i], hx, hy + i * 11, UiTheme.TEXT_ON_BUTTON, false);
+            }
+        }
         // Region move hint: "click the map to move the armed region's center here."
-        if (editingRegionId != null && nowMs < editRegionHintUntil) {
-            String hint = "click map to move region center";
+        if (placingNewArea || (editingRegionId != null && nowMs < editRegionHintUntil)) {
+            String hint = placingNewArea ? "click map to place new area · Esc cancels"
+                    : "click map to move region center";
             int fw = clientFont().width(hint);
             int fx = uiLeft + (uiRight - uiLeft - fw) / 2;
             int fy = uiBottom - Math.round(10 * uiScale);
@@ -1112,11 +1137,14 @@ public class MapScreen extends Screen {
         int searchOff = Math.max(2, Math.round(4 * uiScale));
         boolean searchHover = hoverMouseX >= sidebarX + 6 && hoverMouseX < sidebarX + 6 + sidebarW - 12
                 && hoverMouseY >= sy && hoverMouseY < sy + searchH;
-        canvas.fill(sidebarX + 6, sy, sidebarX + 6 + sidebarW - 12, sy + searchH, searchHover ? 0xFF2A2A2A : 0xFF111111);
-        canvas.outline(sidebarX + 6, sy, sidebarX + 6 + sidebarW - 12, sy + searchH, searchHover ? 0xFFFFD447 : 0xFF444444);
-        String searchDisplay = searchFilter.isEmpty() ? "Filter…" : searchFilter;
-        int searchColor = searchFilter.isEmpty() ? 0xFF888888 : 0xFFFFFFFF;
-        sidebarText(canvas, searchDisplay, sidebarX + 10, sy + searchOff, searchColor, false);
+        int searchW = sidebarW - 12;
+        new UiTextField(sidebarX + 6, sy, searchW, searchH, searchFilter,
+                "Filter…", searchFocused).render(canvas, clientFont(), searchHover);
+        if (searchFocused) {
+            canvas.outline(sidebarX + 5, sy - 1, sidebarX + 6 + searchW + 1, sy + searchH + 1, UiTheme.ACCENT_DARK);
+            sidebarText(canvas, "Esc clears", sidebarX + 10, sy + searchH + Math.max(1, Math.round(2 * uiScale)),
+                    UiTheme.TEXT_MUTED, false);
+        }
         sy += searchH + 8;
 
         // ---- List area ----
@@ -1142,7 +1170,7 @@ public class MapScreen extends Screen {
         if (poiTab == TAB_AREAS) {
             renderVillageTab(canvas, data, sidebarX, sy, sidebarW, remaining);
         } else {
-            renderVillagerList(canvas, data, sidebarX, sy, sidebarW, remaining, villagersToShow(data));
+            renderVillagerList(canvas, data, sidebarX, sy, sidebarW, remaining, filteredVillagers(data));
         }
         sy = listBottom; // status/legend start below the list
 
@@ -1160,7 +1188,10 @@ public class MapScreen extends Screen {
         // not a server-wide total that spans villages the player isn't looking at.
         ClientMapData.Village curV = currentVillage(data);
         int curVilCount = curV != null ? curV.villagers().size() : data.villagers.size();
-        sidebarText(canvas, "Beds: " + data.totalBeds + "  Jobs: " + data.totalJobs + "  Bells: " + data.totalBells
+        int[] scopedCounts = curV != null ? new int[]{curV.beds(), curV.jobs(), curV.bells()}
+                : new int[]{data.totalBeds, data.totalJobs, data.totalBells};
+        sidebarText(canvas, (curV != null ? "This village — Beds: " : "Beds: ") + scopedCounts[0]
+                + "  Jobs: " + scopedCounts[1] + "  Bells: " + scopedCounts[2]
                 + "  Villagers: " + curVilCount,
                 sidebarX + 6, sy, 0xFFFFFFFF, false);
         sy += statusLineH;
@@ -1276,7 +1307,7 @@ public class MapScreen extends Screen {
         // scope-filtered in rebuildRegions): another village's groups are
         // invisible and uneditable from this map block (2026-12-13 requirement).
         // "+ New area here" is likewise suppressed outside the current village.
-        int inRadiusCount = regionsView.size();
+        int inRadiusCount = filteredRegions(data).size();
         int maxVisibleBySpace = Math.max(1, remaining / (btnH + btnGap));
         int visible = Math.max(1, Math.min(maxVisibleBySpace, inRadiusCount));
         int maxStart = Math.max(0, inRadiusCount - visible);
@@ -1293,12 +1324,18 @@ public class MapScreen extends Screen {
         int addBtnW = btnMaxW;
         canvas.fill(addBtnX, addBtnY, addBtnX + addBtnW, addBtnY + btnH, 0xFF4A4218);
         canvas.outline(addBtnX, addBtnY, addBtnX + addBtnW, addBtnY + btnH, 0xFFFFD447);
-        sidebarText(canvas, "+ New area here", addBtnX + 4, addBtnY + textOff1, 0xFFFFFFFF, false);
+        sidebarText(canvas, placingNewArea ? "Click the map to place… (Esc cancels)" : "+ New area here",
+                addBtnX + 4, addBtnY + textOff1, 0xFFFFFFFF, false);
         listButtons.add(new PoiButton(addBtnX, addBtnY, addBtnX + addBtnW, addBtnY + btnH, -30000, null));
         sy += btnH + btnGap;
         int rendered = 0;
-        for (int ci = 0; ci < regionsView.size() && rendered < visible; ci++) {
-            RegionView c = regionsView.get(ci);
+        for (int ci0 = 0; ci0 < regionsView.size() && rendered < visible; ci0++) {
+            RegionView c = regionsView.get(ci0);
+            // Search filter: non-matching groups are skipped (not counted as rendered);
+            // ci stays the CANONICAL regionsView index used by buttons/selection/popup.
+            String nm = data.regionName(c.region().id(), c.region().name());
+            if (!matchesSearch(nm, searchFilter) && !matchesSearch(c.region().name(), searchFilter)) continue;
+            int ci = ci0;
             if (rendered < listStartIndex) { rendered++; continue; }
             // Group label: custom override if the user renamed this region, else the
             // computed region label (dominant POI type, e.g. "Bed", "Job Site").
@@ -1325,6 +1362,11 @@ public class MapScreen extends Screen {
             listButtons.add(new PoiButton(bx, by, bx + w, by + btnH, -20000 - ci, null));
             rendered++;
             sy += btnH + btnGap;
+        }
+        if (inRadiusCount == 0) {
+            sidebarText(canvas, searchFilter.isEmpty() ? "No groups in this village yet."
+                            : "No groups match \"" + searchFilter + "\"",
+                    sidebarX + 6, sy + 2, UiTheme.TEXT_MUTED, false);
         }
         // Scroll bar: thin track on the right edge of the list area, thumb shows scroll position.
         if (inRadiusCount > visible) {
@@ -1686,6 +1728,27 @@ public class MapScreen extends Screen {
 
     // Villagers shown in the Villagers tab: only the CURRENT village's villagers
     // (the village nearest the player / containing the used block), not nearby villages.
+    /** Villagers matching the sidebar search (name or profession). Display-only:
+     *  selection indices always refer to the canonical data.villagers list. */
+    private List<MapPayload.VillagerRecord> filteredVillagers(ClientMapData data) {
+        List<MapPayload.VillagerRecord> out = new ArrayList<>();
+        for (var v : villagersToShow(data)) {
+            String nm = data.villagerName(v);
+            if (matchesSearch(nm, searchFilter) || matchesSearch(v.profession(), searchFilter)) out.add(v);
+        }
+        return out;
+    }
+
+    /** In-scope groups matching the sidebar search. */
+    private List<RegionView> filteredRegions(ClientMapData data) {
+        List<RegionView> out = new ArrayList<>();
+        for (var rv : regionsView) {
+            String nm = data.regionName(rv.region().id(), rv.region().name());
+            if (matchesSearch(nm, searchFilter) || matchesSearch(rv.region().name(), searchFilter)) out.add(rv);
+        }
+        return out;
+    }
+
     private List<MapPayload.VillagerRecord> villagersToShow(ClientMapData data) {
         ClientMapData.Village cur = currentVillage(data);
         if (cur == null) return data.villagers;
@@ -1793,6 +1856,19 @@ public class MapScreen extends Screen {
     private int popupBtnW() { return Math.round(POPUP_BTN_W * uiScale); }
     private int popupBtnH() { return Math.round(POPUP_BTN_H * uiScale); }
 
+    /** One-line transient feedback (the flash pill), 1.6s default. */
+    private void flash(String msg) {
+        flashMsg = msg;
+        flashUntil = System.currentTimeMillis() + 1600;
+    }
+
+    /** Case-insensitive substring match used by the sidebar search filter. */
+    static boolean matchesSearch(String text, String filter) {
+        if (filter == null || filter.isEmpty()) return true;
+        return text != null && text.toLowerCase(java.util.Locale.ROOT)
+                .contains(filter.toLowerCase(java.util.Locale.ROOT));
+    }
+
     private void renderSelectedVillagerPopup(MapCanvas canvas, ClientMapData data, int screenW, int screenH) {
         int x = popupX(), y = popupY();
         int w = Math.round(POPUP_W * uiScale), h = Math.round(POPUP_H * uiScale);
@@ -1851,7 +1927,10 @@ public class MapScreen extends Screen {
             int dbY2 = mbY + bh + Math.round(3 * uiScale);
             boolean dbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
                     && hoverMouseY >= dbY2 && hoverMouseY < dbY2 + bh;
-            new UiButton(bx, dbY2, bw, bh, "Delete", true).render(canvas, clientFont(), dbHover);
+            boolean deleteArmed = deleteArmId != null && deleteArmId.equals(ckey)
+                    && System.currentTimeMillis() < deleteArmUntil;
+            new UiButton(bx, dbY2, bw, bh, deleteArmed ? "Sure? Delete" : "Delete", true)
+                    .render(canvas, clientFont(), dbHover);
             dbX = bx; this.dbY = dbY2; dbW = bw; dbH = bh;
             renameBtnVisible = true; renameBtnKind = 3; renameBtnIndex = selectedRegionIndex;
         } else if (selectedPoiIndex >= 0) {
@@ -1958,6 +2037,41 @@ public class MapScreen extends Screen {
                 nameBuffer += (char) code;
                 Log.d("[WorldMap][name] typed '" + (char) code + "' buffer='" + nameBuffer + "'");
             }
+            return true;
+        }
+
+        // Placement mode cancel takes priority over closing the screen.
+        if (placingNewArea && key == InputConstants.KEY_ESCAPE) {
+            placingNewArea = false;
+            flash("New area canceled");
+            return true;
+        }
+        // While the search box is focused: ESC clears/unfocuses, BACKSPACE edits,
+        // printable keys filter the lists (all consumed — no map shortcuts fire).
+        if (searchFocused) {
+            if (key == InputConstants.KEY_ESCAPE) {
+                if (!searchFilter.isEmpty()) { searchFilter = ""; listStartIndex = 0; }
+                else searchFocused = false;
+                return true;
+            }
+            if (key == InputConstants.KEY_BACKSPACE) {
+                if (!searchFilter.isEmpty()) searchFilter = searchFilter.substring(0, searchFilter.length() - 1);
+                listStartIndex = 0;
+                return true;
+            }
+            if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
+                searchFocused = false;
+                return true;
+            }
+            int code = event.keycode();
+            if (code >= 32 && code <= 126 && searchFilter.length() < 24) {
+                searchFilter += (char) code;
+                listStartIndex = 0;
+            }
+            return true;
+        }
+        if (key == InputConstants.KEY_H) {
+            hintsDismissed = !hintsDismissed;
             return true;
         }
 
@@ -2388,12 +2502,22 @@ public class MapScreen extends Screen {
         if (event.button() == 1 && selectedRegionIndex >= 0 && selectedRegionIndex < regionsView.size()
                 && mouseX >= dbX && mouseX < dbX + dbW && mouseY >= dbY && mouseY < dbY + dbH) {
             java.util.UUID delId = regionsView.get(selectedRegionIndex).region().id();
+            long nowDel = System.currentTimeMillis();
+            if (deleteArmId == null || !deleteArmId.equals(delId) || nowDel >= deleteArmUntil) {
+                // First click arms; the button relabels to "Sure? Delete" for 3s.
+                deleteArmId = delId;
+                deleteArmUntil = nowDel + 3000;
+                flash("Click Delete again to confirm");
+                return true;
+            }
+            deleteArmId = null;
             BensVillagersMod.sendPendingRegionEdit(new RegionEditPayload(delId, 5, "", 0, 0, 0));
             ClientMapData data = BensVillagersMod.CLIENT_DATA;
             data.regionRecords.remove(delId);
             data.regionNames.remove(delId);
             selectedRegionIndex = -1;
             editingRegionId = null;
+            flash("Group deleted");
             Log.d("[WorldMap][mouse] deleted region id=" + delId);
             return true;
         }
@@ -2413,6 +2537,31 @@ public class MapScreen extends Screen {
         if (event.button() == 1
                 && mouseX >= uiLeft && mouseX < uiRight
                 && mouseY >= uiTop && mouseY < uiBottom) {
+            // Placement mode: this click creates the new area at the cursor.
+            if (placingNewArea) {
+                placingNewArea = false;
+                ClientMapData data = BensVillagersMod.CLIENT_DATA;
+                ClientMapData.Village curV = currentVillage(data);
+                double wxP = centerX + (mouseX - uiCx) / zoom;
+                double wzP = centerZ + (mouseY - uiCy) / zoom;
+                if (curV == null || Math.hypot(wxP - curV.cx(), wzP - curV.cz()) > curV.radius()) {
+                    flash("Outside this village — area not created");
+                    Log.d("[WorldMap][mouse] placement refused: click outside current village (scope)");
+                    return true;
+                }
+                java.util.UUID newId = java.util.UUID.randomUUID();
+                int nextNum = data.regionRecords.size() + 1;
+                BensVillagersMod.sendPendingRegionEdit(new RegionEditPayload(
+                        newId, 6, "Area " + nextNum, wxP, wzP, RegionRecord.DEFAULT_RADIUS));
+                data.regionRecords.put(newId, new RegionRecord(newId, "Area " + nextNum,
+                        wxP, wzP, RegionRecord.DEFAULT_RADIUS));
+                data.setRegionName(newId, "Area " + nextNum);
+                regionsViewDataHash = Long.MIN_VALUE; // force rebuild so it appears now
+                flash("Area " + nextNum + " created — rename it in the popup");
+                Log.d("[WorldMap][mouse] placed area id=" + newId + " center=" + Math.round(wxP)
+                        + "," + Math.round(wzP));
+                return true;
+            }
             // Region move mode: this click recenters the armed region to the world
             // position under the cursor, then exits move mode.
             if (editingRegionId != null && !scopeRegionIds.contains(editingRegionId)) {
@@ -2476,33 +2625,22 @@ public class MapScreen extends Screen {
                     return true;
                 }
             }
-            // Search box
-            if (mouseY >= uiSidebarY + 16 + 14 + 4 + 4 && mouseY < uiSidebarY + 16 + 14 + 4 + 4 + 14) {
-                // Search clicked — typing handled by charTyped
+            // Search box: click to focus (typing handled in keyPressed via keycode).
+            if (mouseX >= uiSidebarX + 6 && mouseX < uiSidebarRight - 6
+                    && mouseY >= uiSidebarY + 38 && mouseY < uiSidebarY + 38 + Math.max(12, Math.round(16 * uiScale))) {
+                searchFocused = true;
                 return true;
             }
             // List buttons
             for (var btn : listButtons) {
                 if (mouseX >= btn.x0 && mouseX < btn.x1 && mouseY >= btn.y0 && mouseY < btn.y1) {
                     if (btn.index <= -30000) {
-                        // "Add area here" — create a new named region at the current map center.
-                        // Village scope: only inside the current village (its disc).
-                        ClientMapData data = BensVillagersMod.CLIENT_DATA;
-                        ClientMapData.Village curV = currentVillage(data);
-                        if (curV == null || Math.hypot(centerX - curV.cx(), centerZ - curV.cz()) > curV.radius()) {
-                            Log.d("[WorldMap][mouse] add-area refused: map center outside current village (scope)");
-                            return true;
-                        }
-                        java.util.UUID newId = java.util.UUID.randomUUID();
-                        int nextNum = data.regionRecords.size() + 1;
-                        BensVillagersMod.sendPendingRegionEdit(new RegionEditPayload(
-                                newId, 6, "Area " + nextNum, centerX, centerZ,
-                                RegionRecord.DEFAULT_RADIUS));
-                        data.regionRecords.put(newId, new RegionRecord(newId, "Area " + nextNum,
-                                centerX, centerZ, RegionRecord.DEFAULT_RADIUS));
-                        data.setRegionName(newId, "Area " + nextNum);
-                        Log.d("[WorldMap][mouse] added area id=" + newId + " center=" + Math.round(centerX)
-                                + "," + Math.round(centerZ));
+                        // "Place new area" mode: the next map click chooses the
+                        // center (instead of silently using the current pan center,
+                        // which users rarely notice). Esc cancels; scope still gates.
+                        placingNewArea = true;
+                        flash("Click the map to place the new area");
+                        Log.d("[WorldMap][mouse] placement armed for new area");
                         return true;
                     }
                     if (btn.index <= -10000) {
@@ -2530,7 +2668,7 @@ public class MapScreen extends Screen {
                         // Villager card — click the already-selected card to deselect (back to main map)
                         int vilIdx = -1000 - btn.index;
                         ClientMapData data = BensVillagersMod.CLIENT_DATA;
-                        List<MapPayload.VillagerRecord> vills = villagersToShow(data);
+                        List<MapPayload.VillagerRecord> vills = filteredVillagers(data);
                         if (vilIdx >= 0 && vilIdx < vills.size()) {
                             // villagersToShow() may return a subset (the current village's
                             // villagers); map the chosen record back to its index in the

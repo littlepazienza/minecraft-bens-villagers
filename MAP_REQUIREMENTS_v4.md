@@ -427,3 +427,18 @@ client-local names file.
   tests total). Selection popup + naming overlay rewired onto archetypes
   with identical hit geometry; sidebar still legacy-styled (phase 2:
   sidebar/tabs/list rows + icons + logo mark).
+- **UX interaction batch (2026-12-14, user: "more thought into UX than colors"):**
+  1. Sidebar search was dead UI (displayed, never typed/filtered) — now a
+     focused text field (click, type, Esc clears, Enter unfocuses) filtering
+     villagers (name/profession) and groups (name); list/selection indices
+     stay canonical so popup/picking can't drift.
+  2. Group Delete got a 3s two-click confirm ("Sure? Delete") — previously one
+     misclick deleted permanently and silently.
+  3. Create/move/delete now flash feedback ("Group deleted", "Area N created…");
+     out-of-scope placement/move refusals explain themselves instead of
+     failing silently in the log.
+  4. "+ New area" is now placement mode: click where it goes (Esc cancels),
+     instead of silently spawning at the current pan center.
+  5. First-run hint card (pan/zoom/select/rename keys), auto-hides on first
+     selection, H toggles.
+  6. Status counts scoped to "This village —" (were world-wide totals).
