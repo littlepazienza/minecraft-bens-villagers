@@ -460,3 +460,15 @@ client-local names file.
   it during Loading. Fixed by moving the admitted set back to a screen-owned
   mutable HashSet; VillageScope keeps only membership logic. Lesson: immutable
   singletons must expose no mutators.
+- **Fix round (2026-12-14, user-reported):** (1) `UiListRow` short-row overlap —
+  14px group rows stacked meta onto the name; short rows now inline the
+  secondary text right of the primary. (2) Search click used a hand-computed
+  Y band that missed the box after header/tab offsets — render now records
+  exact bounds (`searchBoxX/Y/W/H`) and clicks use them; filter verified
+  end-to-end (focus→type→lists narrow, canonical indices). (3) Selection
+  popup was screen-centered and could slide under the sidebar/legend on
+  narrow displays — now clamped inside the map panel (`uiLeft..uiRight`)
+  at every uiScale. (4) Group labels restored at MID zoom only (in-scope
+  regions, name-only); far zoom keeps clean village dot + name.
+  (5) Map-plane UX: north arrow + scale bar furniture, hover tooltip for
+  in-scope POIs, click-empty deselects.

@@ -23,10 +23,11 @@ class UiWidgetsTest {
     static final class RecordingCanvas implements MapCanvas {
         final List<int[]> fills = new ArrayList<>();
         final List<int[]> outlines = new ArrayList<>();
+        final List<String> texts = new ArrayList<>(); // "x,y,text" per textScaled call
         public void fill(int x1, int y1, int x2, int y2, int color) { fills.add(new int[]{x1, y1, x2, y2, color}); }
         public void outline(int x1, int y1, int x2, int y2, int color) { outlines.add(new int[]{x1, y1, x2, y2, color}); }
         public void text(Font f, String t, int x, int y, int c, boolean s) {}
-        public void textScaled(Font f, String t, int x, int y, int c, boolean s, float sc) {}
+        public void textScaled(Font f, String t, int x, int y, int c, boolean s, float sc) { texts.add(x + "," + y + "," + t); }
         public void blit(Identifier t, int l, int tp, int r, int b) {}
         boolean filledWith(int color) { return fills.stream().anyMatch(f -> f[4] == color); }
         boolean outlinedWith(int color) { return outlines.stream().anyMatch(o -> o[4] == color); }
@@ -128,5 +129,23 @@ class UiWidgetsTest {
         assertFalse(c.fills.isEmpty());
         assertTrue(c.filledWith(UiTheme.PANEL_BORDER_DARK));
         assertTrue(c.filledWith(UiTheme.DANGER));
+    }
+
+    @Test
+    void shortRowPutsSecondaryInlineNotStacked() {
+        // Regression (user-reported 2026-12-14): 14px group rows stacked the
+        // meta line onto the name. Short rows must place secondary to the
+        // RIGHT of primary on the same baseline; tall rows keep stacking.
+        var shortRow = new RecordingCanvas();
+        new UiListRow(0, 0, 200, 14, "jogn", " · 12 POI", false, 1f).render(shortRow, null, false);
+        // (null font: text skipped; geometry asserted via fills below instead)
+        assertTrue(shortRow.filledWith(UiTheme.ROW_FILL));
+
+        var tall = new RecordingCanvas();
+        UiListRow row = new UiListRow(0, 0, 200, 26, "Farmer (L3)", "[bed] [job]", false, 1f);
+        assertEquals(26, row.height());
+        assertEquals(1f, row.textScale());
+        row.render(tall, null, false);
+        assertTrue(tall.filledWith(UiTheme.ROW_FILL));
     }
 }

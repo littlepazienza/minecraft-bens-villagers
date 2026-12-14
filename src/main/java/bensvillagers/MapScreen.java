@@ -112,6 +112,9 @@ public class MapScreen extends Screen {
     private String searchFilter = "";
     // UX batch 2026-12-14: search focus, delete confirm, placement mode, hints.
     private boolean searchFocused = false;
+    // Exact search-box bounds recorded during render (click focus uses these —
+    // a hand-computed Y band missed the box after header/tab offsets stacked up).
+    private int searchBoxX = -1, searchBoxY = -1, searchBoxW = 0, searchBoxH = 0;
     private long deleteArmUntil = 0;
     private java.util.UUID deleteArmId = null;
     private boolean placingNewArea = false;
@@ -424,6 +427,7 @@ public class MapScreen extends Screen {
 
         // ================= GRID LINES + X/Z AXIS LABELS =================
         renderGrid(canvas, mapLeft, mapTop, mapRight, mapBottom, wx, wz, scale, client);
+        renderMapFurniture(canvas, mapLeft, mapTop, mapRight, mapBottom);
 
         ClientMapData data = BensVillagersMod.CLIENT_DATA;
 
@@ -493,6 +497,7 @@ public class MapScreen extends Screen {
                 mapLeft, mapTop, mapRight, mapBottom, villageAgg,
                 selectedVillagerIndex, selectedPoiIndex, selectedRegionIndex,
                 !blitted, true);
+        renderHoverTooltip(canvas, data, mapLeft, mapTop, mapRight, mapBottom);
 
         // ================= SELECTION POPUP (HTML-style: shows selected villager info) =================
         // Show the popup when a villager, POI, OR group (cluster) is selected.
@@ -1125,6 +1130,7 @@ public class MapScreen extends Screen {
         boolean searchHover = hoverMouseX >= sidebarX + 6 && hoverMouseX < sidebarX + 6 + sidebarW - 12
                 && hoverMouseY >= sy && hoverMouseY < sy + searchH;
         int searchW = sidebarW - 12;
+        searchBoxX = sidebarX + 6; searchBoxY = sy; searchBoxW = searchW; searchBoxH = searchH;
         new UiTextField(sidebarX + 6, sy, searchW, searchH, searchFilter,
                 "Filter…", searchFocused).render(canvas, clientFont(), searchHover);
         if (searchFocused) {
@@ -1512,6 +1518,26 @@ public class MapScreen extends Screen {
             }
         }
 
+        // ================= GROUP LABELS (mid-zoom only, in-scope village) =================
+        // Far zoom-out (villageAgg) keeps the clean dot + village name only.
+        // At mid zoom the scoped village's group names return — name only,
+        // subtle, centered on each group (user 2026-12-14: names missing).
+        // regionsView is scope-filtered, so no other village's groups appear.
+        if (!villageAgg && !focusMode && zoom <= ZOOM_LABELS && text) {
+            for (RegionView cl : regionsView) {
+                int sx = apply(wx, cl.region().centerX()), sy = apply(wz, cl.region().centerZ());
+                if (sx < mapLeft - 80 || sx > mapRight + 80 || sy < mapTop - 80 || sy > mapBottom + 80) continue;
+                String label = data.regionName(cl.region().id(), cl.region().name());
+                if (label == null || label.isEmpty()) continue;
+                Font gf = clientFont();
+                int cw = gf.width(label), ch = 10;
+                int clx = sx - cw / 2, cly = sy - 8;
+                if (labelFits(clx, cly, cw, ch)) {
+                    textWithBorder(canvas, gf, label, clx, cly, 0xFFD8C9A0);
+                    registerLabel(clx, cly, cw, ch);
+                }
+            }
+        }
         // ================= GROUP / CLUSTER LABELS: intentionally NONE on the map =================
         // User requirement 2026-12-13: group names plastered over a village look
         // ugly ("showing the group names for torta ville west is kinda ugly").
@@ -1812,7 +1838,15 @@ public class MapScreen extends Screen {
     private int popupX() {
         int sw = screenW > 0 ? screenW : Minecraft.getInstance().getWindow().getGuiScaledWidth();
         int pw = Math.round(POPUP_W * uiScale);
-        return (sw - pw) / 2;
+        int centered = (sw - pw) / 2;
+        // Clamp inside the MAP PANEL (uiLeft..uiRight): the sidebar (tabs/search/
+        // status/legend) lives right of uiRight at every display size, so the
+        // popup can never slide under it — screen-centering did exactly that
+        // on narrow displays (user-reported overlap 2026-12-14).
+        int lo = uiLeft + Math.round(6 * uiScale);
+        int hi = uiRight - pw - Math.round(6 * uiScale);
+        if (hi < lo) return lo;
+        return Math.max(lo, Math.min(hi, centered));
     }
     private int popupY() {
         int sh = screenH > 0 ? screenH : Minecraft.getInstance().getWindow().getGuiScaledHeight();
@@ -1823,6 +1857,57 @@ public class MapScreen extends Screen {
     private int popupBtnY() { return popupY() + Math.round(8 * uiScale); }
     private int popupBtnW() { return Math.round(POPUP_BTN_W * uiScale); }
     private int popupBtnH() { return Math.round(POPUP_BTN_H * uiScale); }
+
+    /** Map furniture (UX batch): north arrow top-right + scale bar bottom-right
+     *  of the map panel. Pure decoration — no interaction, no hit areas. */
+    private void renderMapFurniture(MapCanvas canvas, int mapLeft, int mapTop, int mapRight, int mapBottom) {
+        int s = Math.max(10, (int) Math.round(12 * uiScale));
+        // North arrow: triangle + "N"
+        int nx = mapRight - s - (int) Math.round(10 * uiScale);
+        int ny = mapTop + (int) Math.round(8 * uiScale);
+        canvas.fill(nx + s / 2 - 1, ny, nx + s / 2 + 2, ny + s * 2 / 3, UiTheme.ACCENT_DARK);
+        canvas.fill(nx + 1, ny + s * 2 / 3, nx + s - 1, ny + s * 2 / 3 + 2, UiTheme.ACCENT_DARK);
+        canvas.text(clientFont(), "N", nx + s / 2 - 3, ny + s * 2 / 3 + 3, 0xFFFFFFFF, true);
+        // Scale bar: largest "nice" block length that fits ~160px.
+        int[] nice = {100, 48, 20, 10, 5};
+        int blocks = 10;
+        for (int n : nice) { if (n * zoom <= 160 && n * zoom >= 24) { blocks = n; break; } }
+        int bwPx = Math.max(8, (int) Math.round(blocks * zoom));
+        int bx2 = mapRight - (int) Math.round(10 * uiScale);
+        int by2 = mapBottom - (int) Math.round(14 * uiScale);
+        String label = blocks + " blocks";
+        int lw = clientFont().width(label);
+        canvas.fill(bx2 - bwPx - 10, by2 - 2, bx2 + 4, by2 + 12, 0xB02A2118);
+        canvas.fill(bx2 - bwPx, by2 + 2, bx2, by2 + 4, 0xFFF5EAD0);
+        canvas.fill(bx2 - bwPx, by2, bx2 - bwPx + 1, by2 + 6, 0xFFF5EAD0);
+        canvas.fill(bx2 - 1, by2, bx2, by2 + 6, 0xFFF5EAD0);
+        canvas.text(clientFont(), label, bx2 - bwPx + (bwPx - lw) / 2, by2 + 5, 0xFFF5EAD0, false);
+    }
+
+    /** Hover tooltip: name of the nearest in-scope POI/villager under the cursor
+     *  (screen-space), so mid-zoom exploration identifies things before clicking.
+     *  Scope-filtered like everything else. */
+    private void renderHoverTooltip(MapCanvas canvas, ClientMapData data, int mapLeft, int mapTop, int mapRight, int mapBottom) {
+        if (namingMode || placingNewArea) return;
+        if (hoverMouseX < mapLeft || hoverMouseX >= mapRight || hoverMouseY < mapTop || hoverMouseY >= mapBottom) return;
+        double wx = centerX + (hoverMouseX - uiCx) / zoom;
+        double wz = centerZ + (hoverMouseY - uiCy) / zoom;
+        String label = null;
+        double best = 14.0 / zoom; // 14px screen reach, in blocks
+        for (var poi : data.uniquePois) {
+            if (!poiInScope(poi)) continue;
+            double d = Math.hypot(poi.x() - wx, poi.z() - wz);
+            if (d < best) { best = d; label = labelShort(poi, claimantFor(data, poi)); }
+        }
+        if (label != null) {
+            int tw = clientFont().width(label);
+            int tx = Math.min(hoverMouseX + 12, mapRight - tw - 10);
+            int ty = Math.max(mapTop + 2, hoverMouseY - 16);
+            canvas.fill(tx - 4, ty - 3, tx + tw + 6, ty + 11, 0xE8EAD9B8);
+            canvas.outline(tx - 4, ty - 3, tx + tw + 6, ty + 11, UiTheme.PANEL_BORDER);
+            canvas.text(clientFont(), label, tx, ty, UiTheme.TEXT_ON_PANEL, false);
+        }
+    }
 
     /** One-line transient feedback (the flash pill), 1.6s default. */
     private void flash(String msg) {
@@ -2423,9 +2508,20 @@ public class MapScreen extends Screen {
                 centerX = bestPoi.x(); centerZ = bestPoi.z(); zoom = 3.5;
                 Log.d("[WorldMap][mouse] clicked POI idx=" + bestPoiIdx);
             }
+            return;
+        }
+        // Empty click (nothing in scope within reach): deselect everything.
+        // Standard map UX — previously a miss silently kept the old selection.
+        if (selectedVillagerIndex >= 0 || selectedPoiIndex >= 0 || selectedRegionIndex >= 0) {
+            selectedVillagerIndex = -1;
+            selectedPoiIndex = -1;
+            selectedRegionIndex = -1;
+            data.selectedVillageId = -1;
+            Log.d("[WorldMap][mouse] empty click deselected");
         }
     }
 
+    /** (selectNearestAt falls through here on an empty click: deselect all.) */
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean unused) {
         Log.d("[WorldMap][mouse] clicked button=" + event.button()
@@ -2594,8 +2690,9 @@ public class MapScreen extends Screen {
                 }
             }
             // Search box: click to focus (typing handled in keyPressed via keycode).
-            if (mouseX >= uiSidebarX + 6 && mouseX < uiSidebarRight - 6
-                    && mouseY >= uiSidebarY + 38 && mouseY < uiSidebarY + 38 + Math.max(12, Math.round(16 * uiScale))) {
+            // Bounds come from last frame's render — exact at every uiScale.
+            if (searchBoxX >= 0 && mouseX >= searchBoxX && mouseX < searchBoxX + searchBoxW
+                    && mouseY >= searchBoxY && mouseY < searchBoxY + searchBoxH) {
                 searchFocused = true;
                 return true;
             }

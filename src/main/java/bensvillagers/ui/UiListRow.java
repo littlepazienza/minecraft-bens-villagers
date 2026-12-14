@@ -33,10 +33,20 @@ public record UiListRow(int x, int y, int width, int height,
         }
         if (font == null) return;
         int tx = x + UiTheme.PAD_MD;
-        canvas.textScaled(font, primary == null ? "" : primary, tx, y + UiTheme.PAD_SM,
+        String prim = primary == null ? "" : primary;
+        canvas.textScaled(font, prim, tx, y + UiTheme.PAD_SM,
                 UiTheme.TEXT_ON_PANEL, false, textScale);
         if (secondary != null && !secondary.isEmpty()) {
-            canvas.textScaled(font, secondary, tx, y + height - 10, UiTheme.TEXT_MUTED, false, textScale);
+            if (height < 20 * textScale) {
+                // Short (single-line) row: secondary sits to the RIGHT of the name
+                // on the same baseline — stacking overlapped the primary in the
+                // 14px group rows (user-reported 2026-12-14).
+                int pw = Math.round(font.width(prim) * textScale);
+                canvas.textScaled(font, secondary, tx + pw + 8, y + UiTheme.PAD_SM,
+                        UiTheme.TEXT_MUTED, false, textScale);
+            } else {
+                canvas.textScaled(font, secondary, tx, y + height - 10, UiTheme.TEXT_MUTED, false, textScale);
+            }
         }
     }
 }
