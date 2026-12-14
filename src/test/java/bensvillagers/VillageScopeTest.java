@@ -3,7 +3,6 @@ package bensvillagers;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -47,14 +46,4 @@ class VillageScopeTest {
         assertFalse(s.regionInScope(null));
     }
 
-    @Test
-    void admittedRegionsAreTrackedPerScope() {
-        var s = VillageScope.of(968, List.of(bed(0, 0)));
-        var id = UUID.randomUUID();
-        assertFalse(s.admitsRegion(id));
-        s.noteRegionAdmitted(id);
-        assertTrue(s.admitsRegion(id));
-        s.clearRegions();
-        assertFalse(s.admitsRegion(id));
-    }
 }

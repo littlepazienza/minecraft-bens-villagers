@@ -3,7 +3,6 @@ package bensvillagers;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * The map's village scope (extracted from MapScreen, Phase 3 decomposition):
@@ -20,24 +19,21 @@ public final class VillageScope {
     /** Sentinel village id meaning "no village in scope" (identity not settled). */
     public static final int NO_VILLAGE = Integer.MIN_VALUE;
 
-    public static final VillageScope EMPTY = new VillageScope(NO_VILLAGE, Set.of(), Set.of());
+    public static final VillageScope EMPTY = new VillageScope(NO_VILLAGE, Set.of());
 
     private final int villageId;
     private final Set<String> poiKeys;
-    /** Region ids currently admitted (filled by the screen's region rebuild). */
-    private final Set<UUID> regionIds;
 
-    private VillageScope(int villageId, Set<String> poiKeys, Set<UUID> regionIds) {
+    private VillageScope(int villageId, Set<String> poiKeys) {
         this.villageId = villageId;
         this.poiKeys = poiKeys;
-        this.regionIds = regionIds;
     }
 
     /** Scope for a village: its member POIs keyed by type+position. */
     public static VillageScope of(int villageId, Collection<MapPayload.PoiRecord> pois) {
         Set<String> keys = new HashSet<>();
         for (var p : pois) keys.add(VillageStore.poiKey(p.type(), p.x(), p.z()));
-        return new VillageScope(villageId, keys, new HashSet<>());
+        return new VillageScope(villageId, keys);
     }
 
     public int villageId() { return villageId; }
@@ -58,7 +54,4 @@ public final class VillageScope {
         return inside * 2 > members.size();
     }
 
-    public void noteRegionAdmitted(UUID id) { regionIds.add(id); }
-    public void clearRegions() { regionIds.clear(); }
-    public boolean admitsRegion(UUID id) { return regionIds.contains(id); }
 }

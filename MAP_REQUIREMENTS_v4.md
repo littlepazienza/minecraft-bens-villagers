@@ -453,3 +453,10 @@ client-local names file.
   (`VillageScopeTest`). MapScreen delegates; behavior unchanged. Further
   extraction (sidebar/popup renderers) deferred — risk/benefit drops once
   widgets+theme+scope are out of the monolith.
+- **Crash fix (2026-12-14, user-reported):** opening a map block crashed with
+  `UnsupportedOperationException` at `VillageScope.clearRegions` — the
+  Phase-3a extraction put admitted-region tracking on the immutable
+  `VillageScope.EMPTY` singleton (`Set.of()`), and `rebuildRegions` cleared
+  it during Loading. Fixed by moving the admitted set back to a screen-owned
+  mutable HashSet; VillageScope keeps only membership logic. Lesson: immutable
+  singletons must expose no mutators.

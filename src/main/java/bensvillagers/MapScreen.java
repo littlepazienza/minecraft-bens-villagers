@@ -81,6 +81,8 @@ public class MapScreen extends Screen {
     // A region belongs to a village when a majority of its member POIs are
     // that village's POIs. Logic lives in VillageScope (Phase 3 extraction).
     private VillageScope scope = VillageScope.EMPTY;
+    /** Region ids admitted by the last rebuildRegions pass (move-guard check). */
+    private final java.util.Set<java.util.UUID> scopeRegionIds = new java.util.HashSet<>();
     private long lastGTime = 0; // debounce G so key-repeat can't spam terrain rebuilds
 
     // ---- In-game naming input ----
@@ -992,7 +994,7 @@ public class MapScreen extends Screen {
         if (hash == regionsViewDataHash && !regionsView.isEmpty()) return;
         regionsViewDataHash = hash;
         regionsView.clear();
-        scope.clearRegions();
+        scopeRegionIds.clear();
 
         // Order regions deterministically (by name then center) so the Villages tab
         // and index-based selection stay consistent across payloads.
@@ -1019,7 +1021,7 @@ public class MapScreen extends Screen {
             RegionView rv = new RegionView(reg, members, beds, jobs, bells);
             if (regionInScope(rv)) {
                 regionsView.add(rv);
-                scope.noteRegionAdmitted(reg.id());
+                scopeRegionIds.add(reg.id());
             }
         }
     }
@@ -2530,7 +2532,7 @@ public class MapScreen extends Screen {
             }
             // Region move mode: this click recenters the armed region to the world
             // position under the cursor, then exits move mode.
-            if (editingRegionId != null && !scope.admitsRegion(editingRegionId)) {
+            if (editingRegionId != null && !scopeRegionIds.contains(editingRegionId)) {
                 // Scope changed under the armed move: refuse, never edit a
                 // group from another village.
                 editingRegionId = null;
