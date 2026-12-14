@@ -479,3 +479,15 @@ client-local names file.
   highContrast/largeText, tolerant load, auto-save) + in-game Settings panel
   (gear button in brand band; UiTheme contrast accessors; large-text scale
   factor wired into sidebar text). 95 tests.
+- **UI revamp (2026-12-14, user: "perfect UI", mundane before):** composition
+  change, not repaint — (a) village NAMEPLATE floats over the map top-left
+  (bell glyph, name, villagers/counts subtitle; sidebar header unchanged);
+  (b) scoped village TERRITORY wash + dashed boundary baked into overlay;
+  (c) selection popup is now a bottom DOCK centered in the map panel with
+  inline Rename·Move·Delete row and ✕ in the top-right corner — structurally
+  incapable of sliding under sidebar/legend at any uiScale; (d) compass ring
+  + scale bar relocated to corners clear of axis labels (scale bar was
+  overlapping Z labels); (e) pulsing selection ring; (f) hover crosshair;
+  (g) status counts as bed/hammer/bell icon chips; (h) search magnifier
+  glyph. Bug fixes: filter Esc = clear+unfocus in ONE press (WASD restored
+  immediately); hints card lifted clear of the scale bar.

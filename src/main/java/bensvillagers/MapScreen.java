@@ -601,7 +601,7 @@ public class MapScreen extends Screen {
                     "N renames · G cycles selection · H hides hints"
             };
             int hx = uiLeft + Math.round(8 * uiScale);
-            int hy = uiBottom - Math.round(52 * uiScale);
+            int hy = uiBottom - Math.round(96 * uiScale);
             int widest = 0;
             for (String s : hints) widest = Math.max(widest, clientFont().width(s));
             canvas.fill(hx - 6, hy - 4, hx + widest + 8, hy + hints.length * 11 + 2, 0xB02A2118);
@@ -1159,6 +1159,10 @@ public class MapScreen extends Screen {
         searchBoxX = sidebarX + 6; searchBoxY = sy; searchBoxW = searchW; searchBoxH = searchH;
         new UiTextField(sidebarX + 6, sy, searchW, searchH, searchFilter,
                 "Filter…", searchFocused).render(canvas, clientFont(), searchHover);
+        if (searchFilter.isEmpty() && !searchFocused) {
+            drawCircleOutline(canvas, sidebarX + 13, sy + searchH / 2 - 1, 3, UiTheme.TEXT_PLACEHOLDER);
+            canvas.fill(sidebarX + 15, sy + searchH / 2 + 2, sidebarX + 18, sy + searchH / 2 + 4, UiTheme.TEXT_PLACEHOLDER);
+        }
         if (searchFocused) {
             canvas.outline(sidebarX + 5, sy - 1, sidebarX + 6 + searchW + 1, sy + searchH + 1, UiTheme.ACCENT_DARK);
             sidebarText(canvas, "Esc clears", sidebarX + 10, sy + searchH + Math.max(1, Math.round(2 * uiScale)),
@@ -1209,11 +1213,27 @@ public class MapScreen extends Screen {
         int curVilCount = curV != null ? curV.villagers().size() : data.villagers.size();
         int[] scopedCounts = curV != null ? new int[]{curV.beds(), curV.jobs(), curV.bells()}
                 : new int[]{data.totalBeds, data.totalJobs, data.totalBells};
-        sidebarText(canvas, (curV != null ? "This village — Beds: " : "Beds: ") + scopedCounts[0]
-                + "  Jobs: " + scopedCounts[1] + "  Bells: " + scopedCounts[2]
-                + "  Villagers: " + curVilCount,
-                sidebarX + 6, sy, UiTheme.TEXT_ON_PANEL, false);
-        sy += statusLineH;
+        // Icon chips (revamp): bed/hammer/bell glyph + scoped count per chip.
+        {
+            int chipW = Math.max(34, Math.round(52 * uiScale));
+            int chipH = Math.max(10, Math.round(14 * uiScale));
+            int cx0 = sidebarX + 6;
+            int[][] kinds = {
+                    {scopedCounts[0], 0}, {scopedCounts[1], 1}, {scopedCounts[2], 2}};
+            for (int[] k : kinds) {
+                canvas.fill(cx0, sy, cx0 + chipW, sy + chipH, UiTheme.ROW_FILL_HOVER);
+                canvas.outline(cx0, sy, cx0 + chipW, sy + chipH, UiTheme.PANEL_BORDER);
+                int isz = Math.max(8, chipH - 4);
+                if (k[1] == 0) UiIcons.drawBed(canvas, cx0 + 3, sy + 2, isz, UiTheme.PANEL_BORDER_DARK);
+                else if (k[1] == 1) UiIcons.drawHammer(canvas, cx0 + 3, sy + 2, isz, UiTheme.PANEL_BORDER_DARK);
+                else UiIcons.drawBell(canvas, cx0 + 3, sy + 2, isz, UiTheme.PANEL_BORDER_DARK);
+                sidebarText(canvas, String.valueOf(k[0]), cx0 + 4 + isz, sy + 2, UiTheme.TEXT_ON_PANEL, false);
+                cx0 += chipW + Math.round(4 * uiScale);
+            }
+            // Villager count as trailing text after the chips.
+            sidebarText(canvas, "Villagers: " + curVilCount, cx0 + 2, sy + 2, UiTheme.TEXT_ON_PANEL, false);
+        }
+        sy += statusLineH + Math.round(2 * uiScale);
         if (!data.deadEnds.isEmpty()) {
             String de = "Dead ends: " + String.join(", ", data.deadEnds);
             sidebarText(canvas, de, sidebarX + 6, sy, UiTheme.DANGER, false);
@@ -1479,6 +1499,30 @@ public class MapScreen extends Screen {
                 || (selP >= 0 && selP < data.uniquePois.size());
 
         if (geometry && !focusMode) {
+            // ================= TERRITORY (scoped village extent) =================
+            // A faint wash + dashed boundary at the current village's radius, so
+            // "your village" reads as a place, not just a dot cluster. Drawn
+            // behind links/nodes; baked into the overlay texture.
+            ClientMapData.Village scopeVil = scope.hasVillage()
+                    ? data.villages.stream().filter(v -> v.id() == scope.villageId()).findFirst().orElse(null)
+                    : null;
+            if (scopeVil != null) {
+                int tx = apply(wx, scopeVil.cx()), ty = apply(wz, scopeVil.cz());
+                int tr = Math.max(4, (int) Math.round(scopeVil.radius() * scale));
+                drawFilledCircle(canvas, tx, ty, tr, 0x14EAD9B8);
+                // Dashed boundary: short arc segments with gaps.
+                int segs = 48;
+                for (int i = 0; i < segs; i += 2) {
+                    double a0 = (2 * Math.PI * i) / segs, a1 = (2 * Math.PI * (i + 1)) / segs;
+                    int steps = 3;
+                    for (int st = 0; st < steps; st++) {
+                        double a = a0 + (a1 - a0) * st / steps;
+                        int dxp = tx + (int) Math.round(Math.cos(a) * tr);
+                        int dyp = ty + (int) Math.round(Math.sin(a) * tr);
+                        canvas.fill(dxp - 1, dyp - 1, dxp + 2, dyp + 2, 0xD9C9A86A);
+                    }
+                }
+            }
             // ================= LINKS (drawn first, behind nodes) =================
             // Drawn at every zoom for full connectivity detail.
             for (ClientMapData.PoiLink link : data.poiLinks) {
@@ -1670,15 +1714,20 @@ public class MapScreen extends Screen {
         // A bright ring around whatever is currently selected, so it is always clear
         // which POI / villager / group the popup refers to.
         if (geometry) {
+            // Pulsing outer ring (phase from wall clock) around the steady ring,
+            // so the eye lands on the selection instantly.
+            int pulse = 8 + (int) ((System.currentTimeMillis() / 140) % 5);
             if (selP >= 0 && selP < data.uniquePois.size()) {
                 var p = data.uniquePois.get(selP);
                 int sx = apply(wx, p.x()), sy = apply(wz, p.z());
                 drawRing(canvas, sx, sy, 6, 0xFFFFFFFF);
+                drawRing(canvas, sx, sy, pulse, 0x88FFFFFF);
             }
             if (selV >= 0 && selV < data.villagers.size()) {
                 var v = data.villagers.get(selV);
                 int sx = apply(wx, v.x()), sy = apply(wz, v.z());
                 drawRing(canvas, sx, sy, 6, 0xFFFFFF00);
+                drawRing(canvas, sx, sy, pulse, 0x88FFFF00);
             }
         }
 
@@ -1857,57 +1906,84 @@ public class MapScreen extends Screen {
     // ---- Selection popup: center-bottom, above the zoom/x,y pane ----
     // Neutral gray theme (no yellow) so it stands apart from map details.
     /** Popup dimensions (base pixels, scaled by uiScale at render time). */
-    private static final int POPUP_W = 300, POPUP_H = 60;
+    private static final int POPUP_W = 360, POPUP_H = 64; // dock (revamp 2026-12-14)
     private static final int POPUP_BTN_W = 74, POPUP_BTN_H = 14;
 
     /** Screen-space rect of the popup this frame (center-bottom, above the bottom pane). */
+    /** Dock width: preferred 360*scale, never wider than the map panel minus margins. */
+    private int popupW() {
+        int panelW = uiRight - uiLeft;
+        return Math.min(Math.round(360 * uiScale), Math.max(120, panelW - Math.round(16 * uiScale)));
+    }
+
     private int popupX() {
-        int sw = screenW > 0 ? screenW : Minecraft.getInstance().getWindow().getGuiScaledWidth();
-        int pw = Math.round(POPUP_W * uiScale);
-        int centered = (sw - pw) / 2;
-        // Clamp inside the MAP PANEL (uiLeft..uiRight): the sidebar (tabs/search/
-        // status/legend) lives right of uiRight at every display size, so the
-        // popup can never slide under it — screen-centering did exactly that
-        // on narrow displays (user-reported overlap 2026-12-14).
-        int lo = uiLeft + Math.round(6 * uiScale);
-        int hi = uiRight - pw - Math.round(6 * uiScale);
-        if (hi < lo) return lo;
-        return Math.max(lo, Math.min(hi, centered));
+        // Dock centered inside the MAP PANEL: the sidebar lives right of
+        // uiRight at every display size, so the dock can never slide under
+        // tabs/search/status/legend (user-reported overlap 2026-12-14).
+        int pw = popupW();
+        return uiLeft + Math.max(0, (uiRight - uiLeft - pw) / 2);
     }
     private int popupY() {
-        int sh = screenH > 0 ? screenH : Minecraft.getInstance().getWindow().getGuiScaledHeight();
+        // Docked above the X-axis label row along the panel's bottom edge.
         int ph = Math.round(POPUP_H * uiScale);
-        return sh - Math.round(32 * uiScale) - Math.round(4 * uiScale) - ph - Math.round(8 * uiScale);
+        return uiBottom - ph - Math.round(22 * uiScale);
     }
     private int popupBtnX() { return popupX() + Math.round(POPUP_W * uiScale) - Math.round(POPUP_BTN_W * uiScale) - Math.round(8 * uiScale); }
     private int popupBtnY() { return popupY() + Math.round(8 * uiScale); }
     private int popupBtnW() { return Math.round(POPUP_BTN_W * uiScale); }
     private int popupBtnH() { return Math.round(POPUP_BTN_H * uiScale); }
 
-    /** Map furniture (UX batch): north arrow top-right + scale bar bottom-right
-     *  of the map panel. Pure decoration — no interaction, no hit areas. */
+    /** Map furniture (redesign): village nameplate + compass top-left, scale bar
+     *  bottom-left. Axis labels hug the bottom/left INSIDE edges, so furniture
+     *  sits in the corners ABOVE/INSIDE them with its own backing chips —
+     *  the old bottom-right scale bar collided with the Z-axis labels. */
     private void renderMapFurniture(MapCanvas canvas, int mapLeft, int mapTop, int mapRight, int mapBottom) {
-        int s = Math.max(10, (int) Math.round(12 * uiScale));
-        // North arrow: triangle + "N"
-        int nx = mapRight - s - (int) Math.round(10 * uiScale);
-        int ny = mapTop + (int) Math.round(8 * uiScale);
-        canvas.fill(nx + s / 2 - 1, ny, nx + s / 2 + 2, ny + s * 2 / 3, UiTheme.ACCENT_DARK);
-        canvas.fill(nx + 1, ny + s * 2 / 3, nx + s - 1, ny + s * 2 / 3 + 2, UiTheme.ACCENT_DARK);
-        canvas.text(clientFont(), "N", nx + s / 2 - 3, ny + s * 2 / 3 + 3, 0xFFFFFFFF, true);
-        // Scale bar: largest "nice" block length that fits ~160px.
+        ClientMapData data = BensVillagersMod.CLIENT_DATA;
+        int pad = Math.round(8 * uiScale);
+        // --- Village nameplate (display-only; editing stays in the sidebar header) ---
+        ClientMapData.Village cur = (data != null && !data.villages.isEmpty()) ? currentVillage(data) : null;
+        if (cur != null) {
+            String vname = data.villageName(cur);
+            String sub = cur.villagers().size() + " villagers · " + cur.beds() + "b " + cur.jobs() + "j " + cur.bells() + " bell";
+            int tw = Math.max(clientFont().width(vname), clientFont().width(sub));
+            int pw = tw + Math.round(30 * uiScale);
+            int ph = Math.round(30 * uiScale);
+            int px = mapLeft + pad, py = mapTop + pad;
+            canvas.fill(px + 2, py + 2, px + pw + 2, py + ph + 2, 0x66000000);
+            new UiPanel(px, py, pw, ph).render(canvas, clientFont(), false);
+            int icon = Math.max(12, Math.round(16 * uiScale));
+            UiIcons.drawBell(canvas, px + Math.round(7 * uiScale), py + Math.round(7 * uiScale), icon, UiTheme.ACCENT_DARK);
+            canvas.textScaled(clientFont(), vname, px + Math.round(28 * uiScale), py + Math.round(4 * uiScale),
+                    UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
+            canvas.textScaled(clientFont(), sub, px + Math.round(28 * uiScale), py + Math.round(16 * uiScale),
+                    UiTheme.TEXT_MUTED, false, sidebarTextScale);
+        }
+        // --- Compass: ring + N tick, top-right ---
+        int cr = Math.max(10, Math.round(14 * uiScale));
+        int cxp = mapRight - pad - cr, cyp = mapTop + pad + cr;
+        drawCircleOutline(canvas, cxp, cyp, cr, 0xB0EAD9B8);
+        canvas.fill(cxp - 1, cyp - cr, cxp + 2, cyp - cr / 2, UiTheme.ACCENT);
+        canvas.fill(cxp - 1, cyp + cr / 2, cxp + 2, cyp + cr, 0x80EAD9B8);
+        canvas.text(clientFont(), "N", cxp - 3, cyp - cr - 9, 0xFFFFFFFF, true);
+        // --- Scale bar: bottom-left, above the X-axis label row ---
         int[] nice = {100, 48, 20, 10, 5};
         int blocks = 10;
-        for (int n : nice) { if (n * zoom <= 160 && n * zoom >= 24) { blocks = n; break; } }
+        for (int n : nice) { if (n * zoom <= 150 && n * zoom >= 24) { blocks = n; break; } }
         int bwPx = Math.max(8, (int) Math.round(blocks * zoom));
-        int bx2 = mapRight - (int) Math.round(10 * uiScale);
-        int by2 = mapBottom - (int) Math.round(14 * uiScale);
+        int bx1 = mapLeft + pad;
+        int by2 = mapBottom - pad - Math.round(18 * uiScale);
         String label = blocks + " blocks";
         int lw = clientFont().width(label);
-        canvas.fill(bx2 - bwPx - 10, by2 - 2, bx2 + 4, by2 + 12, 0xB02A2118);
-        canvas.fill(bx2 - bwPx, by2 + 2, bx2, by2 + 4, 0xFFF5EAD0);
-        canvas.fill(bx2 - bwPx, by2, bx2 - bwPx + 1, by2 + 6, 0xFFF5EAD0);
-        canvas.fill(bx2 - 1, by2, bx2, by2 + 6, 0xFFF5EAD0);
-        canvas.text(clientFont(), label, bx2 - bwPx + (bwPx - lw) / 2, by2 + 5, 0xFFF5EAD0, false);
+        int chipW = Math.max(bwPx, lw) + Math.round(12 * uiScale);
+        int chipH = Math.round(16 * uiScale);
+        canvas.fill(bx1 + 2, by2 - chipH + 2, bx1 + chipW + 2, by2 + 2, 0x66000000);
+        canvas.fill(bx1, by2 - chipH, bx1 + chipW, by2, 0xA02A2118);
+        canvas.outline(bx1, by2 - chipH, bx1 + chipW, by2, UiTheme.PANEL_BORDER_DARK);
+        int barY = by2 - Math.round(11 * uiScale);
+        canvas.fill(bx1 + 6, barY, bx1 + 6 + bwPx, barY + 2, 0xFFF5EAD0);
+        canvas.fill(bx1 + 6, barY - 2, bx1 + 7, barY + 4, 0xFFF5EAD0);
+        canvas.fill(bx1 + 6 + bwPx - 1, barY - 2, bx1 + 6 + bwPx, barY + 4, 0xFFF5EAD0);
+        canvas.text(clientFont(), label, bx1 + 6 + (bwPx - lw) / 2, barY + 3, 0xFFF5EAD0, false);
     }
 
     /** Hover tooltip: name of the nearest in-scope POI/villager under the cursor
@@ -1916,6 +1992,9 @@ public class MapScreen extends Screen {
     private void renderHoverTooltip(MapCanvas canvas, ClientMapData data, int mapLeft, int mapTop, int mapRight, int mapBottom) {
         if (namingMode || placingNewArea || !ModSettings.get().hoverTooltips()) return;
         if (hoverMouseX < mapLeft || hoverMouseX >= mapRight || hoverMouseY < mapTop || hoverMouseY >= mapBottom) return;
+        // Fine crosshair through the cursor (revamp): orients the eye on big maps.
+        canvas.fill(mapLeft, hoverMouseY, mapRight, hoverMouseY + 1, 0x26EAD9B8);
+        canvas.fill(hoverMouseX, mapTop, hoverMouseX + 1, mapBottom, 0x26EAD9B8);
         double wx = centerX + (hoverMouseX - uiCx) / zoom;
         double wz = centerZ + (hoverMouseY - uiCy) / zoom;
         String label = null;
@@ -1988,7 +2067,7 @@ public class MapScreen extends Screen {
 
     private void renderSelectedVillagerPopup(MapCanvas canvas, ClientMapData data, int screenW, int screenH) {
         int x = popupX(), y = popupY();
-        int w = Math.round(POPUP_W * uiScale), h = Math.round(POPUP_H * uiScale);
+        int w = popupW(), h = Math.round(POPUP_H * uiScale);
         // Parchment panel archetype (1.0.0 warm theme).
         new UiPanel(x, y, w, h).render(canvas, clientFont(), false);
 
@@ -2010,9 +2089,9 @@ public class MapScreen extends Screen {
             String jobStr = hasJob ? prof + "'s jobsite" : "no jobsite";
             canvas.text(clientFont(), bedStr + "   " + jobStr, x + 6, y + 32, UiTheme.TEXT_ON_PANEL, false);
             canvas.text(clientFont(), "click villager again to clear", x + 6, y + 44, UiTheme.TEXT_MUTED, false);
-            // Rename button (neutral colors).
-            int bx = popupBtnX(), by = popupBtnY();
+            // Rename button: right side of the dock, vertically centered.
             int bw = popupBtnW(), bh = popupBtnH();
+            int bx = x + w - bw - Math.round(8 * uiScale), by = y + (h - bh) / 2;
             rbX = bx; rbY = by; rbW = bw; rbH = bh; // store for hit-test / hover
             boolean rbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
                     && hoverMouseY >= by && hoverMouseY < by + bh;
@@ -2028,27 +2107,29 @@ public class MapScreen extends Screen {
             canvas.text(clientFont(), c.size() + " POI · " + c.beds() + "b " + c.jobs() + "j " + c.bells() + "bell",
                     x + 6, y + 32, UiTheme.TEXT_ON_PANEL, false);
             canvas.text(clientFont(), "click group again to clear", x + 6, y + 44, UiTheme.TEXT_MUTED, false);
-            int bx = popupBtnX(), by = popupBtnY();
+            // Dock button row (bottom-right, left-to-right): Rename · Move · Delete.
             int bw = popupBtnW(), bh = popupBtnH();
-            rbX = bx; rbY = by; rbW = bw; rbH = bh; // store for hit-test / hover
-            boolean rbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
-                    && hoverMouseY >= by && hoverMouseY < by + bh;
-            new UiButton(bx, by, bw, bh, "Rename").render(canvas, clientFont(), rbHover);
-            // Move button: recenter this region by clicking on the map afterward.
-            int mbY = by + bh + Math.round(3 * uiScale);
-            boolean mbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
-                    && hoverMouseY >= mbY && hoverMouseY < mbY + bh;
-            new UiButton(bx, mbY, bw, bh, "Move").render(canvas, clientFont(), mbHover);
-            mbX = bx; this.mbY = mbY; mbW = bw; mbH = bh;
-            // Delete button: removes this region (group/area) entirely.
-            int dbY2 = mbY + bh + Math.round(3 * uiScale);
-            boolean dbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
-                    && hoverMouseY >= dbY2 && hoverMouseY < dbY2 + bh;
+            int gap = Math.round(4 * uiScale);
+            int rowY = y + h - bh - Math.round(6 * uiScale);
+            int rightEdge = x + w - Math.round(8 * uiScale) - Math.round(16 * uiScale); // room for ✕ corner
             boolean deleteArmed = deleteArmId != null && deleteArmId.equals(ckey)
                     && System.currentTimeMillis() < deleteArmUntil;
-            new UiButton(bx, dbY2, bw, bh, deleteArmed ? "Sure? Delete" : "Delete", true)
+            int dbX0 = rightEdge - bw;
+            boolean dbHover = hoverMouseX >= dbX0 && hoverMouseX < dbX0 + bw
+                    && hoverMouseY >= rowY && hoverMouseY < rowY + bh;
+            new UiButton(dbX0, rowY, bw, bh, deleteArmed ? "Sure?" : "Delete", true)
                     .render(canvas, clientFont(), dbHover);
-            dbX = bx; this.dbY = dbY2; dbW = bw; dbH = bh;
+            dbX = dbX0; this.dbY = rowY; dbW = bw; dbH = bh;
+            int mbX0 = dbX0 - gap - bw;
+            boolean mbHover = hoverMouseX >= mbX0 && hoverMouseX < mbX0 + bw
+                    && hoverMouseY >= rowY && hoverMouseY < rowY + bh;
+            new UiButton(mbX0, rowY, bw, bh, "Move").render(canvas, clientFont(), mbHover);
+            mbX = mbX0; this.mbY = rowY; mbW = bw; mbH = bh;
+            int bx = mbX0 - gap - bw;
+            rbX = bx; rbY = rowY; rbW = bw; rbH = bh;
+            boolean rbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
+                    && hoverMouseY >= rowY && hoverMouseY < rowY + bh;
+            new UiButton(bx, rowY, bw, bh, "Rename").render(canvas, clientFont(), rbHover);
             renameBtnVisible = true; renameBtnKind = 3; renameBtnIndex = selectedRegionIndex;
         } else if (selectedPoiIndex >= 0) {
             MapPayload.PoiRecord p = data.uniquePois.get(selectedPoiIndex);
@@ -2079,7 +2160,7 @@ public class MapScreen extends Screen {
         if (hasSel) {
             int cs = Math.max(11, Math.round(13 * uiScale));
             cbX = x + w - cs - Math.round(4 * uiScale);
-            cbY = y + h - cs - Math.round(4 * uiScale);
+            cbY = y + Math.round(4 * uiScale);
             cbW = cs; cbH = cs;
             boolean cbHover = hoverMouseX >= cbX && hoverMouseX < cbX + cbW
                     && hoverMouseY >= cbY && hoverMouseY < cbY + cbH;
@@ -2172,8 +2253,11 @@ public class MapScreen extends Screen {
         // printable keys filter the lists (all consumed — no map shortcuts fire).
         if (searchFocused) {
             if (key == InputConstants.KEY_ESCAPE) {
-                if (!searchFilter.isEmpty()) { searchFilter = ""; listStartIndex = 0; }
-                else searchFocused = false;
+                // One press: clear the filter AND release focus so WASD works
+                // again immediately (two-Esc trap reported 2026-12-14).
+                searchFilter = "";
+                listStartIndex = 0;
+                searchFocused = false;
                 return true;
             }
             if (key == InputConstants.KEY_BACKSPACE) {

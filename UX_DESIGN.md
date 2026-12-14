@@ -114,3 +114,12 @@ frame after a resize — acceptable, self-heals next frame.
 Behavioral change + headless test where logic is pure; manual in-game check
 list in the commit/requirements doc; docs updated (`MAP_REQUIREMENTS_v4.md`
 addendum); jar deployed client + server bundle with matching md5.
+
+## 10. Revamp (2026-12-14)
+
+Composition pass on top of the toolkit: map-first hierarchy (nameplate over
+terrain, territory wash + dashed boundary for the scoped village), bottom
+dock popup (panel-clamped by construction), corner furniture (compass,
+scale bar clear of axis labels), pulsing selection, hover crosshair +
+tooltip, icon-chip status. Layout geometry of sidebar/tabs unchanged (user
+liked that surface); the map plane and popup were rebuilt.

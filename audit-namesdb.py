@@ -50,6 +50,10 @@ def main():
         if m:
             regions[m.group(1)][m.group(2)] = v
             continue
+        m = re.fullmatch(rf"villager\.({UUID_RE})", k)
+        if m:
+            int_names[k] = v  # villager rename (legit key family)
+            continue
         m = re.fullmatch(r"village\.(-?\d+)", k)
         if m:
             int_names[k] = v
