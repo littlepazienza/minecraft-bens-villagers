@@ -1,0 +1,116 @@
+# Bens Villagers — UX Design System & Product Requirements
+
+Status: living document, owner = mod team. Companion: `MAP_REQUIREMENTS_v4.md`
+(functional requirements & verified state). This file governs *how the UI is
+built and why*, so 100k-download quality doesn't depend on any one session's
+taste. Vanilla-grounded, warm parchment/ink direction (user-approved
+2026-12-13).
+
+## 1. Design principles
+
+1. **Minecraft first.** Component proportions follow vanilla (20px buttons,
+   18px fields, 9px font, inset wells). Players should never have to learn a
+   foreign UI language to use a Town Map block.
+2. **One instrument, many surfaces.** Every surface (sidebar, popup, naming,
+   settings) is assembled from the same widget archetypes + `UiTheme` tokens.
+   No literal colors at call sites; no hand-rolled buttons.
+3. **Never show a wrong village.** Identity is settled-or-Loading (existing
+   requirement). Uncertainty is labeled, never guessed.
+4. **Destructive actions confirm; everything else confirms itself with
+   feedback.** Flash pill on create/move/delete/refusal/rename acks.
+5. **Scope is sacred.** A map opened in village A shows A; neighbors are
+   context (dots/labels), never editable. Enforced in `VillageScope`.
+6. **Settings are the player's, stored on their device.** Display prefs in
+   `config/bens-villagers/settings.properties` (`ModSettings`), hand-editable,
+   tolerant load, never crash. Server policy (if ever needed) is a separate
+   file and must never override accessibility settings.
+7. **Every display size is a first-class citizen.** `uiScale` contract: all
+   geometry scales; hit bounds are recorded from render, never hand-computed;
+   popups clamp inside the map panel. New components must state their
+   small-display behavior.
+8. **Components behave independently or not at all.** Widgets draw through
+   `MapCanvas` + `UiTheme` only, hold no game state, and are headless-tested
+   (`UiWidgetsTest`, `VillageScopeTest`, `ModSettingsTest`).
+
+## 2. User stories
+
+- **First-time player (POI-poor):** opens a map block → sees Loading briefly →
+  own village named, hint card explains pan/zoom/select/rename → clicks a
+  villager → popup identifies them and their bed → done, no wiki needed.
+- **Village owner (split/merge):** kills the neck villager → halves named
+  uniquely ("torta ville" / "torta ville · West") → edits only the scoped
+  half's groups → remerges → parent name restored, file clean.
+- **Returning player:** right-clicks block → instant correct village
+  (latched), settings remembered (hints off, large text on, etc.).
+- **Low-vision player:** enables Large text + High contrast in Settings →
+  sidebar/popup text scales 1.3×, panels go near-white with black borders —
+  persists across restarts, no server permission needed.
+- **Small-display laptop player:** high GUI scale → uiScale shrinks the whole
+  instrument; tabs/list/legend/popup all stay on-screen and clickable
+  (verified contract, §7).
+- **Server admin:** installs one universal jar; players with old clients are
+  never kicked (hello handshake + tolerant decoders); names persist in the
+  world file. [Future: server policy file — see §8.]
+
+## 3. UX cards (flows → design)
+
+| Card | Flow | Design commitments |
+|---|---|---|
+| Open | Right-click Town Map block | Loading… until settled; never a guessed name; latch per block pos |
+| Identify | Zoom out/in, hover | Village dot+name far; group names mid-zoom (toggleable); POI labels near; hover tooltip (toggleable); north arrow + scale bar |
+| Select | Click villager/POI/group, G cycles | Scope-filtered picking; empty click deselects; popup clamped in panel |
+| Edit safely | Rename (N/Edit), Move, Delete, Create | Naming overlay w/ counter+pre-filled name; Delete = 2-click confirm; placement mode (click-to-place, Esc cancels); every outcome flashes |
+| Find | Sidebar tabs + filter | Search field focuses on click, filters live, canonical indices; tabs are widgets |
+| Configure | Gear button → Settings | 5 toggles now (hints, group labels, tooltips, high contrast, large text), persisted, Esc closes |
+
+## 4. Component inventory (`bensvillagers.ui`)
+
+`UiWidget` interface · `UiTheme` (tokens + contrast accessors) · `UiPanel` ·
+`UiSidebarPanel` · `UiButton` (incl. danger) · `UiTab` · `UiTextField` ·
+`UiListRow` (short-row inline meta) · `UiIcons` (pin/bell/bed/hammer,
+procedural rects). Rules: widgets take hover/state as parameters, never read
+game state; new archetypes ship with a headless test in `UiWidgetsTest`.
+
+## 5. Settings catalog (client, `ModSettings`)
+
+`hints`, `groupLabels`, `hoverTooltips`, `highContrast`, `largeText` — all
+booleans, defaults on/on/on/off/off, toggled in the Settings panel or by
+editing the properties file. Planned additions: map label density, sidebar
+side (left/right mirror), reduced-motion (disable flash animations),
+per-tab memory.
+
+## 6. Accessibility matrix
+
+| Need | Mechanism | Status |
+|---|---|---|
+| Low vision | Large text (1.3×), High contrast theme | ✅ shipped |
+| Small screens | uiScale contract + render-recorded hit bounds | ✅ shipped (contract) |
+| Color-vision deficiency | Bed=blue/job=tan/bell=gold + text labels everywhere (never color-only) | ✅ by design; audit shapes next |
+| Keyboard-only | Esc closes layers hierarchically; G cycles; N renames | ✅ partial (placement/filter reachable by mouse) |
+| Cognitive load | Hint card, confirm-on-delete, scope=one village | ✅ shipped |
+
+## 7. Display adaptation contract
+
+`uiScale` derives from window size so panel+sidebar always fit; zoom (world
+scale) is independent. Any new component must: (a) scale all geometry by
+uiScale, (b) record hit bounds during render, (c) clamp inside its parent
+rect, (d) be tested at uiScale 0.6 and 1.4 by reasoning + the existing
+headless tests. Known soft spot: per-frame recorded bounds are stale for one
+frame after a resize — acceptable, self-heals next frame.
+
+## 8. Roadmap / debt (honest)
+
+- [ ] Extract sidebar/popup renderers from MapScreen (~2,900 lines) — widgets
+      and scope are out; render fusion remains. Do when a feature forces it.
+- [ ] Server policy settings (map enabled, hint defaults) — needs a wire
+      story; design only, not built.
+- [ ] Localization: all strings hardcoded English. Needs a lang-key pass.
+- [ ] Screenshot/golden tests for layout at multiple uiScales.
+- [ ] Icon set is 4 glyphs; extend to states (loading spinner, check/warn).
+- [ ] Settings: sidebar side, label density, reduced motion.
+
+## 9. Definition of done for UI changes
+
+Behavioral change + headless test where logic is pure; manual in-game check
+list in the commit/requirements doc; docs updated (`MAP_REQUIREMENTS_v4.md`
+addendum); jar deployed client + server bundle with matching md5.

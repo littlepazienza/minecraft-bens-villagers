@@ -29,7 +29,7 @@ public record UiListRow(int x, int y, int width, int height,
             canvas.fill(x, y, x + 3, y2(), UiTheme.ACCENT);
             canvas.outline(x, y, x2(), y2(), UiTheme.ACCENT_DARK);
         } else {
-            canvas.outline(x, y, x2(), y2(), UiTheme.PANEL_BORDER);
+            canvas.outline(x, y, x2(), y2(), UiTheme.panelBorder());
         }
         if (font == null) return;
         int tx = x + UiTheme.PAD_MD;

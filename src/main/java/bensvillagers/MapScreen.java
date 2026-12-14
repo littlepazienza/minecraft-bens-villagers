@@ -119,6 +119,13 @@ public class MapScreen extends Screen {
     private java.util.UUID deleteArmId = null;
     private boolean placingNewArea = false;
     private boolean hintsDismissed = false;
+    // Settings panel (1.0.0 foundation): gear button + modal toggles.
+    private boolean settingsOpen = false;
+    private int settingsBtnX = -1, settingsBtnY = -1, settingsBtnW = 0, settingsBtnH = 0;
+    private final List<PoiButton> settingsRowButtons = new ArrayList<>();
+    private static final String[] SETTING_KEYS = {"hints", "groupLabels", "hoverTooltips", "highContrast", "largeText"};
+    private static final String[] SETTING_LABELS = {
+            "Hints card", "Group labels on map", "Hover tooltips", "High contrast", "Large text"};
 
     // Sidebar bounds for the current frame (computed in extractRenderState, read by input handlers).
     // The sidebar sits to the right of the fixed panel at panelRight + GAP.
@@ -344,7 +351,7 @@ public class MapScreen extends Screen {
         uiSidebarW = uiSidebarRight - uiSidebarX;
         uiSidebarY = Math.round(SIDEBAR_Y * uiScale);
         uiSidebarBottom = uiSidebarY + Math.round(400 * uiScale);
-        sidebarTextScale = uiScale * sidebarFontScale;
+        sidebarTextScale = uiScale * sidebarFontScale * ModSettings.get().textScaleFactor();
         // Map panel bounds (scaled).
         int mapLeft = uiLeft;
         int mapTop = uiTop;
@@ -573,6 +580,9 @@ public class MapScreen extends Screen {
             sidebarText(canvas, cc, bx + bw - pad - ccW, hintY, UiTheme.TEXT_MUTED, false);
         }
 
+        // ================= SETTINGS PANEL (modal, topmost) =================
+        if (settingsOpen) renderSettingsPanel(canvas);
+
         // ================= FLASH FEEDBACK (rename saved / canceled) =================
         long nowMs = System.currentTimeMillis();
         if (nowMs < flashUntil && !flashMsg.isEmpty()) {
@@ -583,7 +593,7 @@ public class MapScreen extends Screen {
             canvas.text(clientFont(), flashMsg, fx, fy, 0xFF7CFC00, false);
         }
         // First-run hints: shown until the first successful selection or H press.
-        if (!hintsDismissed && !namingMode && !placingNewArea
+        if (ModSettings.get().hints() && !namingMode && !placingNewArea
                 && selectedVillagerIndex < 0 && selectedPoiIndex < 0 && selectedRegionIndex < 0) {
             String[] hints = {
                     "Drag to pan · Scroll to zoom",
@@ -1056,6 +1066,22 @@ public class MapScreen extends Screen {
         int brandIcon = Math.max(10, Math.round(12 * uiScale));
         UiIcons.drawBell(canvas, sidebarX + 6, sy + 1, brandIcon, UiTheme.PANEL_BORDER_DARK);
         sidebarText(canvas, "Bens Villagers", sidebarX + 6 + brandIcon + 4, sy, UiTheme.TEXT_ON_BUTTON, false);
+        // Settings gear (drawn sliders glyph on a UiButton face).
+        settingsBtnW = Math.max(18, Math.round(22 * uiScale));
+        settingsBtnH = Math.max(10, Math.round(14 * uiScale));
+        settingsBtnX = sidebarX + sidebarW - settingsBtnW - 6;
+        settingsBtnY = sy;
+        boolean gearHover = hoverMouseX >= settingsBtnX && hoverMouseX < settingsBtnX + settingsBtnW
+                && hoverMouseY >= settingsBtnY && hoverMouseY < settingsBtnY + settingsBtnH;
+        new UiButton(settingsBtnX, settingsBtnY, settingsBtnW, settingsBtnH, "")
+                .render(canvas, clientFont(), gearHover);
+        int gx = settingsBtnX, gy = settingsBtnY;
+        for (int i = 0; i < 3; i++) {
+            int rowY = gy + 3 + i * Math.max(2, settingsBtnH / 5);
+            canvas.fill(gx + 4, rowY, gx + settingsBtnW - 4, rowY + 1, UiTheme.TEXT_ON_BUTTON);
+            int knobX = gx + 5 + (i * 5) % Math.max(4, settingsBtnW - 10);
+            canvas.fill(knobX, rowY - 1, knobX + 3, rowY + 2, UiTheme.ACCENT);
+        }
         sy += Math.max(8, Math.round(16 * uiScale));
 
         // ---- Village name header (visible on BOTH tabs; Edit opens naming) ----
@@ -1523,7 +1549,7 @@ public class MapScreen extends Screen {
         // At mid zoom the scoped village's group names return — name only,
         // subtle, centered on each group (user 2026-12-14: names missing).
         // regionsView is scope-filtered, so no other village's groups appear.
-        if (!villageAgg && !focusMode && zoom <= ZOOM_LABELS && text) {
+        if (!villageAgg && !focusMode && zoom <= ZOOM_LABELS && text && ModSettings.get().groupLabels()) {
             for (RegionView cl : regionsView) {
                 int sx = apply(wx, cl.region().centerX()), sy = apply(wz, cl.region().centerZ());
                 if (sx < mapLeft - 80 || sx > mapRight + 80 || sy < mapTop - 80 || sy > mapBottom + 80) continue;
@@ -1888,7 +1914,7 @@ public class MapScreen extends Screen {
      *  (screen-space), so mid-zoom exploration identifies things before clicking.
      *  Scope-filtered like everything else. */
     private void renderHoverTooltip(MapCanvas canvas, ClientMapData data, int mapLeft, int mapTop, int mapRight, int mapBottom) {
-        if (namingMode || placingNewArea) return;
+        if (namingMode || placingNewArea || !ModSettings.get().hoverTooltips()) return;
         if (hoverMouseX < mapLeft || hoverMouseX >= mapRight || hoverMouseY < mapTop || hoverMouseY >= mapBottom) return;
         double wx = centerX + (hoverMouseX - uiCx) / zoom;
         double wz = centerZ + (hoverMouseY - uiCy) / zoom;
@@ -1907,6 +1933,44 @@ public class MapScreen extends Screen {
             canvas.outline(tx - 4, ty - 3, tx + tw + 6, ty + 11, UiTheme.PANEL_BORDER);
             canvas.text(clientFont(), label, tx, ty, UiTheme.TEXT_ON_PANEL, false);
         }
+    }
+
+    /** Settings modal: one row per ModSettings toggle; click toggles + persists. */
+    private void renderSettingsPanel(MapCanvas canvas) {
+        settingsRowButtons.clear();
+        int w = Math.round(320 * uiScale), h = Math.round(196 * uiScale);
+        int x = uiLeft + Math.max(0, (uiRight - uiLeft - w) / 2);
+        int y = uiTop + Math.max(0, (uiBottom - uiTop - h) / 2);
+        canvas.fill(x + 3, y + 3, x + w + 3, y + h + 3, 0x66000000);
+        new UiPanel(x, y, w, h).render(canvas, clientFont(), false);
+        int pad = Math.round(10 * uiScale);
+        sidebarText(canvas, "SETTINGS", x + pad, y + pad, UiTheme.ACCENT_DARK, false);
+        sidebarText(canvas, "saved automatically · Esc closes",
+                x + pad, y + pad + Math.round(12 * uiScale), UiTheme.TEXT_MUTED, false);
+        int rowH = Math.max(16, Math.round(22 * uiScale));
+        int ry = y + Math.round(34 * uiScale);
+        ModSettings s = ModSettings.get();
+        for (int i = 0; i < SETTING_KEYS.length; i++) {
+            boolean on = s.valueOf(SETTING_KEYS[i]);
+            boolean hov = hoverMouseX >= x + pad && hoverMouseX < x + w - pad
+                    && hoverMouseY >= ry && hoverMouseY < ry + rowH;
+            new UiListRow(x + pad, ry, w - pad * 2, rowH, SETTING_LABELS[i],
+                    null, false, sidebarTextScale).render(canvas, clientFont(), hov);
+            String v = on ? "ON" : "OFF";
+            int vw = Math.round(clientFont().width(v) * sidebarTextScale);
+            int pillW = vw + Math.round(14 * uiScale);
+            int pillX = x + w - pad - Math.round(8 * uiScale) - pillW;
+            int pillY = ry + Math.max(2, (rowH - Math.round(12 * uiScale)) / 2);
+            canvas.fill(pillX, pillY, pillX + pillW, pillY + Math.round(12 * uiScale),
+                    on ? UiTheme.ACCENT : UiTheme.INSET_FILL);
+            canvas.outline(pillX, pillY, pillX + pillW, pillY + Math.round(12 * uiScale), UiTheme.PANEL_BORDER_DARK);
+            canvas.textScaled(clientFont(), v, pillX + Math.round(7 * uiScale), pillY + 2,
+                    on ? UiTheme.TEXT_ON_PANEL : UiTheme.TEXT_ON_BUTTON, false, sidebarTextScale);
+            settingsRowButtons.add(new PoiButton(x + pad, ry, x + w - pad, ry + rowH, -5000 - i, null));
+            ry += rowH + Math.max(2, Math.round(4 * uiScale));
+        }
+        sidebarText(canvas, "Display preferences are stored on this device only.",
+                x + pad, y + h - Math.round(16 * uiScale), UiTheme.TEXT_MUTED, false);
     }
 
     /** One-line transient feedback (the flash pill), 1.6s default. */
@@ -2093,6 +2157,11 @@ public class MapScreen extends Screen {
             return true;
         }
 
+        // Settings modal: Esc closes it (before placement/close handling).
+        if (settingsOpen && key == InputConstants.KEY_ESCAPE) {
+            settingsOpen = false;
+            return true;
+        }
         // Placement mode cancel takes priority over closing the screen.
         if (placingNewArea && key == InputConstants.KEY_ESCAPE) {
             placingNewArea = false;
@@ -2124,7 +2193,8 @@ public class MapScreen extends Screen {
             return true;
         }
         if (key == InputConstants.KEY_H) {
-            hintsDismissed = !hintsDismissed;
+            boolean on = ModSettings.get().toggle("hints");
+            flash("Hints " + (on ? "on" : "off") + " (saved)");
             return true;
         }
 
@@ -2524,6 +2594,22 @@ public class MapScreen extends Screen {
     /** (selectNearestAt falls through here on an empty click: deselect all.) */
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean unused) {
+        // Settings modal is topmost: row clicks toggle+persist; any other click
+        // is consumed (the map behind a modal must not react).
+        if (settingsOpen) {
+            double mx0 = event.x(), my0 = event.y();
+            for (var btn : settingsRowButtons) {
+                if (mx0 >= btn.x0 && mx0 < btn.x1 && my0 >= btn.y0 && my0 < btn.y1) {
+                    String key = SETTING_KEYS[-5000 - btn.index];
+                    boolean on = ModSettings.get().toggle(key);
+                    if (key.equals("highContrast")) UiTheme.highContrastMode = on;
+                    flash(SETTING_LABELS[-5000 - btn.index] + ": " + (on ? "ON" : "OFF"));
+                    Log.d("[WorldMap][settings] " + key + " -> " + on);
+                    return true;
+                }
+            }
+            return true;
+        }
         Log.d("[WorldMap][mouse] clicked button=" + event.button()
                 + " at " + (int) event.x() + "," + (int) event.y()
                 + " dragging=" + dragging);
@@ -2681,6 +2767,12 @@ public class MapScreen extends Screen {
         int sidebarBottom2 = Math.min(uiSidebarBottom, sh2 - 24);
         if (mouseX >= uiSidebarX && mouseX < uiSidebarRight
                 && mouseY >= uiSidebarY && mouseY < sidebarBottom2) {
+            // Settings gear (brand band)
+            if (settingsBtnX >= 0 && mouseX >= settingsBtnX && mouseX < settingsBtnX + settingsBtnW
+                    && mouseY >= settingsBtnY && mouseY < settingsBtnY + settingsBtnH) {
+                settingsOpen = true;
+                return true;
+            }
             // Tabs
             for (var btn : tabButtons) {
                 if (mouseX >= btn.x0 && mouseX < btn.x1 && mouseY >= btn.y0 && mouseY < btn.y1) {

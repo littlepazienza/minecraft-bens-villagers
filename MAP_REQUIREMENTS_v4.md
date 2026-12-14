@@ -472,3 +472,10 @@ client-local names file.
   regions, name-only); far zoom keeps clean village dot + name.
   (5) Map-plane UX: north arrow + scale bar furniture, hover tooltip for
   in-scope POIs, click-empty deselects.
+- **1.0.0 foundation (2026-12-14, user direction):** `UX_DESIGN.md` is now the
+  UX/design-system source of truth (principles, user stories, UX cards,
+  accessibility matrix, display contract, honest debt list). Shipped with it:
+  `ModSettings` (persisted client settings: hints/groupLabels/hoverTooltips/
+  highContrast/largeText, tolerant load, auto-save) + in-game Settings panel
+  (gear button in brand band; UiTheme contrast accessors; large-text scale
+  factor wired into sidebar text). 95 tests.

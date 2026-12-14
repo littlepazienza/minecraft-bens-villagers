@@ -34,6 +34,14 @@ public class BensVillagersMod implements ClientModInitializer {
     public static volatile long ackUntil = 0;
 
     public void onInitializeClient() {
+        // Client display settings (hints/labels/tooltips/contrast/text size).
+        // Loaded before any screen exists; failures fall back to defaults.
+        try {
+            ModSettings.get().load();
+            bensvillagers.ui.UiTheme.highContrastMode = ModSettings.get().highContrast();
+        } catch (Throwable t) {
+            Log.eventError("[settings] load failed; defaults apply", t);
+        }
         // Register custom payload type so the client knows how to decode the server's map data
         MapNetworking.register();
 

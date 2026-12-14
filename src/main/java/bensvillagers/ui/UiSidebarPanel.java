@@ -14,11 +14,11 @@ public record UiSidebarPanel(int x, int y, int width, int height, int headerBand
 
     @Override
     public void render(MapCanvas canvas, Font font, boolean hovered) {
-        canvas.fill(x, y, x2(), y2(), UiTheme.PANEL_FILL_SOLID);
+        canvas.fill(x, y, x2(), y2(), UiTheme.panelFillSolid());
         if (headerBand > 0) {
             canvas.fill(x + 2, y + 2, x2() - 2, y + headerBand, UiTheme.ROW_FILL_SELECTED);
         }
-        canvas.outline(x, y, x2(), y2(), UiTheme.PANEL_BORDER);
-        canvas.outline(x + 1, y + 1, x2() - 1, y2() - 1, UiTheme.PANEL_BORDER_DARK);
+        canvas.outline(x, y, x2(), y2(), UiTheme.panelBorder());
+        canvas.outline(x + 1, y + 1, x2() - 1, y2() - 1, UiTheme.panelBorderDark());
     }
 }

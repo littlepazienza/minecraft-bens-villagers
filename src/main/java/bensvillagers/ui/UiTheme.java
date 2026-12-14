@@ -48,6 +48,16 @@ public final class UiTheme {
     public static final int BORDER = 1;
     public static final int ROW_GAP = 3;
 
+    /** High-contrast accessibility mode (ModSettings): near-white panels,
+     *  black borders, saturated accent. Widgets must call the accessor
+     *  methods below instead of constants where contrast matters. */
+    public static volatile boolean highContrastMode = false;
+
+    public static int panelFill() { return highContrastMode ? 0xF2FFF6E0 : PANEL_FILL; }
+    public static int panelFillSolid() { return highContrastMode ? 0xFFFFF6E0 : PANEL_FILL_SOLID; }
+    public static int panelBorder() { return highContrastMode ? 0xFF000000 : PANEL_BORDER; }
+    public static int panelBorderDark() { return highContrastMode ? 0xFF000000 : PANEL_BORDER_DARK; }
+
     /** Button face color for a widget state. */
     public static int buttonFill(boolean hovered, boolean pressed) {
         if (pressed) return BUTTON_FILL_PRESSED;
@@ -56,6 +66,10 @@ public final class UiTheme {
 
     /** List-row face color for a widget state. */
     public static int rowFill(boolean hovered, boolean selected) {
+        if (highContrastMode) {
+            if (selected) return 0xFFFFC400;
+            return hovered ? 0xFFFFFFFF : 0xFFFFF2CC;
+        }
         if (selected) return ROW_FILL_SELECTED;
         return hovered ? ROW_FILL_HOVER : ROW_FILL;
     }
