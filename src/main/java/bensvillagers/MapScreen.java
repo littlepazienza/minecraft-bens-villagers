@@ -1833,7 +1833,7 @@ public class MapScreen extends Screen {
             canvas.text(clientFont(), "GROUP SELECTED", x + 6, y + 8, UiTheme.ACCENT_DARK, false);
             canvas.text(clientFont(), gname, x + 6, y + 20, UiTheme.TEXT_ON_PANEL, false);
             canvas.text(clientFont(), c.size() + " POI · " + c.beds() + "b " + c.jobs() + "j " + c.bells() + "bell",
-                    x + 6, y + 32, 0xFFCCCCCC, false);
+                    x + 6, y + 32, UiTheme.TEXT_ON_PANEL, false);
             canvas.text(clientFont(), "click group again to clear", x + 6, y + 44, UiTheme.TEXT_MUTED, false);
             int bx = popupBtnX(), by = popupBtnY();
             int bw = popupBtnW(), bh = popupBtnH();

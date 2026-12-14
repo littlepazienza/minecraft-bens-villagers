@@ -35,7 +35,7 @@ public final class UiTheme {
     public static final int ACCENT_DARK  = 0xFF8A6D1F;
     public static final int TEXT_ON_PANEL   = 0xFF2E2110; // dark ink on parchment
     public static final int TEXT_ON_BUTTON  = 0xFFF5EAD0; // cream on oak
-    public static final int TEXT_MUTED      = 0xFF7A6748;
+    public static final int TEXT_MUTED      = 0xFF5F4A2A; // deepened 2026-12-14: small muted text was too low-contrast on parchment
     public static final int TEXT_PLACEHOLDER = 0xFF9A8560;
     public static final int DANGER          = 0xFFB23B2E;
 
