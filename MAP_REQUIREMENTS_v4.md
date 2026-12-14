@@ -447,3 +447,9 @@ client-local names file.
   wordmark), `UiTab` switcher, Edit/"+ New area" as `UiButton`, group rows
   and villager cards as scale-aware `UiListRow`, status/legend in theme ink.
   Geometry, hit indices, and behavior unchanged. 88 tests.
+- **1.0.0 UI phase 3a (2026-12-14):** village-scope logic extracted from
+  MapScreen into pure-logic `VillageScope` (POI membership, strict-majority
+  region rule, admitted-region tracking), unit-tested headlessly
+  (`VillageScopeTest`). MapScreen delegates; behavior unchanged. Further
+  extraction (sidebar/popup renderers) deferred — risk/benefit drops once
+  widgets+theme+scope are out of the monolith.

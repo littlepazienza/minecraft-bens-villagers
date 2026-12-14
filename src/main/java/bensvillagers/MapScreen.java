@@ -79,10 +79,8 @@ public class MapScreen extends Screen {
     // groups (regions) are invisible and uneditable at every zoom: only the
     // current (pinned/anchored) village's contents can be seen or edited.
     // A region belongs to a village when a majority of its member POIs are
-    // that village's POIs. scopeVillageId = the in-scope village's computed id.
-    private int scopeVillageId = Integer.MIN_VALUE;
-    private java.util.Set<String> scopePoiKeys = java.util.Set.of();
-    private java.util.Set<java.util.UUID> scopeRegionIds = java.util.Set.of();
+    // that village's POIs. Logic lives in VillageScope (Phase 3 extraction).
+    private VillageScope scope = VillageScope.EMPTY;
     private long lastGTime = 0; // debounce G so key-repeat can't spam terrain rebuilds
 
     // ---- In-game naming input ----
@@ -950,20 +948,11 @@ public class MapScreen extends Screen {
      */
     private void refreshVillageScope(ClientMapData data) {
         ClientMapData.Village cur = currentVillage(data);
-        int id = cur != null ? cur.id() : Integer.MIN_VALUE;
-        if (id == scopeVillageId && (cur == null || scopePoiKeys.size() == cur.pois().size())) return;
-        scopeVillageId = id;
-        if (cur == null) {
-            // No settled current village yet (Loading): nothing is in scope.
-            scopePoiKeys = java.util.Set.of();
-            scopeRegionIds = java.util.Set.of();
-        } else {
-            java.util.Set<String> keys = new java.util.HashSet<>();
-            for (var poi : cur.pois()) keys.add(VillageStore.poiKey(poi.type(), poi.x(), poi.z()));
-            scopePoiKeys = keys;
-            // Region membership needs members; regionsView is rebuilt below,
-            // so membership is (re)derived there via regionInScope().
-        }
+        int id = cur != null ? cur.id() : VillageScope.NO_VILLAGE;
+        if (id == scope.villageId() && (cur == null || scope.poiCount() == cur.pois().size())) return;
+        // Region membership needs members; regionsView is rebuilt below,
+        // so membership is (re)derived there via regionInScope().
+        scope = cur == null ? VillageScope.EMPTY : VillageScope.of(id, cur.pois());
         selectedPoiIndex = -1;
         selectedVillagerIndex = -1;
         selectedRegionIndex = -1;
@@ -971,21 +960,17 @@ public class MapScreen extends Screen {
         editingRegionId = null;
         overlayBaked = false; // force overlay rebake under the new scope
         Log.event("[WorldMap][scope] village scope -> id=" + id
-                + " pois=" + scopePoiKeys.size());
+                + " pois=" + scope.poiCount());
     }
 
     /** True when this POI belongs to the current (in-scope) village. */
     private boolean poiInScope(MapPayload.PoiRecord poi) {
-        return scopeVillageId != Integer.MIN_VALUE
-                && scopePoiKeys.contains(VillageStore.poiKey(poi.type(), poi.x(), poi.z()));
+        return scope.containsPoi(poi);
     }
 
     /** True when a majority of the region's member POIs are in-scope. */
     private boolean regionInScope(RegionView rv) {
-        if (scopeVillageId == Integer.MIN_VALUE || rv.members.isEmpty()) return false;
-        int inside = 0;
-        for (var m : rv.members) if (poiInScope(m)) inside++;
-        return inside * 2 > rv.members.size();
+        return scope.regionInScope(rv.members);
     }
 
     private void rebuildRegions(ClientMapData data) {
@@ -996,7 +981,7 @@ public class MapScreen extends Screen {
         // region record changing — omitting it left the Areas list stale after
         // a split (groups not shown for the new half) and a merge (groups not
         // dynamically restored). Found 2026-12-13 by user question.
-        long hash = 1469598103934665603L ^ (scopeVillageId * 1099511628211L);
+        long hash = 1469598103934665603L ^ (scope.villageId() * 1099511628211L);
         for (RegionRecord r : data.regionRecords.values()) {
             hash = hash * 1099511628211L
                     ^ r.id().hashCode()
@@ -1007,7 +992,7 @@ public class MapScreen extends Screen {
         if (hash == regionsViewDataHash && !regionsView.isEmpty()) return;
         regionsViewDataHash = hash;
         regionsView.clear();
-        scopeRegionIds = new java.util.HashSet<>();
+        scope.clearRegions();
 
         // Order regions deterministically (by name then center) so the Villages tab
         // and index-based selection stay consistent across payloads.
@@ -1034,7 +1019,7 @@ public class MapScreen extends Screen {
             RegionView rv = new RegionView(reg, members, beds, jobs, bells);
             if (regionInScope(rv)) {
                 regionsView.add(rv);
-                scopeRegionIds.add(reg.id());
+                scope.noteRegionAdmitted(reg.id());
             }
         }
     }
@@ -1543,7 +1528,7 @@ public class MapScreen extends Screen {
             for (int vi = 0; vi < data.villagers.size(); vi++) {
                 var v = data.villagers.get(vi);
                 // Village scope: villager dots only for the current village.
-                if (scopeVillageId != Integer.MIN_VALUE
+                if (scope.hasVillage()
                         && !villagersToShow(data).contains(v)) continue;
                 int sx = apply(wx, v.x()), sy = apply(wz, v.z());
                 if (sx < mapLeft - 10 || sx > mapRight + 10 || sy < mapTop - 10 || sy > mapBottom + 10) continue;
@@ -2545,7 +2530,7 @@ public class MapScreen extends Screen {
             }
             // Region move mode: this click recenters the armed region to the world
             // position under the cursor, then exits move mode.
-            if (editingRegionId != null && !scopeRegionIds.contains(editingRegionId)) {
+            if (editingRegionId != null && !scope.admitsRegion(editingRegionId)) {
                 // Scope changed under the armed move: refuse, never edit a
                 // group from another village.
                 editingRegionId = null;
