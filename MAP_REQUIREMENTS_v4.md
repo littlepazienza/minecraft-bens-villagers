@@ -442,3 +442,8 @@ client-local names file.
   5. First-run hint card (pan/zoom/select/rename keys), auto-hides on first
      selection, H toggles.
   6. Status counts scoped to "This village —" (were world-wide totals).
+- **1.0.0 UI phase 2 (2026-12-14):** sidebar fully on the toolkit — parchment
+  `UiSidebarPanel` with brand band (procedural bell glyph via `UiIcons` +
+  wordmark), `UiTab` switcher, Edit/"+ New area" as `UiButton`, group rows
+  and villager cards as scale-aware `UiListRow`, status/legend in theme ink.
+  Geometry, hit indices, and behavior unchanged. 88 tests.

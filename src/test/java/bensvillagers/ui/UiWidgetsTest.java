@@ -96,4 +96,37 @@ class UiWidgetsTest {
         assertEquals(20, UiTheme.BUTTON_HEIGHT);
         assertEquals(18, UiTheme.FIELD_HEIGHT);
     }
+
+    @Test
+    void tabActiveUsesAccentUnderline() {
+        var c = new RecordingCanvas();
+        new UiTab(0, 0, 100, 16, "Areas", true).render(c, null, false);
+        assertTrue(c.filledWith(UiTheme.ROW_FILL_SELECTED));
+        assertTrue(c.filledWith(UiTheme.ACCENT));
+        var idle = new RecordingCanvas();
+        new UiTab(0, 0, 100, 16, "Villagers", false).render(idle, null, false);
+        assertTrue(idle.filledWith(UiTheme.ROW_FILL));
+        assertFalse(idle.filledWith(UiTheme.ACCENT));
+    }
+
+    @Test
+    void sidebarPanelIsOpaqueParchmentWithHeaderBand() {
+        var c = new RecordingCanvas();
+        new UiSidebarPanel(0, 0, 260, 400, 16).render(c, null, false);
+        assertTrue(c.filledWith(UiTheme.PANEL_FILL_SOLID));
+        assertTrue(c.filledWith(UiTheme.ROW_FILL_SELECTED)); // header band
+        assertTrue(c.outlinedWith(UiTheme.PANEL_BORDER_DARK));
+    }
+
+    @Test
+    void iconsDrawIntoTheirBox() {
+        var c = new RecordingCanvas();
+        UiIcons.drawBell(c, 10, 10, 16, UiTheme.PANEL_BORDER_DARK);
+        UiIcons.drawPin(c, 40, 10, 16, UiTheme.DANGER);
+        UiIcons.drawBed(c, 70, 10, 16, UiTheme.PANEL_BORDER_DARK);
+        UiIcons.drawHammer(c, 100, 10, 16, UiTheme.PANEL_BORDER_DARK);
+        assertFalse(c.fills.isEmpty());
+        assertTrue(c.filledWith(UiTheme.PANEL_BORDER_DARK));
+        assertTrue(c.filledWith(UiTheme.DANGER));
+    }
 }

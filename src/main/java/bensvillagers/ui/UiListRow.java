@@ -7,14 +7,19 @@ import net.minecraft.client.gui.Font;
  * Sidebar list-row archetype (villager cards, group rows): parchment-toned
  * row with hover/selected states from the theme; selected rows get the gold
  * leading edge + accent border that the map's selection language already uses.
- * Two text lines: {@code primary} (name) and optional {@code secondary} (meta).
+ * Two text lines: {@code primary} (name) and optional {@code secondary} (meta),
+ * drawn at {@code textScale} so rows shrink with uiScale on small displays.
  */
 public record UiListRow(int x, int y, int width, int height,
-                        String primary, String secondary, boolean selected)
+                        String primary, String secondary, boolean selected, float textScale)
         implements UiWidget {
 
     public UiListRow(int x, int y, int width, int height, String primary, String secondary) {
-        this(x, y, width, height, primary, secondary, false);
+        this(x, y, width, height, primary, secondary, false, 1f);
+    }
+
+    public UiListRow(int x, int y, int width, int height, String primary, String secondary, boolean selected) {
+        this(x, y, width, height, primary, secondary, selected, 1f);
     }
 
     @Override
@@ -28,10 +33,10 @@ public record UiListRow(int x, int y, int width, int height,
         }
         if (font == null) return;
         int tx = x + UiTheme.PAD_MD;
-        canvas.text(font, primary == null ? "" : primary, tx, y + UiTheme.PAD_SM,
-                UiTheme.TEXT_ON_PANEL, false);
+        canvas.textScaled(font, primary == null ? "" : primary, tx, y + UiTheme.PAD_SM,
+                UiTheme.TEXT_ON_PANEL, false, textScale);
         if (secondary != null && !secondary.isEmpty()) {
-            canvas.text(font, secondary, tx, y + height - 10, UiTheme.TEXT_MUTED, false);
+            canvas.textScaled(font, secondary, tx, y + height - 10, UiTheme.TEXT_MUTED, false, textScale);
         }
     }
 }

@@ -1,6 +1,10 @@
 package bensvillagers;
 
 import bensvillagers.ui.UiButton;
+import bensvillagers.ui.UiIcons;
+import bensvillagers.ui.UiListRow;
+import bensvillagers.ui.UiSidebarPanel;
+import bensvillagers.ui.UiTab;
 import bensvillagers.ui.UiPanel;
 import bensvillagers.ui.UiTextField;
 import bensvillagers.ui.UiTheme;
@@ -1051,11 +1055,15 @@ public class MapScreen extends Screen {
         listButtons.clear();
         int sy = sidebarY;
         int sidebarBottom = Math.min(uiSidebarBottom, screenH - 24);
-        // Sidebar background
-        canvas.fill(sidebarX - 2, sidebarY - 2, sidebarX + sidebarW + 2, sidebarBottom + 2, 0x921E1F22);
-        canvas.outline(sidebarX, sidebarY, sidebarX + sidebarW, sidebarBottom, 0xFF111111);
+        // Sidebar backdrop: parchment panel archetype (1.0.0 warm theme).
+        new UiSidebarPanel(sidebarX - 2, sidebarY - 2, sidebarW + 4, sidebarBottom - sidebarY + 4,
+                Math.max(8, Math.round(14 * uiScale)))
+                .render(canvas, clientFont(), false);
 
-        sidebarText(canvas, "⛏ Bens Villagers", sidebarX + 6, sy, 0xFFFFD447, false);
+        // Brand header: bell glyph + wordmark on the darker band.
+        int brandIcon = Math.max(10, Math.round(12 * uiScale));
+        UiIcons.drawBell(canvas, sidebarX + 6, sy + 1, brandIcon, UiTheme.PANEL_BORDER_DARK);
+        sidebarText(canvas, "Bens Villagers", sidebarX + 6 + brandIcon + 4, sy, UiTheme.TEXT_ON_BUTTON, false);
         sy += Math.max(8, Math.round(16 * uiScale));
 
         // ---- Village name header (visible on BOTH tabs; Edit opens naming) ----
@@ -1069,8 +1077,8 @@ public class MapScreen extends Screen {
             // acceptable intermediate state).
             int headerTextOff0 = Math.max(2, Math.round(3 * uiScale));
             int labelW0 = Math.max(12, Math.round(38 * uiScale));
-            sidebarText(canvas, "Village:", sidebarX + 6, sy + headerTextOff0, 0xFFCCCCCC, false);
-            sidebarText(canvas, "Loading…", sidebarX + 6 + labelW0, sy + headerTextOff0, 0xFF888888, false);
+            sidebarText(canvas, "Village:", sidebarX + 6, sy + headerTextOff0, UiTheme.TEXT_MUTED, false);
+            sidebarText(canvas, "Loading…", sidebarX + 6 + labelW0, sy + headerTextOff0, UiTheme.TEXT_MUTED, false);
             vilEditVisible = false;
             headerH = Math.max(10, Math.round(18 * uiScale));
         } else if (headerVillage != null) {
@@ -1086,9 +1094,9 @@ public class MapScreen extends Screen {
             // past the sidebar edge / off-screen on small displays, where it couldn't be
             // clicked.
             int labelW = Math.max(12, Math.round(38 * uiScale)); // "Village:" reserve
-            sidebarText(canvas, "Village:", sidebarX + 6, sy + headerTextOff, 0xFFCCCCCC, false);
+            sidebarText(canvas, "Village:", sidebarX + 6, sy + headerTextOff, UiTheme.TEXT_MUTED, false);
             int nameX = sidebarX + 6 + labelW;
-            sidebarText(canvas, vname, nameX, sy + headerTextOff, 0xFFFFD447, false);
+            sidebarText(canvas, vname, nameX, sy + headerTextOff, UiTheme.TEXT_ON_PANEL, false);
             int namePx = Math.round(f.width(vname) * uiScale); // scaled name width
             int ew = Math.max(18, Math.round(40 * uiScale));
             int eh = Math.max(10, Math.round(12 * uiScale));
@@ -1099,10 +1107,7 @@ public class MapScreen extends Screen {
             if (ex > maxEx) ex = maxEx;
             boolean veHover = hoverMouseX >= ex && hoverMouseX < ex + ew
                     && hoverMouseY >= ey && hoverMouseY < ey + eh;
-            canvas.fill(ex, ey, ex + ew, ey + eh, veHover ? 0xFF6A5A28 : 0xFF4A4218);
-            canvas.outline(ex, ey, ex + ew, ey + eh, 0xFFFFD447);
-            sidebarText(canvas, "Edit", ex + Math.max(2, Math.round(3 * uiScale)),
-                    ey + Math.max(1, Math.round(2 * uiScale)), veHover ? 0xFFFFFFFF : 0xFFFFD447, false);
+            new UiButton(ex, ey, ew, eh, "Edit").render(canvas, clientFont(), veHover);
             veX = ex; veY = ey; veW = ew; veH = eh; veVillageIdx = vi;
             vilEditVisible = true;
             headerH = Math.max(10, Math.round(18 * uiScale));
@@ -1122,12 +1127,7 @@ public class MapScreen extends Screen {
             // Hover state for inactive tabs
             boolean thover = !active && hoverMouseX >= tx && hoverMouseX < tx + tabW
                     && hoverMouseY >= sy && hoverMouseY < sy + tabH;
-            int tcolor = active ? 0xFF333333 : (thover ? 0xFF3A3A3A : 0xFF2A2A2A);
-            int ttext = active ? 0xFFFFD447 : (thover ? 0xFFFFFFFF : 0xFFCCCCCC);
-            int tborder = active ? 0xFFFFD447 : (thover ? 0xFF888888 : 0xFF222222);
-            canvas.fill(tx, sy, tx + tabW, sy + tabH, tcolor);
-            canvas.outline(tx, sy, tx + tabW, sy + tabH, tborder);
-            sidebarText(canvas, tabLabels[t], tx + 4, sy + 4, ttext, false);
+            new UiTab(tx, sy, tabW, tabH, tabLabels[t], active).render(canvas, clientFont(), thover);
             tabButtons.add(new PoiButton(tx, sy, tx + tabW, sy + tabH, -100 - t, null));
         }
         sy += tabH + tabGap + Math.max(2, Math.round(6 * uiScale));
@@ -1178,11 +1178,11 @@ public class MapScreen extends Screen {
         int statusBottom = (int) (sy + statusTitleH + statusLineH * 3 + Math.round(8 * uiScale));
         boolean drawStatus = statusBottom <= legendTop - Math.round(4 * uiScale);
         if (drawStatus) {
-        sidebarText(canvas, "STATUS", sidebarX + 6, sy, 0xFFFFD447, false);
+        sidebarText(canvas, "STATUS", sidebarX + 6, sy, UiTheme.ACCENT_DARK, false);
         sy += statusTitleH;
         String groupStatus = data.numGroups == 1 ? "✔ ALL CONNECTED" : "✖ " + data.numGroups + " GROUPS";
         sidebarText(canvas, groupStatus,
-                sidebarX + 6, sy, data.numGroups == 1 ? 0xFF7CFC5A : 0xFFff6b5a, false);
+                sidebarX + 6, sy, data.numGroups == 1 ? 0xFF3E7A1E : UiTheme.DANGER, false);
         sy += statusLineH;
         // Villager count: only the current village (the one the map is centered on),
         // not a server-wide total that spans villages the player isn't looking at.
@@ -1193,11 +1193,11 @@ public class MapScreen extends Screen {
         sidebarText(canvas, (curV != null ? "This village — Beds: " : "Beds: ") + scopedCounts[0]
                 + "  Jobs: " + scopedCounts[1] + "  Bells: " + scopedCounts[2]
                 + "  Villagers: " + curVilCount,
-                sidebarX + 6, sy, 0xFFFFFFFF, false);
+                sidebarX + 6, sy, UiTheme.TEXT_ON_PANEL, false);
         sy += statusLineH;
         if (!data.deadEnds.isEmpty()) {
             String de = "Dead ends: " + String.join(", ", data.deadEnds);
-            sidebarText(canvas, de, sidebarX + 6, sy, 0xFFffd447, false);
+            sidebarText(canvas, de, sidebarX + 6, sy, UiTheme.DANGER, false);
             sy += statusLineH;
         }
         sy += Math.round(4 * uiScale);
@@ -1221,7 +1221,7 @@ public class MapScreen extends Screen {
         // legendTop was computed earlier as sidebarBottom - legendTotal; draw the legend
         // inside that pinned zone: title line at legendTop, entries from legendTop+10.
         int ly = legendTop;
-        sidebarText(canvas, "LEGEND", sidebarX + 6, ly, 0xFFFFD447, false);
+        sidebarText(canvas, "LEGEND", sidebarX + 6, ly, UiTheme.ACCENT_DARK, false);
         ly += legendLineH;
         int maxLegendLines = Math.max(1, (sidebarBottom - ly) / legendLineH);
         int maxLegendScroll = Math.max(0, legendEntries.size() - maxLegendLines);
@@ -1241,11 +1241,11 @@ public class MapScreen extends Screen {
             } else {
                 drawLegendSwatch(canvas, sidebarX + 6, lyy, e.color());
             }
-            sidebarText(canvas, e.label(), sidebarX + 20, lyy + 3, 0xFFFFFFFF, false);
+            sidebarText(canvas, e.label(), sidebarX + 20, lyy + 3, UiTheme.TEXT_ON_PANEL, false);
         }
         if (legendEntries.size() > maxLegendLines) {
             sidebarText(canvas, "↓ scroll (" + (legendEntries.size() - maxLegendLines) + " more)",
-                    sidebarX + 6, sidebarBottom - 4, 0xFFAAAAAA, false);
+                    sidebarX + 6, sidebarBottom - 4, UiTheme.TEXT_MUTED, false);
         }
     }
 
@@ -1322,10 +1322,11 @@ public class MapScreen extends Screen {
         int addBtnX = sidebarX + 6;
         int addBtnY = sy;
         int addBtnW = btnMaxW;
-        canvas.fill(addBtnX, addBtnY, addBtnX + addBtnW, addBtnY + btnH, 0xFF4A4218);
-        canvas.outline(addBtnX, addBtnY, addBtnX + addBtnW, addBtnY + btnH, 0xFFFFD447);
-        sidebarText(canvas, placingNewArea ? "Click the map to place… (Esc cancels)" : "+ New area here",
-                addBtnX + 4, addBtnY + textOff1, 0xFFFFFFFF, false);
+        boolean addHover = hoverMouseX >= addBtnX && hoverMouseX < addBtnX + addBtnW
+                && hoverMouseY >= addBtnY && hoverMouseY < addBtnY + btnH;
+        new UiButton(addBtnX, addBtnY, addBtnW, btnH,
+                placingNewArea ? "Click the map to place… (Esc cancels)" : "+ New area here")
+                .render(canvas, clientFont(), addHover);
         listButtons.add(new PoiButton(addBtnX, addBtnY, addBtnX + addBtnW, addBtnY + btnH, -30000, null));
         sy += btnH + btnGap;
         int rendered = 0;
@@ -1348,15 +1349,7 @@ public class MapScreen extends Screen {
             int by = sy;
             boolean hover = hoveredButton == ci;
             boolean selected = selectedRegionIndex == ci;
-            int fillColor = selected ? 0xFF4A4218 : (hover ? 0xFF444444 : 0xFF333333);
-            int outlineColor = selected ? 0xFFFFD447 : (hover ? 0xFFFFD447 : 0xFF222222);
-            canvas.fill(bx, by, bx + w, by + btnH, fillColor);
-            canvas.outline(bx, by, bx + w, by + btnH, outlineColor);
-            if (selected) {
-                canvas.outline(bx - 1, by - 1, bx + w + 1, by + btnH + 1, 0xFFFFD447);
-            }
-            sidebarText(canvas, name, bx + 4, by + textOff1, selected ? 0xFFFFD447 : 0xFFFFFFFF, false);
-            sidebarText(canvas, meta, bx + 4, by + textOff2, 0xFF888888, false);
+            new UiListRow(bx, by, w, btnH, name, meta, selected, sidebarTextScale).render(canvas, clientFont(), hover);
             // Group buttons use index offset -20000 (distinct from POI ≥0 and villager -1000-i).
             // The index is ci — an index into regionsView — so click handling stays consistent.
             listButtons.add(new PoiButton(bx, by, bx + w, by + btnH, -20000 - ci, null));
@@ -1376,8 +1369,8 @@ public class MapScreen extends Screen {
             int trackHeight = trackBottom - trackTop;
             int thumbHeight = Math.max(6, trackHeight * visible / Math.max(1, inRadiusCount));
             int thumbTop = trackTop + (int) ((trackHeight - thumbHeight) * ((double) listStartIndex / Math.max(1, inRadiusCount - visible)));
-            canvas.fill(trackX, trackTop, trackX + 2, trackBottom, 0xFF333333); // track
-            canvas.fill(trackX, thumbTop, trackX + 2, thumbTop + thumbHeight, 0xFF888888); // thumb
+            canvas.fill(trackX, trackTop, trackX + 2, trackBottom, UiTheme.ROW_FILL); // track
+            canvas.fill(trackX, thumbTop, trackX + 2, thumbTop + thumbHeight, UiTheme.ACCENT_DARK); // thumb
         }
         return sy;
     }
@@ -1424,20 +1417,8 @@ public class MapScreen extends Screen {
             int hoverW = Math.min(cardW, contentW);
             boolean hover = !selected && hoverMouseX >= bx && hoverMouseX < bx + hoverW
                     && hoverMouseY >= by && hoverMouseY < by + cardH;
-            if (selected) {
-                canvas.fill(bx, by, bx + hoverW, by + cardH, 0xFF4A4218);
-                canvas.fill(bx, by, bx + 4, by + cardH, 0xFFFFD447); // gold leading edge (HTML .v-card.selected)
-                canvas.outline(bx, by, bx + hoverW, by + cardH, 0xFFFFD447); // yellow bevel on selected
-                canvas.outline(bx - 1, by - 1, bx + hoverW + 1, by + cardH + 1, 0xFFFFD447);
-            } else if (hover) {
-                canvas.fill(bx, by, bx + hoverW, by + cardH, 0xFF444444);
-                canvas.outline(bx, by, bx + hoverW, by + cardH, 0xFF666666);
-            } else {
-                canvas.fill(bx, by, bx + hoverW, by + cardH, 0xFF333333);
-                canvas.outline(bx, by, bx + hoverW, by + cardH, 0xFF222222);
-            }
-            sidebarText(canvas, text1, bx + 8, by + textOff1, selected ? 0xFFFFD447 : (hover ? 0xFFFFFFFF : 0xFFCCCCCC), false);
-            sidebarText(canvas, text2, bx + 8, by + textOff2, 0xFFD4D4FF, false);
+            new UiListRow(bx, by, hoverW, cardH, text1, text2, selected, sidebarTextScale)
+                    .render(canvas, clientFont(), hover);
             listButtons.add(new PoiButton(bx, by, bx + hoverW, by + cardH, -1000 - i, null));
             sy += cardH + cardGap;
         }
@@ -1450,8 +1431,8 @@ public class MapScreen extends Screen {
             int trackHeight = trackBottom - trackTop;
             int thumbHeight = Math.max(6, trackHeight * visible / Math.max(1, totalVills));
             int thumbTop = trackTop + (int) ((trackHeight - thumbHeight) * ((double) listStartIndex / Math.max(1, totalVills - visible)));
-            canvas.fill(trackX, trackTop, trackX + 2, trackBottom, 0xFF333333); // track
-            canvas.fill(trackX, thumbTop, trackX + 2, thumbTop + thumbHeight, 0xFF888888); // thumb
+            canvas.fill(trackX, trackTop, trackX + 2, trackBottom, UiTheme.ROW_FILL); // track
+            canvas.fill(trackX, thumbTop, trackX + 2, thumbTop + thumbHeight, UiTheme.ACCENT_DARK); // thumb
         }
         return sy;
     }
