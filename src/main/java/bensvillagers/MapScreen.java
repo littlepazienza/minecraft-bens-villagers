@@ -429,7 +429,7 @@ public class MapScreen extends Screen {
         // gray background on the edges.
         // Village scope first: terrain overlays and sidebar both filter by it.
         refreshVillageScope(BensVillagersMod.CLIENT_DATA);
-        canvas.fill(mapLeft, mapTop, mapRight, mapBottom, 0xFF2A2A2A);
+        canvas.fill(mapLeft, mapTop, mapRight, mapBottom, 0xFF17120E); // telescope barrel darkness
         renderTerrain(canvas, mapLeft, mapTop, mapRight, mapBottom, wx, wz, scale, client);
 
         // ================= GRID LINES + X/Z AXIS LABELS =================
@@ -1084,55 +1084,9 @@ public class MapScreen extends Screen {
         }
         sy += Math.max(8, Math.round(16 * uiScale));
 
-        // ---- Village name header (visible on BOTH tabs; Edit opens naming) ----
-        // Shows the selected village, else the first village, so village naming is
-        // always reachable regardless of which tab is open.
-        int headerH = 0;
-        ClientMapData.Village headerVillage = (!data.villages.isEmpty()) ? currentVillage(data) : null;
-        if (!data.villages.isEmpty() && headerVillage == null) {
-            // Village identity not settled yet: show Loading, NEVER a tentative
-            // name (requirement: no wrong name, ever — Loading is the only
-            // acceptable intermediate state).
-            int headerTextOff0 = Math.max(2, Math.round(3 * uiScale));
-            int labelW0 = Math.max(12, Math.round(38 * uiScale));
-            sidebarText(canvas, "Village:", sidebarX + 6, sy + headerTextOff0, UiTheme.TEXT_MUTED, false);
-            sidebarText(canvas, "Loading…", sidebarX + 6 + labelW0, sy + headerTextOff0, UiTheme.TEXT_MUTED, false);
-            vilEditVisible = false;
-            headerH = Math.max(10, Math.round(18 * uiScale));
-        } else if (headerVillage != null) {
-            ClientMapData.Village v = headerVillage;
-            int vi = data.villages.indexOf(v);
-            // LIVE name while editing this village, else committed name.
-            String vname = (namingMode && namingTargetKind == 1 && namingVillageId == v.id())
-                    ? nameBuffer : data.villageName(v);
-            Font f = clientFont();
-            int headerTextOff = Math.max(2, Math.round(3 * uiScale));
-            // All header geometry scales with uiScale so it stays inside the (possibly
-            // shrunken) sidebar and on-screen — unscaled offsets pushed the Edit button
-            // past the sidebar edge / off-screen on small displays, where it couldn't be
-            // clicked.
-            int labelW = Math.max(12, Math.round(38 * uiScale)); // "Village:" reserve
-            sidebarText(canvas, "Village:", sidebarX + 6, sy + headerTextOff, UiTheme.TEXT_MUTED, false);
-            int nameX = sidebarX + 6 + labelW;
-            sidebarText(canvas, vname, nameX, sy + headerTextOff, UiTheme.TEXT_ON_PANEL, false);
-            int namePx = Math.round(f.width(vname) * uiScale); // scaled name width
-            int ew = Math.max(18, Math.round(40 * uiScale));
-            int eh = Math.max(10, Math.round(12 * uiScale));
-            int ex = nameX + namePx + Math.max(4, Math.round(8 * uiScale));
-            int ey = sy + Math.max(0, Math.round(2 * uiScale));
-            // Clamp the Edit button to the sidebar's right edge so it is always reachable.
-            int maxEx = sidebarX + sidebarW - ew - 2;
-            if (ex > maxEx) ex = maxEx;
-            boolean veHover = hoverMouseX >= ex && hoverMouseX < ex + ew
-                    && hoverMouseY >= ey && hoverMouseY < ey + eh;
-            new UiButton(ex, ey, ew, eh, "Edit").render(canvas, clientFont(), veHover);
-            veX = ex; veY = ey; veW = ew; veH = eh; veVillageIdx = vi;
-            vilEditVisible = true;
-            headerH = Math.max(10, Math.round(18 * uiScale));
-        } else {
-            vilEditVisible = false;
-        }
-        sy += headerH;
+        // Village identity lives on the map nameplate (top-left village card,
+        // with the Edit button) — the sidebar no longer duplicates it
+        // (consolidated 2026-12-14 per user: one village card, one place).
 
         // ---- Tabs ----
         int tabH = Math.max(8, Math.round(14 * uiScale));
@@ -1942,13 +1896,21 @@ public class MapScreen extends Screen {
         int pad = Math.round(8 * uiScale);
         // --- Village nameplate (display-only; editing stays in the sidebar header) ---
         ClientMapData.Village cur = (data != null && !data.villages.isEmpty()) ? currentVillage(data) : null;
-        if (cur != null) {
-            String vname = data.villageName(cur);
-            String sub = cur.villagers().size() + " villagers · " + cur.beds() + "b " + cur.jobs() + "j " + cur.bells() + " bell";
+        {
+            // The village card: bell glyph, name (or Loading… until settled —
+            // never a guessed name), villager count, and the Edit button.
+            boolean settled = cur != null;
+            String vname = settled ? data.villageName(cur) : "Loading…";
+            String sub = settled ? cur.villagers().size() + " villagers · " + cur.pois().size() + " POI"
+                    : "settling village identity…";
+            if (namingMode && namingTargetKind == 1 && settled && namingVillageId == cur.id()) vname = nameBuffer;
+            int editW = settled ? Math.max(26, Math.round(40 * uiScale)) : 0;
             int tw = Math.max(clientFont().width(vname), clientFont().width(sub));
-            int pw = tw + Math.round(30 * uiScale);
+            int pw = tw + Math.round(28 * uiScale) + editW + Math.round(14 * uiScale);
             int ph = Math.round(30 * uiScale);
             int px = mapLeft + pad, py = mapTop + pad;
+            // Keep the card inside the lens area on narrow panels.
+            pw = Math.min(pw, mapRight - mapLeft - pad * 2);
             canvas.fill(px + 2, py + 2, px + pw + 2, py + ph + 2, 0x66000000);
             new UiPanel(px, py, pw, ph).render(canvas, clientFont(), false);
             int icon = Math.max(12, Math.round(16 * uiScale));
@@ -1957,6 +1919,38 @@ public class MapScreen extends Screen {
                     UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
             canvas.textScaled(clientFont(), sub, px + Math.round(28 * uiScale), py + Math.round(16 * uiScale),
                     UiTheme.TEXT_MUTED, false, sidebarTextScale);
+            if (settled) {
+                int eh = Math.max(10, Math.round(16 * uiScale));
+                int ex = px + pw - editW - Math.round(6 * uiScale);
+                int ey = py + (ph - eh) / 2;
+                boolean veHover = hoverMouseX >= ex && hoverMouseX < ex + editW
+                        && hoverMouseY >= ey && hoverMouseY < ey + eh;
+                new UiButton(ex, ey, editW, eh, "Edit").render(canvas, clientFont(), veHover);
+                veX = ex; veY = ey; veW = editW; veH = eh;
+                veVillageIdx = data.villages.indexOf(cur);
+                vilEditVisible = true;
+            } else {
+                vilEditVisible = false;
+            }
+        }
+        // --- Telescope bezel: brass rings + screws around the lens ---
+        {
+            int lensCx = (mapLeft + mapRight) / 2, lensCy = (mapTop + mapBottom) / 2;
+            int lensR = Math.min(mapRight - mapLeft, mapBottom - mapTop) / 2 - 6;
+            drawRing(canvas, lensCx, lensCy, lensR + 16, 0x33000000);
+            drawRing(canvas, lensCx, lensCy, lensR + 11, 0x55000000);
+            drawRing(canvas, lensCx, lensCy, lensR + 8, 0x77000000);
+            drawRing(canvas, lensCx, lensCy, lensR + 6, 0xFF3E2C14);
+            drawRing(canvas, lensCx, lensCy, lensR + 4, 0xFFC9A86A);
+            drawRing(canvas, lensCx, lensCy, lensR + 2, 0xFFE8D5AE);
+            drawRing(canvas, lensCx, lensCy, lensR - 1, 0x26FFFFFF);
+            for (int i = 0; i < 8; i++) {
+                double a = i * Math.PI / 4 + Math.PI / 8;
+                int sxp = lensCx + (int) Math.round(Math.cos(a) * (lensR + 4));
+                int syp = lensCy + (int) Math.round(Math.sin(a) * (lensR + 4));
+                drawFilledCircle(canvas, sxp, syp, 2, 0xFF6B4F2A);
+                canvas.fill(sxp - 1, syp - 1, sxp + 1, syp, 0xFFE8D5AE);
+            }
         }
         // --- Compass: ring + N tick, top-right ---
         int cr = Math.max(10, Math.round(14 * uiScale));
@@ -1972,6 +1966,9 @@ public class MapScreen extends Screen {
         int bwPx = Math.max(8, (int) Math.round(blocks * zoom));
         int bx1 = mapLeft + pad;
         int by2 = mapBottom - pad - Math.round(18 * uiScale);
+        if (selectedVillagerIndex >= 0 || selectedPoiIndex >= 0 || selectedRegionIndex >= 0) {
+            by2 -= Math.round(POPUP_H * uiScale) + Math.round(26 * uiScale); // clear the dock
+        }
         String label = blocks + " blocks";
         int lw = clientFont().width(label);
         int chipW = Math.max(bwPx, lw) + Math.round(12 * uiScale);
@@ -2088,7 +2085,7 @@ public class MapScreen extends Screen {
             String bedStr = hasBed ? prof + "'s bed" : "no bed";
             String jobStr = hasJob ? prof + "'s jobsite" : "no jobsite";
             canvas.text(clientFont(), bedStr + "   " + jobStr, x + 6, y + 32, UiTheme.TEXT_ON_PANEL, false);
-            canvas.text(clientFont(), "click villager again to clear", x + 6, y + 44, UiTheme.TEXT_MUTED, false);
+            canvas.text(clientFont(), "click again to clear", x + 6, y + 41, UiTheme.TEXT_MUTED, false);
             // Rename button: right side of the dock, vertically centered.
             int bw = popupBtnW(), bh = popupBtnH();
             int bx = x + w - bw - Math.round(8 * uiScale), by = y + (h - bh) / 2;
@@ -2106,7 +2103,7 @@ public class MapScreen extends Screen {
             canvas.text(clientFont(), gname, x + 6, y + 20, UiTheme.TEXT_ON_PANEL, false);
             canvas.text(clientFont(), c.size() + " POI · " + c.beds() + "b " + c.jobs() + "j " + c.bells() + "bell",
                     x + 6, y + 32, UiTheme.TEXT_ON_PANEL, false);
-            canvas.text(clientFont(), "click group again to clear", x + 6, y + 44, UiTheme.TEXT_MUTED, false);
+            canvas.text(clientFont(), "click again to clear", x + 6, y + 41, UiTheme.TEXT_MUTED, false);
             // Dock button row (bottom-right, left-to-right): Rename · Move · Delete.
             int bw = popupBtnW(), bh = popupBtnH();
             int gap = Math.round(4 * uiScale);

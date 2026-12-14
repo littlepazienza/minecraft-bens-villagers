@@ -491,3 +491,11 @@ client-local names file.
   (g) status counts as bed/hammer/bell icon chips; (h) search magnifier
   glyph. Bug fixes: filter Esc = clear+unfocus in ONE press (WASD restored
   immediately); hints card lifted clear of the scale bar.
+- **Village card consolidation (2026-12-14):** the map nameplate IS the
+  village card now — bell glyph, name/Loading, villagers+POI subtitle, and
+  the Edit button (same veX/veY hit fields, same naming flow). Sidebar's
+  duplicate village header removed. Telescope barrel: near-black surround,
+  brass bezel rings + screws + glass highlight around the lens. Dock text
+  de-conflicted from buttons (short hints, tighter lines); scale bar lifts
+  above the dock while a selection is open. Icons are procedural rect-drawn
+  glyphs in vanilla style — NOT Minecraft assets (documented honestly).
