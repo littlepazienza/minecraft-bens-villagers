@@ -24,11 +24,16 @@ class UiWidgetsTest {
         final List<int[]> fills = new ArrayList<>();
         final List<int[]> outlines = new ArrayList<>();
         final List<String> texts = new ArrayList<>(); // "x,y,text" per textScaled call
+        final List<String> blits = new ArrayList<>(); // "tex@dx,dy,dw,dh" per blitSub
         public void fill(int x1, int y1, int x2, int y2, int color) { fills.add(new int[]{x1, y1, x2, y2, color}); }
         public void outline(int x1, int y1, int x2, int y2, int color) { outlines.add(new int[]{x1, y1, x2, y2, color}); }
         public void text(Font f, String t, int x, int y, int c, boolean s) {}
         public void textScaled(Font f, String t, int x, int y, int c, boolean s, float sc) { texts.add(x + "," + y + "," + t); }
         public void blit(Identifier t, int l, int tp, int r, int b) {}
+        @Override public void blitSub(Identifier tex, int dx, int dy, int dw, int dh,
+                                      float u0, float v0, float u1, float v1) {
+            blits.add(tex + "@" + dx + "," + dy + "," + dw + "," + dh);
+        }
         boolean filledWith(int color) { return fills.stream().anyMatch(f -> f[4] == color); }
         boolean outlinedWith(int color) { return outlines.stream().anyMatch(o -> o[4] == color); }
     }
@@ -147,5 +152,30 @@ class UiWidgetsTest {
         assertEquals(1f, row.textScale());
         row.render(tall, null, false);
         assertTrue(tall.filledWith(UiTheme.ROW_FILL));
+    }
+
+    @Test
+    void vanillaPanelTilesFromRealTexture() {
+        var c = new RecordingCanvas();
+        new VanillaPanel(10, 10, 260, 180).render(c, null, false);
+        // 4 corners + 4 edges + 1 center = 9 tiles, all from the cartography sheet.
+        assertEquals(9, c.blits.size());
+        assertTrue(c.blits.stream().allMatch(b -> b.contains("cartography_table")));
+    }
+
+    @Test
+    void vanillaButtonUsesRealSpriteNineSlice() {
+        var c = new RecordingCanvas();
+        new VanillaButton(0, 0, 120, 20, "Rename").render(c, null, false);
+        assertEquals(9, c.blits.size());
+        assertTrue(c.blits.stream().allMatch(b -> b.contains("widget/button.png")));
+        // Hover swaps to the highlighted sprite, like vanilla buttons.
+        var h = new RecordingCanvas();
+        new VanillaButton(0, 0, 120, 20, "Rename").render(h, null, true);
+        assertTrue(h.blits.stream().allMatch(b -> b.contains("button_highlighted")));
+        // Danger keeps a filled field (no red vanilla sprite exists).
+        var d = new RecordingCanvas();
+        new VanillaButton(0, 0, 120, 20, "Delete", true).render(d, null, false);
+        assertTrue(d.filledWith(UiTheme.DANGER));
     }
 }

@@ -1,6 +1,7 @@
 package bensvillagers;
 
 import net.minecraft.client.gui.Font;
+import net.minecraft.resources.Identifier;
 
 /**
  * Thin render surface owned by this mod, decoupled from Minecraft's concrete
@@ -31,4 +32,16 @@ public interface MapCanvas {
      * blitted once per frame instead of hundreds of fill() calls.
      */
     void blit(net.minecraft.resources.Identifier texture, int left, int top, int right, int bottom);
+
+    /**
+     * Blit a sub-rectangle of a texture (UV fractions 0..1) into a screen rect.
+     * Vanilla container panels and button sprites are sub-rects/tiled pieces of
+     * 256px sheets — this is the primitive vanilla screen widgets are built on.
+     * Default (headless doubles) ignores UVs and delegates to {@link #blit} —
+     * headless tests verify widget geometry via fills/outlines, not pixels.
+     */
+    default void blitSub(Identifier texture, int destX, int destY, int destW, int destH,
+                         float u0, float v0, float u1, float v1) {
+        blit(texture, destX, destY, destX + destW, destY + destH);
+    }
 }

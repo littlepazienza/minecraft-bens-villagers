@@ -583,3 +583,14 @@ client-local names file.
   (persisted `legend` setting, same pattern as Settings). Gear glyph
   redrawn as cog (hub+teeth+hole). Hints default OFF (persisted setting;
   H toggles). 97 tests.
+- **Vanilla GUI overhaul (2026-12-15, user: follow crafting/cartography
+  suite):** chrome now uses MINECRAFT'S OWN assets — `VanillaPanel` nine-slice
+  tiles `textures/gui/container/cartography_table.png`; `VanillaButton`
+  nine-slices the real `widget/button` sprite (200x20, border 3; hover =
+  button_highlighted; danger stays red-filled as no red sprite exists).
+  `MapCanvas.blitSub` added (adapter verified against the working blit).
+  **GUI-scale rebase:** design constants re-based to GUI px (pane 390x300,
+  sidebar 195) so MC's GUI Scale setting sizes the whole HUD like every
+  container screen (previous hudScale derivation canceled itself: GUI
+  scale moved only text — user-verified). uiScale is now fit-only <=1;
+  sidebar bottom shares the pane bottom row. 99 tests.

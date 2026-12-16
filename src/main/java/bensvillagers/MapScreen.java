@@ -1,11 +1,10 @@
 package bensvillagers;
 
-import bensvillagers.ui.UiButton;
+import bensvillagers.ui.VanillaButton;
+import bensvillagers.ui.VanillaPanel;
 import bensvillagers.ui.UiIcons;
 import bensvillagers.ui.UiListRow;
-import bensvillagers.ui.UiSidebarPanel;
 import bensvillagers.ui.UiTab;
-import bensvillagers.ui.UiPanel;
 import bensvillagers.ui.UiTextField;
 import bensvillagers.ui.UiTheme;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -42,13 +41,13 @@ import java.util.UUID;
 public class MapScreen extends Screen {
 
     // ---- Fixed geometry (pixels) ----
-    private static final int PAD = 14;
-    private static final int PANEL_W = 520;
-    private static final int PANEL_H = 400;
-    private static final int GAP = 20; // gap between map panel edge and sidebar
+    private static final int PAD = 10; // GUI px (0.75x of old design units)
+    private static final int PANEL_W = 390; // GUI px
+    private static final int PANEL_H = 300; // GUI px
+    private static final int GAP = 15; // GUI px gap between map panel edge and sidebar
     private static final int SIDEBAR_X = 12;
-    private static final int SIDEBAR_Y = 12;
-    private static final int SIDEBAR_W = 260;
+    private static final int SIDEBAR_Y = 9; // GUI px
+    private static final int SIDEBAR_W = 195; // GUI px
     private static final int SIDEBAR_GAP = 10; // gap between sidebar and map content edge
 
     // ---- Map detail LOD thresholds (non-linear spread so details don't turn on while
@@ -343,19 +342,18 @@ public class MapScreen extends Screen {
         // Design size of the fixed map panel + right sidebar (panel + GAP + sidebar +
         // margins). On narrow/low screens this exceeds the viewport, so uiScale
         // shrinks the geometry so the sidebar always fits.
-        // HUD overhaul (2026-12-15): crafting-GUI composition. The map pane is
-        // CENTERED on screen; the sidebar is a toggleable side panel (like the
-        // recipe-book guide). Scale rides the vanilla GUI scale: guiScaleFactor
-        // converts between physical px and gui-scaled px, and our design units
-        // map 1:1.333 to gui px (PANEL_W 520 design = 390 gui px at scale 1),
-        // then uiScale (fit clamp) shrinks only when the window truly can't fit.
-        float guiScaleFactor = (float) client.getWindow().getWidth()
-                / (float) Math.max(1, client.getWindow().getGuiScaledHeight() == 0 ? 1 : client.getWindow().getGuiScaledWidth());
-        float hudScale = guiScaleFactor / 1.333f;
-        int designW = PANEL_W + GAP + SIDEBAR_W;
-        int designH = Math.max(PANEL_H, 400);
-        uiScale = Math.min(1.0f, hudScale);
-        uiScale = Math.min(uiScale, Math.max(0.15f,
+        // HUD overhaul (2026-12-15): crafting-GUI composition in GUI PIXELS.
+        // Vanilla container screens blit 176x166 GUI px and let the player's
+        // GUI Scale transform size them physically; our design constants are
+        // GUI px too (PANEL_W 390 = crafting 176 scaled up for a map), and
+        // screenW/screenH are already gui-scaled — so changing MC's GUI Scale
+        // setting sizes the whole HUD exactly like every other screen. The
+        // earlier hudScale derivation canceled itself out (user-verified:
+        // GUI scale moved only text). uiScale below is FIT-ONLY: shrink when
+        // the window can't hold pane+sidebar, never grow past 1.
+        int designW = PANEL_W + (sidebarOpen ? GAP + SIDEBAR_W : 0);
+        int designH = Math.max(PANEL_H, 300);
+        uiScale = Math.min(1.0f, Math.max(0.15f,
                 Math.min((float) screenW / designW, (float) screenH / designH)));
         if (sidebarOpen) {
             float sidebarFitScale = (float) (screenW - PAD * 2 - GAP) / (PANEL_W + GAP + SIDEBAR_W);
@@ -372,7 +370,7 @@ public class MapScreen extends Screen {
         uiSidebarRight = uiSidebarX + Math.round(SIDEBAR_W * uiScale);
         uiSidebarW = uiSidebarRight - uiSidebarX;
         uiSidebarY = uiTop + Math.round(Math.max(0, SIDEBAR_Y - PAD) * uiScale);
-        uiSidebarBottom = uiSidebarY + Math.round(400 * uiScale);
+        uiSidebarBottom = uiTop + Math.round(PANEL_H * uiScale); // share the pane's bottom row exactly
         sidebarTextScale = uiScale * sidebarFontScale * ModSettings.get().textScaleFactor();
         // Map panel bounds (scaled).
         int mapLeft = uiLeft;
@@ -457,9 +455,9 @@ public class MapScreen extends Screen {
         {
             int fx = mapLeft - Math.round(3 * uiScale), fy = mapTop - Math.round(3 * uiScale);
             int fw = (mapRight - mapLeft) + Math.round(6 * uiScale), fh = (mapBottom - mapTop) + Math.round(6 * uiScale);
-            canvas.fill(fx, fy, fx + fw, fy + fh, UiTheme.panelFillSolid());
-            canvas.outline(fx, fy, fx + fw, fy + fh, UiTheme.panelBorder());
-            canvas.outline(fx + 1, fy + 1, fx + fw - 1, fy + fh - 1, UiTheme.panelBorderDark());
+            // Real vanilla container panel behind the barrel; the dark barrel
+            // fill below covers its center, leaving the vanilla border visible.
+            new VanillaPanel(fx, fy, fw, fh).render(canvas, clientFont(), false);
             // Corner rivets.
             int rv = Math.max(2, Math.round(3 * uiScale));
             drawFilledCircle(canvas, fx + 4, fy + 4, rv, UiTheme.PANEL_BORDER_DARK);
@@ -565,7 +563,7 @@ public class MapScreen extends Screen {
             int hx = uiRight + 2, hy = uiTop + (uiBottom - uiTop - hh) / 2;
             boolean hov = hoverMouseX >= hx && hoverMouseX < hx + hw
                     && hoverMouseY >= hy && hoverMouseY < hy + hh;
-            new UiButton(hx, hy, hw, hh, "").render(canvas, clientFont(), hov);
+            new VanillaButton(hx, hy, hw, hh, "").render(canvas, clientFont(), hov);
             // Chevron: points left (close) when open, right (open) when closed.
             int cxm = hx + hw / 2, cym = hy + hh / 2, cs2 = Math.max(3, Math.round(5 * uiScale));
             int dir = sidebarOpen ? -1 : 1;
@@ -588,7 +586,7 @@ public class MapScreen extends Screen {
             int pad = Math.round(8 * uiScale);
             // Panel + drop shadow (parchment archetype, 1.0.0 warm theme)
             canvas.fill(bx + 2, by + 2, bx + bw + 2, by + bh + 2, 0x66000000);
-            new UiPanel(bx, by, bw, bh).render(canvas, clientFont(), false);
+            new VanillaPanel(bx, by, bw, bh).render(canvas, clientFont(), false);
             // Title
             sidebarText(canvas, title, bx + pad, by + Math.round(5 * uiScale), UiTheme.TEXT_MUTED, false);
             // Inset text field archetype. Select-all-on-open: first keystroke
@@ -1263,14 +1261,13 @@ public class MapScreen extends Screen {
         int sy = sidebarY;
         int sidebarBottom = Math.min(uiSidebarBottom, screenH - 24);
         // Sidebar backdrop: parchment panel archetype (1.0.0 warm theme).
-        new UiSidebarPanel(sidebarX - 2, sidebarY - 2, sidebarW + 4, sidebarBottom - sidebarY + 4,
-                Math.max(8, Math.round(14 * uiScale)))
+        new VanillaPanel(sidebarX - 2, sidebarY - 2, sidebarW + 4, sidebarBottom - sidebarY + 4)
                 .render(canvas, clientFont(), false);
 
         // Brand header: bell glyph + wordmark on the darker band.
         int brandIcon = Math.max(10, Math.round(12 * uiScale));
-        UiIcons.drawBell(canvas, sidebarX + 6, sy + 1, brandIcon, UiTheme.PANEL_BORDER_DARK);
-        sidebarText(canvas, "Bens Villagers", sidebarX + 6 + brandIcon + 4, sy, UiTheme.TEXT_ON_BUTTON, false);
+        UiIcons.drawBell(canvas, sidebarX + 6, sy + 1, brandIcon, UiTheme.ACCENT_DARK);
+        sidebarText(canvas, "Bens Villagers", sidebarX + 6 + brandIcon + 4, sy, UiTheme.TEXT_ON_PANEL, false);
         // Settings gear (drawn sliders glyph on a UiButton face).
         settingsBtnW = Math.max(18, Math.round(22 * uiScale));
         settingsBtnH = Math.max(10, Math.round(14 * uiScale));
@@ -1278,7 +1275,7 @@ public class MapScreen extends Screen {
         settingsBtnY = sy;
         boolean gearHover = hoverMouseX >= settingsBtnX && hoverMouseX < settingsBtnX + settingsBtnW
                 && hoverMouseY >= settingsBtnY && hoverMouseY < settingsBtnY + settingsBtnH;
-        new UiButton(settingsBtnX, settingsBtnY, settingsBtnW, settingsBtnH, "")
+        new VanillaButton(settingsBtnX, settingsBtnY, settingsBtnW, settingsBtnH, "")
                 .render(canvas, clientFont(), gearHover);
         // Cog glyph: hub ring + 6 teeth + center hole (readable at 14px).
         {
@@ -1436,7 +1433,7 @@ public class MapScreen extends Screen {
             legendBtnY = ly - 1;
             boolean lhov = hoverMouseX >= legendBtnX && hoverMouseX < legendBtnX + legendBtnW
                     && hoverMouseY >= legendBtnY && hoverMouseY < legendBtnY + legendBtnH;
-            new UiButton(legendBtnX, legendBtnY, legendBtnW, legendBtnH, lt2)
+            new VanillaButton(legendBtnX, legendBtnY, legendBtnW, legendBtnH, lt2)
                     .render(canvas, clientFont(), lhov);
         }
         if (!ModSettings.get().legend()) {
@@ -1545,7 +1542,7 @@ public class MapScreen extends Screen {
         int addBtnW = btnMaxW;
         boolean addHover = hoverMouseX >= addBtnX && hoverMouseX < addBtnX + addBtnW
                 && hoverMouseY >= addBtnY && hoverMouseY < addBtnY + btnH;
-        new UiButton(addBtnX, addBtnY, addBtnW, btnH,
+        new VanillaButton(addBtnX, addBtnY, addBtnW, btnH,
                 placingNewArea ? "Click the map to place… (Esc cancels)" : "+ New area here")
                 .render(canvas, clientFont(), addHover);
         listButtons.add(new PoiButton(addBtnX, addBtnY, addBtnX + addBtnW, addBtnY + btnH, -30000, null));
@@ -2201,7 +2198,7 @@ public class MapScreen extends Screen {
             // Keep the card inside the lens area on narrow panels.
             pw = Math.min(pw, mapRight - mapLeft - pad * 2);
             canvas.fill(px + 2, py + 2, px + pw + 2, py + ph + 2, 0x66000000);
-            new UiPanel(px, py, pw, ph).render(canvas, clientFont(), false);
+            new VanillaPanel(px, py, pw, ph).render(canvas, clientFont(), false);
             int icon = Math.max(12, Math.round(16 * uiScale));
             UiIcons.drawBell(canvas, px + Math.round(7 * uiScale), py + Math.round(7 * uiScale), icon, UiTheme.ACCENT_DARK);
             canvas.textScaled(clientFont(), vname, px + Math.round(28 * uiScale), py + Math.round(4 * uiScale),
@@ -2214,7 +2211,7 @@ public class MapScreen extends Screen {
                 int ey = py + (ph - eh) / 2;
                 boolean veHover = hoverMouseX >= ex && hoverMouseX < ex + editW
                         && hoverMouseY >= ey && hoverMouseY < ey + eh;
-                new UiButton(ex, ey, editW, eh, "Edit").render(canvas, clientFont(), veHover);
+                new VanillaButton(ex, ey, editW, eh, "Edit").render(canvas, clientFont(), veHover);
                 veX = ex; veY = ey; veW = editW; veH = eh;
                 veVillageIdx = data.villages.indexOf(cur);
                 vilEditVisible = true;
@@ -2309,7 +2306,7 @@ public class MapScreen extends Screen {
         int x = uiLeft + Math.max(0, (uiRight - uiLeft - w) / 2);
         int y = uiTop + Math.max(0, (uiBottom - uiTop - h) / 2);
         canvas.fill(x + 3, y + 3, x + w + 3, y + h + 3, 0x66000000);
-        new UiPanel(x, y, w, h).render(canvas, clientFont(), false);
+        new VanillaPanel(x, y, w, h).render(canvas, clientFont(), false);
         int pad = Math.round(10 * uiScale);
         sidebarText(canvas, "SETTINGS", x + pad, y + pad, UiTheme.ACCENT_DARK, false);
         sidebarText(canvas, "saved automatically · Esc closes",
@@ -2364,7 +2361,7 @@ public class MapScreen extends Screen {
         int x = mapLeft + Math.max(0, (mapRight - mapLeft - w) / 2);
         int y = mapTop + Math.max(0, (mapBottom - mapTop - h) / 2);
         canvas.fill(x + 3, y + 3, x + w + 3, y + h + 3, 0x66000000);
-        new UiPanel(x, y, w, h).render(canvas, clientFont(), false);
+        new VanillaPanel(x, y, w, h).render(canvas, clientFont(), false);
         int pad = Math.round(14 * uiScale);
         long nowMs = System.currentTimeMillis();
         // Bobbing bell mark + animated ellipsis.
@@ -2420,7 +2417,7 @@ public class MapScreen extends Screen {
         int x = popupX(), y = popupY();
         int w = popupW(), h = Math.round(POPUP_H * uiScale);
         // Parchment panel archetype (1.0.0 warm theme).
-        new UiPanel(x, y, w, h).render(canvas, clientFont(), false);
+        new VanillaPanel(x, y, w, h).render(canvas, clientFont(), false);
 
         if (selectedVillagerIndex >= 0) {
             MapPayload.VillagerRecord v = data.villagers.get(selectedVillagerIndex);
@@ -2446,7 +2443,7 @@ public class MapScreen extends Screen {
             rbX = bx; rbY = by; rbW = bw; rbH = bh; // store for hit-test / hover
             boolean rbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
                     && hoverMouseY >= by && hoverMouseY < by + bh;
-            new UiButton(bx, by, bw, bh, "Rename").render(canvas, clientFont(), rbHover);
+            new VanillaButton(bx, by, bw, bh, "Rename").render(canvas, clientFont(), rbHover);
             renameBtnVisible = true; renameBtnKind = 2; renameBtnIndex = selectedVillagerIndex;
         } else if (selectedRegionIndex >= 0) {
             RegionView c = regionsView.get(selectedRegionIndex);
@@ -2468,19 +2465,19 @@ public class MapScreen extends Screen {
             int dbX0 = rightEdge - bw;
             boolean dbHover = hoverMouseX >= dbX0 && hoverMouseX < dbX0 + bw
                     && hoverMouseY >= rowY && hoverMouseY < rowY + bh;
-            new UiButton(dbX0, rowY, bw, bh, deleteArmed ? "Sure?" : "Delete", true)
+            new VanillaButton(dbX0, rowY, bw, bh, deleteArmed ? "Sure?" : "Delete", true)
                     .render(canvas, clientFont(), dbHover);
             dbX = dbX0; this.dbY = rowY; dbW = bw; dbH = bh;
             int mbX0 = dbX0 - gap - bw;
             boolean mbHover = hoverMouseX >= mbX0 && hoverMouseX < mbX0 + bw
                     && hoverMouseY >= rowY && hoverMouseY < rowY + bh;
-            new UiButton(mbX0, rowY, bw, bh, "Move").render(canvas, clientFont(), mbHover);
+            new VanillaButton(mbX0, rowY, bw, bh, "Move").render(canvas, clientFont(), mbHover);
             mbX = mbX0; this.mbY = rowY; mbW = bw; mbH = bh;
             int bx = mbX0 - gap - bw;
             rbX = bx; rbY = rowY; rbW = bw; rbH = bh;
             boolean rbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
                     && hoverMouseY >= rowY && hoverMouseY < rowY + bh;
-            new UiButton(bx, rowY, bw, bh, "Rename").render(canvas, clientFont(), rbHover);
+            new VanillaButton(bx, rowY, bw, bh, "Rename").render(canvas, clientFont(), rbHover);
             renameBtnVisible = true; renameBtnKind = 3; renameBtnIndex = selectedRegionIndex;
         } else if (selectedPoiIndex >= 0) {
             MapPayload.PoiRecord p = data.uniquePois.get(selectedPoiIndex);
@@ -2515,7 +2512,7 @@ public class MapScreen extends Screen {
             cbW = cs; cbH = cs;
             boolean cbHover = hoverMouseX >= cbX && hoverMouseX < cbX + cbW
                     && hoverMouseY >= cbY && hoverMouseY < cbY + cbH;
-            new UiButton(cbX, cbY, cbW, cbH, "x", true).render(canvas, clientFont(), cbHover);
+            new VanillaButton(cbX, cbY, cbW, cbH, "x", true).render(canvas, clientFont(), cbHover);
         }
         if (frameCount % 60 == 0) {
             Log.d("[WorldMap][popup] at " + x + "," + y + " btn=" + popupBtnX() + "," + popupBtnY()

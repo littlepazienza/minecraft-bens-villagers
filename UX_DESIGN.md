@@ -130,3 +130,10 @@ Crafting-GUI composition: centered map pane sized from the player's vanilla
 GUI-scale preference; toggleable side panel with edge tab handle (recipe-book
 pattern); all furniture drawn above terrain; coords/zoom/scale in one chip;
 legend toggleable like other settings. Hints default OFF.
+
+## 12. Vanilla-native chrome + GUI-pixel sizing (2026-12-15)
+
+Panels/buttons render from Minecraft's own textures (cartography_table.png
+sheet; widget/button sprite nine-slice) via MapCanvas.blitSub — same material
+as every crafting-family GUI. Layout constants are GUI pixels; the player's
+MC GUI Scale setting sizes the entire HUD exactly like container screens.

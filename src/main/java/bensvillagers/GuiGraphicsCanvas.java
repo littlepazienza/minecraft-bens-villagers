@@ -72,4 +72,11 @@ public class GuiGraphicsCanvas implements MapCanvas {
         // screen.
         ctx.blit(texture, left, top, right, bottom, 0f, 1f, 0f, 1f);
     }
+
+    @Override
+    public void blitSub(Identifier texture, int destX, int destY, int destW, int destH,
+                        float u0, float v0, float u1, float v1) {
+        // Same corner order as blit(): (left, top, right, bottom), then UV range.
+        ctx.blit(texture, destX, destY, destX + destW, destY + destH, u0, u1, v0, v1);
+    }
 }
