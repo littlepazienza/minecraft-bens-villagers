@@ -42,12 +42,13 @@ public class MapScreen extends Screen {
 
     // ---- Fixed geometry (pixels) ----
     private static final int PAD = 10; // GUI px (0.75x of old design units)
-    private static final int PANEL_W = 390; // GUI px
-    private static final int PANEL_H = 300; // GUI px
+    private static final int PANEL_W = 176; // GUI px — vanilla window width (anvil/crafting), user 2026-12-15
+    private static final int PANEL_H = 166; // GUI px — vanilla window height
     private static final int GAP = 15; // GUI px gap between map panel edge and sidebar
     private static final int SIDEBAR_X = 12;
     private static final int SIDEBAR_Y = 9; // GUI px
-    private static final int SIDEBAR_W = 195; // GUI px
+    private static final int SIDEBAR_W = 176; // GUI px — matches window width
+    private static final int SIDEBAR_H = 300; // GUI px — parchment chrome may outgrow the window
     private static final int SIDEBAR_GAP = 10; // gap between sidebar and map content edge
 
     // ---- Map detail LOD thresholds (non-linear spread so details don't turn on while
@@ -123,6 +124,8 @@ public class MapScreen extends Screen {
     private int searchBoxX = -1, searchBoxY = -1, searchBoxW = 0, searchBoxH = 0;
     /** Sidebar visibility (crafting-guide style toggle, HUD overhaul 2026-12-15). */
     private boolean sidebarOpen = true;
+    /** Vanilla window frame rect (anvil-model layout), set during layout. */
+    private int winX = 0, winY = 0, winWpx = 0, winHpx = 0;
     private final List<PoiButton> sidebarToggleButtons = new ArrayList<>();
     private int legendBtnX = -1, legendBtnY = -1, legendBtnW = 0, legendBtnH = 0;
     private long deleteArmUntil = 0;
@@ -342,35 +345,36 @@ public class MapScreen extends Screen {
         // Design size of the fixed map panel + right sidebar (panel + GAP + sidebar +
         // margins). On narrow/low screens this exceeds the viewport, so uiScale
         // shrinks the geometry so the sidebar always fits.
-        // HUD overhaul (2026-12-15): crafting-GUI composition in GUI PIXELS.
-        // Vanilla container screens blit 176x166 GUI px and let the player's
-        // GUI Scale transform size them physically; our design constants are
-        // GUI px too (PANEL_W 390 = crafting 176 scaled up for a map), and
-        // screenW/screenH are already gui-scaled — so changing MC's GUI Scale
-        // setting sizes the whole HUD exactly like every other screen. The
-        // earlier hudScale derivation canceled itself out (user-verified:
-        // GUI scale moved only text). uiScale below is FIT-ONLY: shrink when
-        // the window can't hold pane+sidebar, never grow past 1.
+        // Anvil-model layout (2026-12-15): ONE vanilla-sized window (176x166 GUI
+        // px, like every container screen) centered on screen; the telescope
+        // lens lives INSIDE it as content; parchment interactive chrome (sidebar,
+        // dock, nameplate) sits OUTSIDE the window. uiScale is fit-only in GUI
+        // px: at GUI Scale 5-6 the gui-scaled screen is small, but a 176px
+        // window still fits — the old 600px-wide composite overflowed and went
+        // funky. Vanilla screens never scale up past 1.
+        int contentInset = Math.round(7 * uiScale); // window padding around the lens
         int designW = PANEL_W + (sidebarOpen ? GAP + SIDEBAR_W : 0);
-        int designH = Math.max(PANEL_H, 300);
+        int designH = Math.max(PANEL_H, SIDEBAR_H);
         uiScale = Math.min(1.0f, Math.max(0.15f,
                 Math.min((float) screenW / designW, (float) screenH / designH)));
-        if (sidebarOpen) {
-            float sidebarFitScale = (float) (screenW - PAD * 2 - GAP) / (PANEL_W + GAP + SIDEBAR_W);
-            uiScale = Math.min(uiScale, Math.max(0.15f, sidebarFitScale));
-        }
-        int totalW = Math.round((PANEL_W + (sidebarOpen ? GAP + SIDEBAR_W : 0)) * uiScale);
-        uiLeft = Math.max(0, (screenW - totalW) / 2);
-        uiTop = Math.max(0, (screenH - Math.round(PANEL_H * uiScale)) / 2);
-        uiRight = uiLeft + Math.round(PANEL_W * uiScale);
-        uiBottom = uiTop + Math.round(PANEL_H * uiScale);
+        int winW = Math.round(PANEL_W * uiScale), winH = Math.round(PANEL_H * uiScale);
+        int totalW = winW + (sidebarOpen ? Math.round(GAP * uiScale) + Math.round(SIDEBAR_W * uiScale) : 0);
+        int winLeft = Math.max(0, (screenW - totalW) / 2);
+        int winTop = Math.max(0, (screenH - winH) / 2);
+        // The map rect (lens area) is the window interior.
+        uiLeft = winLeft + contentInset;
+        uiTop = winTop + contentInset;
+        uiRight = uiLeft + Math.max(16, winW - contentInset * 2);
+        uiBottom = uiTop + Math.max(16, winH - contentInset * 2);
         uiCx = uiLeft + (uiRight - uiLeft) / 2;
         uiCy = uiTop + (uiBottom - uiTop) / 2;
-        uiSidebarX = uiRight + Math.round(GAP * uiScale);
+        uiSidebarX = winLeft + winW + Math.round(GAP * uiScale);
         uiSidebarRight = uiSidebarX + Math.round(SIDEBAR_W * uiScale);
         uiSidebarW = uiSidebarRight - uiSidebarX;
-        uiSidebarY = uiTop + Math.round(Math.max(0, SIDEBAR_Y - PAD) * uiScale);
-        uiSidebarBottom = uiTop + Math.round(PANEL_H * uiScale); // share the pane's bottom row exactly
+        uiSidebarY = winTop; // top-aligned with the window (recipe-book style)
+        uiSidebarBottom = winTop + Math.round(SIDEBAR_H * uiScale);
+        // Window frame geometry for the frame render below.
+        winX = winLeft; winY = winTop; winWpx = winW; winHpx = winH;
         sidebarTextScale = uiScale * sidebarFontScale * ModSettings.get().textScaleFactor();
         // Map panel bounds (scaled).
         int mapLeft = uiLeft;
@@ -450,13 +454,10 @@ public class MapScreen extends Screen {
         // Village scope first: terrain overlays and sidebar both filter by it.
         refreshVillageScope(BensVillagersMod.CLIENT_DATA);
         clampNavigation(BensVillagersMod.CLIENT_DATA);
-        // Map-pane frame: same parchment family as the sidebar panel, aligned
-        // to the same top/bottom rows (uiTop/uiBottom == sidebar rows by design).
+        // Vanilla window frame (anvil/crafting chrome): the map lens lives
+        // INSIDE this window as content; parchment chrome stays outside it.
         {
-            int fx = mapLeft - Math.round(3 * uiScale), fy = mapTop - Math.round(3 * uiScale);
-            int fw = (mapRight - mapLeft) + Math.round(6 * uiScale), fh = (mapBottom - mapTop) + Math.round(6 * uiScale);
-            // Real vanilla container panel behind the barrel; the dark barrel
-            // fill below covers its center, leaving the vanilla border visible.
+            int fx = winX, fy = winY, fw = winWpx, fh = winHpx;
             new VanillaPanel(fx, fy, fw, fh).render(canvas, clientFont(), false);
             // Corner rivets.
             int rv = Math.max(2, Math.round(3 * uiScale));

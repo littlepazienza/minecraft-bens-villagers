@@ -594,3 +594,11 @@ client-local names file.
   container screen (previous hudScale derivation canceled itself: GUI
   scale moved only text — user-verified). uiScale is now fit-only <=1;
   sidebar bottom shares the pane bottom row. 99 tests.
+- **Anvil-model window (2026-12-15, user):** previous GUI-px rebase still
+  oversized (390x300 pane vs crafting's 176x166) and went funky at GUI
+  scale 5-6 (600px composite vs ~480px gui-scaled screen). Now: ONE fixed
+  176x166 GUI-px vanilla window centered (anvil/crafting dimensions), lens
+  inset 7px inside as content; parchment interactive chrome (sidebar 176x300
+  top-aligned toggleable panel, nameplate, dock, chips) OUTSIDE the window.
+  uiScale fit-only <=1 in GUI px — at GUI scale 6 the window simply renders
+  physically larger like every container screen. 99 tests.
