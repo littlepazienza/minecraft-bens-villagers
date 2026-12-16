@@ -602,3 +602,10 @@ client-local names file.
   top-aligned toggleable panel, nameplate, dock, chips) OUTSIDE the window.
   uiScale fit-only <=1 in GUI px — at GUI scale 6 the window simply renders
   physically larger like every container screen. 99 tests.
+- **GUI-scale-3 squish (2026-12-15, user):** (1) sidebarFontScale was 0.85 —
+  all sidebar/popup text permanently shrunk vs vanilla; now 1.0 (largeText
+  setting scales above). (2) Dock was capped to the 176px window width,
+  physically too narrow for 3 vanilla buttons + text; dock now spans
+  window+sidebar (288 GUI px preferred), always relative. (3) Every popup
+  text offset was a raw pixel constant; all lines now uiScale-scaled with
+  scaled glyphs. Deferred deploy watcher verified live (21:15:29 swap).

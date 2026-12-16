@@ -1481,7 +1481,7 @@ public class MapScreen extends Screen {
     // sidebarTextScale is refreshed each frame from uiScale before renderSidebar runs.
     private static float sidebarTextScale = 1f;
     // Sidebar text multiplier on top of uiScale — keeps entries compact on small windows.
-    private static final float sidebarFontScale = 0.85f;
+    private static final float sidebarFontScale = 1.0f; // vanilla text size; only the largeText setting scales above 1
 
     private static void sidebarText(MapCanvas canvas, String text, int x, int y, int color, boolean shadow) {
         canvas.textScaled(clientFont(), text, x, y, color, shadow, sidebarTextScale);
@@ -2150,16 +2150,17 @@ public class MapScreen extends Screen {
     // ---- Selection popup: center-bottom, above the zoom/x,y pane ----
     // Neutral gray theme (no yellow) so it stands apart from map details.
     /** Popup dimensions (base pixels, scaled by uiScale at render time). */
-    private static final int POPUP_W = 176, POPUP_H = 48; // vanilla-width dock (GUI px)
+    private static final int POPUP_W = 288, POPUP_H = 52; // GUI px dock (window+sidebar span)
     private static final int POPUP_BTN_W = 52, POPUP_BTN_H = 20; // vanilla button height
 
     /** Screen-space rect of the popup this frame (center-bottom, above the bottom pane). */
     /** Dock width: preferred 360*scale, never wider than the map panel minus margins. */
     private int popupW() {
-        // Relative to the WINDOW (winWpx), never absolute: dock spans the
-        // window width at every GUI scale, like recipe-book panels do.
-        int winW = Math.max(1, winWpx);
-        return Math.min(Math.round(POPUP_W * uiScale), Math.max(80, winW - Math.round(10 * uiScale)));
+        // Relative to the WINDOW+SIDEBAR span, never absolute: the dock holds
+        // 3 vanilla buttons + text, which cannot fit a bare 176px window.
+        // At every GUI scale it spans the same proportion of the instrument.
+        int spanW = Math.max(1, winWpx + (sidebarOpen ? Math.round(GAP * uiScale) + Math.round(SIDEBAR_W * uiScale) : 0));
+        return Math.min(Math.round(POPUP_W * uiScale), Math.max(80, spanW - Math.round(10 * uiScale)));
     }
 
     private int popupX() {
@@ -2167,7 +2168,8 @@ public class MapScreen extends Screen {
         // uiRight at every display size, so the dock can never slide under
         // tabs/search/status/legend (user-reported overlap 2026-12-14).
         int pw = popupW();
-        return winX + Math.max(0, (winWpx - pw) / 2);
+        int spanW = winWpx + (sidebarOpen ? Math.round(GAP * uiScale) + Math.round(SIDEBAR_W * uiScale) : 0);
+        return winX + Math.max(0, (spanW - pw) / 2);
     }
     private int popupY() {
         // Docked along the WINDOW's bottom edge (chrome outside the window).
@@ -2427,12 +2429,12 @@ public class MapScreen extends Screen {
 
         if (selectedVillagerIndex >= 0) {
             MapPayload.VillagerRecord v = data.villagers.get(selectedVillagerIndex);
-            canvas.text(clientFont(), "VILLAGER SELECTED", x + 6, y + 8, UiTheme.ACCENT_DARK, false);
+            canvas.textScaled(clientFont(), "VILLAGER SELECTED", x + 6, y + Math.round(6 * uiScale), UiTheme.ACCENT_DARK, false, sidebarTextScale);
             // LIVE name while editing (buffer), else committed name.
             String vilName = (namingMode && namingTargetKind == 2 && namingVillagerUuid != null
                     && namingVillagerUuid.equals(v.uuid()))
                     ? nameBuffer : data.villagerName(v);
-            canvas.text(clientFont(), vilName, x + 6, y + 20, UiTheme.TEXT_ON_PANEL, false);
+            canvas.textScaled(clientFont(), vilName, x + 6, y + Math.round(16 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
             String prof = data.villagerName(v);
             if (prof == null || prof.isEmpty()) prof = v.profession();
             // Villagers always have a HOME memory in MC, so bedX() is never null — check
@@ -2441,8 +2443,8 @@ public class MapScreen extends Screen {
             boolean hasJob = villagerHasClaimedPoi(data, v, "job");
             String bedStr = hasBed ? prof + "'s bed" : "no bed";
             String jobStr = hasJob ? prof + "'s jobsite" : "no jobsite";
-            canvas.text(clientFont(), bedStr + "   " + jobStr, x + 6, y + 32, UiTheme.TEXT_ON_PANEL, false);
-            canvas.text(clientFont(), "click again to clear", x + 6, y + 41, UiTheme.TEXT_MUTED, false);
+            canvas.textScaled(clientFont(), bedStr + "   " + jobStr, x + 6, y + Math.round(28 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
+            canvas.textScaled(clientFont(), "click again to clear", x + 6, y + Math.round(38 * uiScale), UiTheme.TEXT_MUTED, false, sidebarTextScale);
             // Rename button: right side of the dock, vertically centered.
             int bw = popupBtnW(), bh = popupBtnH();
             int bx = x + w - bw - Math.round(8 * uiScale), by = y + (h - bh) / 2;
@@ -2456,11 +2458,11 @@ public class MapScreen extends Screen {
             UUID ckey = c.region().id();
             String gname = (namingMode && namingTargetKind == 3 && namingRegionId != null
                     && namingRegionId.equals(ckey)) ? nameBuffer : data.regionName(ckey, c.region().name());
-            canvas.text(clientFont(), "GROUP SELECTED", x + 6, y + 8, UiTheme.ACCENT_DARK, false);
-            canvas.text(clientFont(), gname, x + 6, y + 20, UiTheme.TEXT_ON_PANEL, false);
-            canvas.text(clientFont(), c.size() + " POI · " + c.beds() + "b " + c.jobs() + "j " + c.bells() + "bell",
-                    x + 6, y + 32, UiTheme.TEXT_ON_PANEL, false);
-            canvas.text(clientFont(), "click again to clear", x + 6, y + 41, UiTheme.TEXT_MUTED, false);
+            canvas.textScaled(clientFont(), "GROUP SELECTED", x + 6, y + Math.round(6 * uiScale), UiTheme.ACCENT_DARK, false, sidebarTextScale);
+            canvas.textScaled(clientFont(), gname, x + 6, y + Math.round(16 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
+            canvas.textScaled(clientFont(), c.size() + " POI · " + c.beds() + "b " + c.jobs() + "j " + c.bells() + "bell",
+                    x + 6, y + Math.round(28 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
+            canvas.textScaled(clientFont(), "click again to clear", x + 6, y + Math.round(38 * uiScale), UiTheme.TEXT_MUTED, false, sidebarTextScale);
             // Dock button row (bottom-right, left-to-right): Rename · Move · Delete.
             int bw = popupBtnW(), bh = popupBtnH();
             int gap = Math.round(4 * uiScale);
@@ -2487,7 +2489,7 @@ public class MapScreen extends Screen {
             renameBtnVisible = true; renameBtnKind = 3; renameBtnIndex = selectedRegionIndex;
         } else if (selectedPoiIndex >= 0) {
             MapPayload.PoiRecord p = data.uniquePois.get(selectedPoiIndex);
-            canvas.text(clientFont(), "POI SELECTED", x + 6, y + 8, UiTheme.ACCENT_DARK, false);
+            canvas.textScaled(clientFont(), "POI SELECTED", x + 6, y + Math.round(6 * uiScale), UiTheme.ACCENT_DARK, false, sidebarTextScale);
             int ci = regionIndexForPoi(data, p);
             String groupStr = ci >= 0
                     ? "  ·  group: " + data.regionName(
@@ -2495,18 +2497,18 @@ public class MapScreen extends Screen {
                             regionsView.get(ci).region().name())
                     : "  ·  no group";
             String claimant = claimantFor(data, p);
-            canvas.text(clientFont(), labelShort(p, claimant) + groupStr, x + 6, y + 20, UiTheme.TEXT_ON_PANEL, false);
+            canvas.textScaled(clientFont(), labelShort(p, claimant) + groupStr, x + 6, y + Math.round(16 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
             String claimStr = claimant != null
                     ? "claimed by " + claimant + " (" + p.type() + ")"
                     : (p.claimed() == 1 ? "claimed (" + p.type() + ")" : "unclaimed " + p.type());
-            canvas.text(clientFont(), claimStr,
-                    x + 6, y + 32, UiTheme.TEXT_ON_PANEL, false);
-            canvas.text(clientFont(), "x " + Math.round(p.x()) + ", z " + Math.round(p.z()) + "   ·  click POI again to clear",
-                    x + 6, y + 44, UiTheme.TEXT_MUTED, false);
+            canvas.textScaled(clientFont(), claimStr,
+                    x + 6, y + Math.round(28 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
+            canvas.textScaled(clientFont(), "x " + Math.round(p.x()) + ", z " + Math.round(p.z()) + "   ·  click POI again to clear",
+                    x + 6, y + Math.round(38 * uiScale), UiTheme.TEXT_MUTED, false, sidebarTextScale);
             renameBtnVisible = false;
         } else {
-            canvas.text(clientFont(), "SELECTION", x + 6, y + 8, UiTheme.TEXT_ON_PANEL, false);
-            canvas.text(clientFont(), "Click a POI or villager to view details here", x + 6, y + 24, UiTheme.TEXT_MUTED, false);
+            canvas.textScaled(clientFont(), "SELECTION", x + 6, y + Math.round(6 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
+            canvas.textScaled(clientFont(), "Click a POI or villager to view details here", x + 6, y + Math.round(20 * uiScale), UiTheme.TEXT_MUTED, false, sidebarTextScale);
             renameBtnVisible = false;
         }
         // Close (×) button — bottom-right of the popup, clears the current selection.
