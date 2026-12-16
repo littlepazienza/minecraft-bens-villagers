@@ -86,6 +86,8 @@ public class MapScreen extends Screen {
     // A region belongs to a village when a majority of its member POIs are
     // that village's POIs. Logic lives in VillageScope (Phase 3 extraction).
     private VillageScope scope = VillageScope.EMPTY;
+    /** Cached scoped Village object for the terrain tint (refreshed with scope). */
+    private ClientMapData.Village scopeVillageCached = null;
     /** Region ids admitted by the last rebuildRegions pass (move-guard check). */
     private final java.util.Set<java.util.UUID> scopeRegionIds = new java.util.HashSet<>();
     private long lastGTime = 0; // debounce G so key-repeat can't spam terrain rebuilds
@@ -434,6 +436,7 @@ public class MapScreen extends Screen {
         // gray background on the edges.
         // Village scope first: terrain overlays and sidebar both filter by it.
         refreshVillageScope(BensVillagersMod.CLIENT_DATA);
+        clampNavigation(BensVillagersMod.CLIENT_DATA);
         // Map-pane frame: same parchment family as the sidebar panel, aligned
         // to the same top/bottom rows (uiTop/uiBottom == sidebar rows by design).
         {
@@ -672,9 +675,12 @@ public class MapScreen extends Screen {
         boolean zoomChanged = scale != lastTerrainScale;
         boolean cellSzChanged = cellSz != lastTerrainCellSz;
         long sinceRefresh = now - lastTerrainRefreshTime;
+        // NOTE: the old 2s safety tick forced a full rebuild forever even when
+        // idle — opening the map pinned a CPU core (fan noise reported
+        // 2026-12-15). Rebuild only on actual change; the 60s cache eviction
+        // below still runs off the same clock without forcing a rebuild.
         boolean refreshTerrain = terrainDrawDirty || zoomChanged || cellSzChanged
-                || (centerMoved && sinceRefresh >= 50)
-                || sinceRefresh >= 2000;
+                || (centerMoved && sinceRefresh >= 50);
 
         // Evict distant cache entries once a minute, based on distance from the map
         // center (not the player) so terrain under the current view is never evicted
@@ -739,6 +745,24 @@ public class MapScreen extends Screen {
                         terrainCache.put(key, color);
                     }
                     cellsRead++;
+                    // Territory tint (opaque, zero-blend): cells within the scoped
+                    // village's computed radius are warmed toward parchment so the
+                    // village reads as a place. Pure integer mix, no per-pixel work.
+                    if (scope.hasVillage()) {
+                        var sv = scopeVillageCached;
+                        if (sv != null) {
+                            double ddx2 = (double) cx2 * cellSz + cellSz / 2.0 - sv.cx();
+                            double ddz2 = (double) cz * cellSz + cellSz / 2.0 - sv.cz();
+                            if (ddx2 * ddx2 + ddz2 * ddz2 <= sv.radius() * sv.radius()) {
+                                int c0 = color;
+                                int rC = ((c0 >> 16) & 0xFF), gC = ((c0 >> 8) & 0xFF), bC = (c0 & 0xFF);
+                                rC = (rC * 7 + 234 * 1) / 8;
+                                gC = (gC * 7 + 217 * 1) / 8;
+                                bC = (bC * 7 + 184 * 1) / 8;
+                                color = 0xFF000000 | (rC << 16) | (gC << 8) | bC;
+                            }
+                        }
+                    }
 
                     int sx0 = (int) apply(wx, (double) (cx2 * cellSz));
                     int sz0 = (int) apply(wz, (double) (cz * cellSz));
@@ -998,6 +1022,41 @@ public class MapScreen extends Screen {
      * selection, naming edit, or region-move targeting the old village is
      * dropped — nothing outside the current village may be edited.
      */
+    /** Max blocks the view center may stray from the anchor (map block / open
+     *  position). Inside this disc the lens is always fully terrain-covered
+     *  (user requirement 2026-12-15: no gray spaces while navigating). */
+    private static final double NAV_RADIUS = 320.0;
+    private double navAnchorX = Double.NaN, navAnchorZ = Double.NaN;
+    private boolean navAnchorFromBlock = false;
+
+    /** Clamp the view center to NAV_RADIUS of the anchor. Anchor is set on
+     *  first refresh per open (block pos via openAnchor, else player pos). */
+    private void clampNavigation(ClientMapData data) {
+        // Re-anchor when a different block opens the map (session change).
+        if (data.hasOpenAnchor && !Double.isNaN(navAnchorX)
+                && (Math.abs(data.openAnchorX - navAnchorX) > 0.5 || Math.abs(data.openAnchorZ - navAnchorZ) > 0.5)
+                && navAnchorFromBlock) {
+            navAnchorX = Double.NaN;
+        }
+        if (Double.isNaN(navAnchorX)) {
+            if (data.hasOpenAnchor) { navAnchorX = data.openAnchorX; navAnchorZ = data.openAnchorZ; navAnchorFromBlock = true; }
+            else {
+                var pl = Minecraft.getInstance().player;
+                if (pl == null) return;
+                navAnchorX = pl.getX(); navAnchorZ = pl.getZ(); navAnchorFromBlock = false;
+            }
+            Log.event("[WorldMap][nav] anchor set " + Math.round(navAnchorX) + "," + Math.round(navAnchorZ)
+                    + " radius=" + (int) NAV_RADIUS);
+        }
+        double dx = centerX - navAnchorX, dz = centerZ - navAnchorZ;
+        double d2 = dx * dx + dz * dz;
+        if (d2 > NAV_RADIUS * NAV_RADIUS) {
+            double d = Math.sqrt(d2);
+            centerX = navAnchorX + dx / d * NAV_RADIUS;
+            centerZ = navAnchorZ + dz / d * NAV_RADIUS;
+        }
+    }
+
     private void refreshVillageScope(ClientMapData data) {
         ClientMapData.Village cur = currentVillage(data);
         int id = cur != null ? cur.id() : VillageScope.NO_VILLAGE;
@@ -1005,6 +1064,7 @@ public class MapScreen extends Screen {
         // Region membership needs members; regionsView is rebuilt below,
         // so membership is (re)derived there via regionInScope().
         scope = cur == null ? VillageScope.EMPTY : VillageScope.of(id, cur.pois());
+        scopeVillageCached = cur;
         selectedPoiIndex = -1;
         selectedVillagerIndex = -1;
         selectedRegionIndex = -1;
@@ -1507,16 +1567,34 @@ public class MapScreen extends Screen {
             {
                 int lcx = (mapLeft + mapRight) / 2, lcy = (mapTop + mapBottom) / 2;
                 int lr = Math.min(mapRight - mapLeft, mapBottom - mapTop) / 2 - 6;
-                drawAnnulus(canvas, lcx, lcy, lr + 14, lr + 22, 0x38000000);
-                drawAnnulus(canvas, lcx, lcy, lr + 9, lr + 14, 0x66000000);
-                drawAnnulus(canvas, lcx, lcy, lr + 6, lr + 9, 0xFF3E2C14);   // dark seat
-                drawAnnulus(canvas, lcx, lcy, lr + 3, lr + 6, 0xFFC9A86A);   // brass band
-                drawAnnulus(canvas, lcx, lcy, lr, lr + 3, 0xFFE8D5AE);       // bright edge
-                drawAnnulus(canvas, lcx, lcy, lr - 2, lr, 0x26FFFFFF);       // glass highlight
+                // Wide wooden barrel (eye-to-telescope feel): outer shadow falloff,
+                // then wood bands — dark walnut, warm mid, brass inlay near glass.
+                drawAnnulus(canvas, lcx, lcy, lr + 30, lr + 44, 0x30000000);
+                drawAnnulus(canvas, lcx, lcy, lr + 20, lr + 30, 0x52000000);
+                drawAnnulus(canvas, lcx, lcy, lr + 13, lr + 20, 0xFF4A3220);  // dark walnut outer
+                drawAnnulus(canvas, lcx, lcy, lr + 7, lr + 13, 0xFF6B4F2A);   // walnut mid
+                drawAnnulus(canvas, lcx, lcy, lr + 4, lr + 7, 0xFF8A6D3B);    // warm inner wood
+                drawAnnulus(canvas, lcx, lcy, lr + 1, lr + 4, 0xFFC9A86A);    // brass inlay
+                drawAnnulus(canvas, lcx, lcy, lr - 2, lr + 1, 0x26FFFFFF);    // glass highlight
+                // Wood-grain ticks around the walnut band.
+                for (int i = 0; i < 72; i++) {
+                    if (i % 3 == 0) continue;
+                    double a = i * Math.PI / 36.0;
+                    int gx1 = lcx + (int) Math.round(Math.cos(a) * (lr + 8));
+                    int gy1 = lcy + (int) Math.round(Math.sin(a) * (lr + 8));
+                    int gx2 = lcx + (int) Math.round(Math.cos(a) * (lr + 18));
+                    int gy2 = lcy + (int) Math.round(Math.sin(a) * (lr + 18));
+                    int steps = Math.max(2, (lr + 18 - (lr + 8)) / 2);
+                    for (int st = 0; st <= steps; st++) {
+                        int px2 = gx1 + (gx2 - gx1) * st / steps;
+                        int py2 = gy1 + (gy2 - gy1) * st / steps;
+                        canvas.fill(px2, py2, px2 + 1, py2 + 1, 0xFF3E2C14);
+                    }
+                }
                 for (int i = 0; i < 8; i++) {
                     double a = i * Math.PI / 4 + Math.PI / 8;
-                    int sxp = lcx + (int) Math.round(Math.cos(a) * (lr + 4));
-                    int syp = lcy + (int) Math.round(Math.sin(a) * (lr + 4));
+                    int sxp = lcx + (int) Math.round(Math.cos(a) * (lr + 5));
+                    int syp = lcy + (int) Math.round(Math.sin(a) * (lr + 5));
                     drawFilledCircle(canvas, sxp, syp, 2, 0xFF6B4F2A);
                     canvas.fill(sxp - 1, syp - 1, sxp + 1, syp, 0xFFE8D5AE);
                 }
@@ -1533,9 +1611,8 @@ public class MapScreen extends Screen {
             if (scopeVil != null) {
                 int tx = apply(wx, scopeVil.cx()), ty = apply(wz, scopeVil.cz());
                 int tr = Math.max(4, (int) Math.round(scopeVil.radius() * scale));
-                if (insideLens(mapLeft, mapTop, mapRight, mapBottom, tx, ty, tr)) {
-                    drawFilledCircle(canvas, tx, ty, tr, 0x14EAD9B8);
-                }
+                // (Wash itself is composited in the terrain pass — see
+                // renderTerrain — to avoid a ~1M-pixel blendRect per bake.)
                 // Dashed boundary: short arc segments with gaps.
                 int segs = 48;
                 for (int i = 0; i < segs; i += 2) {

@@ -517,3 +517,13 @@ client-local names file.
   skipped reads beyond village radius+64 without touching the world. Gate
   removed: client reads never generate chunks; unloaded cells keep the dark
   placeholder, loaded terrain renders everywhere in the lens.
+- **Perf + navigation (2026-12-15, fan noise reported):** root causes —
+  (1) 2s safety tick forced full terrain rebuilds forever while idle;
+  (2) territory wash went through per-pixel blendRect (~1M px/bake);
+  (3) ungated reads at min zoom. Fixes: rebuilds only on change (60s cache
+  eviction kept, decoupled); territory tint composited opaquely in the
+  terrain pass (integer mix); view center CLAMPED to NAV_RADIUS=320 blocks
+  of the map-block anchor so the lens never shows unrendered terrain while
+  navigating (re-anchors when a different block opens). Barrel widened to a
+  wooden telescope body: shadow falloff + walnut bands + grain ticks +
+  brass inlay, all baked.
