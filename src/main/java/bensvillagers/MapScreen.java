@@ -1049,7 +1049,20 @@ public class MapScreen extends Screen {
     private double terrainCoverage = 0.0;
 
     private double effectiveMinZoom() { return dynMinZoom; }
-    private double navRadius() { return Math.max(32.0, loadedRadius * 0.45); }
+
+    /** Pan freedom in WORLD blocks, derived from the screen-space invariant:
+     *  the lens disc (radius lensRPx/zoom blocks around the view center) must
+     *  stay within measured loaded terrain around the anchor. So the center
+     *  may stray loadedRadius - lensRadiusBlocks from the anchor — at high
+     *  zoom the lens is tiny in blocks, freeing almost the whole loaded disc;
+     *  at min zoom the lens fills the data and the center barely moves.
+     *  (Fixed-block cap froze high-zoom panning near the anchor — user bug
+     *  report 2026-12-15.) */
+    private double navRadius() {
+        int lensRPx = Math.min(uiRight - uiLeft, uiBottom - uiTop) / 2 - 6;
+        double lensBlocks = lensRPx / Math.max(0.05, zoom);
+        return Math.max(0.0, loadedRadius - lensBlocks);
+    }
 
     /** Probe loaded-chunk extent from the anchor (8 directions, 16-block steps).
      *  Client reads never generate chunks — null top-block means unloaded. */
@@ -1099,7 +1112,7 @@ public class MapScreen extends Screen {
             loadProbed = false; dynMinZoom = MIN_ZOOM; loadedRadius = 192.0;
             probeLoadedRadius();
             Log.event("[WorldMap][nav] anchor set " + Math.round(navAnchorX) + "," + Math.round(navAnchorZ)
-                    + " radius=" + (int) navRadius());
+                    + " loaded=" + (int) loadedRadius + " dynMinZoom=" + String.format("%.2f", dynMinZoom));
         }
         double dx = centerX - navAnchorX, dz = centerZ - navAnchorZ;
         // Re-probe while chunks may still be arriving (MP login/open): the
@@ -1119,6 +1132,15 @@ public class MapScreen extends Screen {
         }
         // Zoom floor from measured data (applied here so every frame respects it).
         if (zoom < effectiveMinZoom()) zoom = effectiveMinZoom();
+        // Re-clamp after any zoom correction above shrank the lens.
+        double navR2 = navRadius();
+        double dx2 = centerX - navAnchorX, dz2 = centerZ - navAnchorZ;
+        double d22 = dx2 * dx2 + dz2 * dz2;
+        if (d22 > navR2 * navR2 && d22 > 0) {
+            double d = Math.sqrt(d22);
+            centerX = navAnchorX + dx2 / d * navR2;
+            centerZ = navAnchorZ + dz2 / d * navR2;
+        }
     }
 
     private void refreshVillageScope(ClientMapData data) {

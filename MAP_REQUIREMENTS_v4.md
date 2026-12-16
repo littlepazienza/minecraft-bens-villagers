@@ -544,3 +544,9 @@ client-local names file.
   (3) No loading affordance: added "Loading terrain… NN%" chip driven by
   measured lens coverage (real/lens cells from the last rebuild).
   Server side unchanged (immediate snapshot on MapView open already existed).
+- **Nav cap zoom bug (2026-12-15, user):** fixed-block pan radius froze
+  high-zoom viewing near the anchor (at 12x you could see LESS village than
+  at 0.5x).invariant restated in screen space: lens disc must stay within
+  measured loaded terrain => center may stray
+  `loadedRadius - lensRPx/zoom` blocks from anchor. At min zoom that is ~0
+  (lens fills the data); at 12x it frees nearly the whole loaded disc.
