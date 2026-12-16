@@ -565,3 +565,10 @@ client-local names file.
   anchor + loaded-terrain probe re-base there. Pan cap remains
   screen-space (loadedRadius - lensBlocks(zoom)) around the village center.
   One-shot per open; user panning/selection recentering respected after.
+- **Deploy race (2026-12-15, user-reported SP load failure):** overwriting
+  `mods/bens-villagers-1.0.0.jar` with `cp` WHILE the game runs truncates the
+  file mid-flight; the running JVM's lazy data-pack reads then fail with
+  `ZipException: invalid LOC header` and registry loading aborts the world
+  load. The file is intact once the copy completes (md5 + zip test verified).
+  RULE: deploy via temp-file + atomic rename only, and prefer deploying when
+  javaw is not running; verify md5 AND zip integrity before declaring done.
