@@ -123,7 +123,7 @@ public class MapScreen extends Screen {
     // a hand-computed Y band missed the box after header/tab offsets stacked up).
     private int searchBoxX = -1, searchBoxY = -1, searchBoxW = 0, searchBoxH = 0;
     /** Sidebar visibility (crafting-guide style toggle, HUD overhaul 2026-12-15). */
-    private boolean sidebarOpen = true;
+    private boolean sidebarOpen = ModSettings.get().sidebarOpen();
     /** Vanilla window frame rect (anvil-model layout), set during layout. */
     private int winX = 0, winY = 0, winWpx = 0, winHpx = 0;
     private final List<PoiButton> sidebarToggleButtons = new ArrayList<>();
@@ -355,8 +355,11 @@ public class MapScreen extends Screen {
         int contentInset = Math.round(7 * uiScale); // window padding around the lens
         int designW = PANEL_W + (sidebarOpen ? GAP + SIDEBAR_W : 0);
         int designH = Math.max(PANEL_H, SIDEBAR_H);
-        uiScale = Math.min(1.0f, Math.max(0.15f,
-                Math.min((float) screenW / designW, (float) screenH / designH)));
+        // Fit by WIDTH only: height-fit was the squish source at GUI 5-6
+        // (gui-scaled height ~270 vs designH 300 forced uiScale ~0.9 while
+        // width said 1.0). Window height overflow is acceptable — vanilla
+        // container screens center and let tall displays be tall.
+        uiScale = Math.min(1.0f, Math.max(0.15f, (float) screenW / designW));
         int winW = Math.round(PANEL_W * uiScale), winH = Math.round(PANEL_H * uiScale);
         int totalW = winW + (sidebarOpen ? Math.round(GAP * uiScale) + Math.round(SIDEBAR_W * uiScale) : 0);
         int winLeft = Math.max(0, (screenW - totalW) / 2);
@@ -375,7 +378,7 @@ public class MapScreen extends Screen {
         uiSidebarBottom = winTop + Math.round(SIDEBAR_H * uiScale);
         // Window frame geometry for the frame render below.
         winX = winLeft; winY = winTop; winWpx = winW; winHpx = winH;
-        sidebarTextScale = uiScale * sidebarFontScale * ModSettings.get().textScaleFactor();
+        sidebarTextScale = Math.max(0.7f, uiScale * sidebarFontScale) * ModSettings.get().textScaleFactor();
         // Map panel bounds (scaled).
         int mapLeft = uiLeft;
         int mapTop = uiTop;
@@ -2147,14 +2150,16 @@ public class MapScreen extends Screen {
     // ---- Selection popup: center-bottom, above the zoom/x,y pane ----
     // Neutral gray theme (no yellow) so it stands apart from map details.
     /** Popup dimensions (base pixels, scaled by uiScale at render time). */
-    private static final int POPUP_W = 360, POPUP_H = 64; // dock (revamp 2026-12-14)
-    private static final int POPUP_BTN_W = 74, POPUP_BTN_H = 14;
+    private static final int POPUP_W = 176, POPUP_H = 48; // vanilla-width dock (GUI px)
+    private static final int POPUP_BTN_W = 52, POPUP_BTN_H = 20; // vanilla button height
 
     /** Screen-space rect of the popup this frame (center-bottom, above the bottom pane). */
     /** Dock width: preferred 360*scale, never wider than the map panel minus margins. */
     private int popupW() {
-        int panelW = uiRight - uiLeft;
-        return Math.min(Math.round(360 * uiScale), Math.max(120, panelW - Math.round(16 * uiScale)));
+        // Relative to the WINDOW (winWpx), never absolute: dock spans the
+        // window width at every GUI scale, like recipe-book panels do.
+        int winW = Math.max(1, winWpx);
+        return Math.min(Math.round(POPUP_W * uiScale), Math.max(80, winW - Math.round(10 * uiScale)));
     }
 
     private int popupX() {
@@ -2162,12 +2167,12 @@ public class MapScreen extends Screen {
         // uiRight at every display size, so the dock can never slide under
         // tabs/search/status/legend (user-reported overlap 2026-12-14).
         int pw = popupW();
-        return uiLeft + Math.max(0, (uiRight - uiLeft - pw) / 2);
+        return winX + Math.max(0, (winWpx - pw) / 2);
     }
     private int popupY() {
-        // Docked above the X-axis label row along the panel's bottom edge.
+        // Docked along the WINDOW's bottom edge (chrome outside the window).
         int ph = Math.round(POPUP_H * uiScale);
-        return uiBottom - ph - Math.round(22 * uiScale);
+        return winY + winHpx - ph - Math.round(6 * uiScale);
     }
     private int popupBtnX() { return popupX() + Math.round(POPUP_W * uiScale) - Math.round(POPUP_BTN_W * uiScale) - Math.round(8 * uiScale); }
     private int popupBtnY() { return popupY() + Math.round(8 * uiScale); }
@@ -3200,6 +3205,8 @@ public class MapScreen extends Screen {
         for (var btn : sidebarToggleButtons) {
             if (mouseX >= btn.x0 && mouseX < btn.x1 && mouseY >= btn.y0 && mouseY < btn.y1) {
                 sidebarOpen = !sidebarOpen;
+                ModSettings.get().setSidebarOpen(sidebarOpen);
+                ModSettings.get().save();
                 flash(sidebarOpen ? "Panel open" : "Panel closed");
                 Log.d("[WorldMap][mouse] sidebar toggled -> " + sidebarOpen);
                 return true;

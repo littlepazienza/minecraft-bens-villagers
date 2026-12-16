@@ -29,6 +29,7 @@ public final class ModSettings {
     private boolean highContrast = false;
     private boolean largeText = false;
     private boolean legend = true;
+    private boolean sidebarOpen = true;
 
     private static final ModSettings INSTANCE = new ModSettings();
 
@@ -41,6 +42,7 @@ public final class ModSettings {
     public boolean highContrast() { return highContrast; }
     public boolean largeText() { return largeText; }
     public boolean legend() { return legend; }
+    public boolean sidebarOpen() { return sidebarOpen; }
 
     /** Text-scale multiplier for sidebar/popup text (large-text accessibility). */
     public float textScaleFactor() { return largeText ? 1.3f : 1.0f; }
@@ -51,6 +53,7 @@ public final class ModSettings {
     public void setHighContrast(boolean v) { highContrast = v; }
     public void setLargeText(boolean v) { largeText = v; }
     public void setLegend(boolean v) { legend = v; }
+    public void setSidebarOpen(boolean v) { sidebarOpen = v; }
 
     /** Toggle by stable key ("hints", "groupLabels", ...). Returns the new value. */
     public boolean toggle(String key) {
@@ -62,6 +65,7 @@ public final class ModSettings {
             case "highContrast": highContrast = !highContrast; v = highContrast; break;
             case "largeText": largeText = !largeText; v = largeText; break;
             case "legend": legend = !legend; v = legend; break;
+            case "sidebarOpen": sidebarOpen = !sidebarOpen; v = sidebarOpen; break;
             default: return false;
         }
         save();
@@ -76,6 +80,7 @@ public final class ModSettings {
             case "highContrast" -> highContrast;
             case "largeText" -> largeText;
             case "legend" -> legend;
+            case "sidebarOpen" -> sidebarOpen;
             default -> false;
         };
     }
@@ -96,6 +101,7 @@ public final class ModSettings {
         highContrast = parseBool(props.getProperty("highContrast"), highContrast);
         largeText = parseBool(props.getProperty("largeText"), largeText);
         legend = parseBool(props.getProperty("legend"), legend);
+        sidebarOpen = parseBool(props.getProperty("sidebarOpen"), sidebarOpen);
         return true;
     }
 
@@ -110,6 +116,7 @@ public final class ModSettings {
             props.setProperty("highContrast", Boolean.toString(highContrast));
             props.setProperty("largeText", Boolean.toString(largeText));
             props.setProperty("legend", Boolean.toString(legend));
+            props.setProperty("sidebarOpen", Boolean.toString(sidebarOpen));
             try (OutputStream out = Files.newOutputStream(FILE)) {
                 props.store(out, "bens-villagers client settings (hand-editable)");
             }
