@@ -122,6 +122,10 @@ public class MapScreen extends Screen {
     // Exact search-box bounds recorded during render (click focus uses these —
     // a hand-computed Y band missed the box after header/tab offsets stacked up).
     private int searchBoxX = -1, searchBoxY = -1, searchBoxW = 0, searchBoxH = 0;
+    /** Sidebar visibility (crafting-guide style toggle, HUD overhaul 2026-12-15). */
+    private boolean sidebarOpen = true;
+    private final List<PoiButton> sidebarToggleButtons = new ArrayList<>();
+    private int legendBtnX = -1, legendBtnY = -1, legendBtnW = 0, legendBtnH = 0;
     private long deleteArmUntil = 0;
     private java.util.UUID deleteArmId = null;
     private boolean placingNewArea = false;
@@ -130,9 +134,9 @@ public class MapScreen extends Screen {
     private boolean settingsOpen = false;
     private int settingsBtnX = -1, settingsBtnY = -1, settingsBtnW = 0, settingsBtnH = 0;
     private final List<PoiButton> settingsRowButtons = new ArrayList<>();
-    private static final String[] SETTING_KEYS = {"hints", "groupLabels", "hoverTooltips", "highContrast", "largeText"};
+    private static final String[] SETTING_KEYS = {"hints", "groupLabels", "hoverTooltips", "highContrast", "largeText", "legend"};
     private static final String[] SETTING_LABELS = {
-            "Hints card", "Group labels on map", "Hover tooltips", "High contrast", "Large text"};
+            "Hints card", "Group labels on map", "Hover tooltips", "High contrast", "Large text", "Legend"};
 
     // Sidebar bounds for the current frame (computed in extractRenderState, read by input handlers).
     // The sidebar sits to the right of the fixed panel at panelRight + GAP.
@@ -339,16 +343,27 @@ public class MapScreen extends Screen {
         // Design size of the fixed map panel + right sidebar (panel + GAP + sidebar +
         // margins). On narrow/low screens this exceeds the viewport, so uiScale
         // shrinks the geometry so the sidebar always fits.
-        int designW = PAD + PANEL_W + GAP + SIDEBAR_W + PAD;
-        int designH = Math.max(PAD + PANEL_H + PAD, SIDEBAR_Y + 400 + 24);
-        uiScale = Math.min(1.0f, Math.max(0.15f,
+        // HUD overhaul (2026-12-15): crafting-GUI composition. The map pane is
+        // CENTERED on screen; the sidebar is a toggleable side panel (like the
+        // recipe-book guide). Scale rides the vanilla GUI scale: guiScaleFactor
+        // converts between physical px and gui-scaled px, and our design units
+        // map 1:1.333 to gui px (PANEL_W 520 design = 390 gui px at scale 1),
+        // then uiScale (fit clamp) shrinks only when the window truly can't fit.
+        float guiScaleFactor = (float) client.getWindow().getWidth()
+                / (float) Math.max(1, client.getWindow().getGuiScaledHeight() == 0 ? 1 : client.getWindow().getGuiScaledWidth());
+        float hudScale = guiScaleFactor / 1.333f;
+        int designW = PANEL_W + GAP + SIDEBAR_W;
+        int designH = Math.max(PANEL_H, 400);
+        uiScale = Math.min(1.0f, hudScale);
+        uiScale = Math.min(uiScale, Math.max(0.15f,
                 Math.min((float) screenW / designW, (float) screenH / designH)));
-        // Extra clamp: force uiScale down until panel + gap + sidebar fit within
-        // screenW, so the sidebar and its buttons are never off-screen.
-        float sidebarFitScale = (float) (screenW - PAD * 2 - GAP) / (PANEL_W + GAP + SIDEBAR_W);
-        uiScale = Math.min(uiScale, Math.max(0.15f, sidebarFitScale));
-        uiLeft = Math.round(PAD * uiScale);
-        uiTop = Math.round(PAD * uiScale);
+        if (sidebarOpen) {
+            float sidebarFitScale = (float) (screenW - PAD * 2 - GAP) / (PANEL_W + GAP + SIDEBAR_W);
+            uiScale = Math.min(uiScale, Math.max(0.15f, sidebarFitScale));
+        }
+        int totalW = Math.round((PANEL_W + (sidebarOpen ? GAP + SIDEBAR_W : 0)) * uiScale);
+        uiLeft = Math.max(0, (screenW - totalW) / 2);
+        uiTop = Math.max(0, (screenH - Math.round(PANEL_H * uiScale)) / 2);
         uiRight = uiLeft + Math.round(PANEL_W * uiScale);
         uiBottom = uiTop + Math.round(PANEL_H * uiScale);
         uiCx = uiLeft + (uiRight - uiLeft) / 2;
@@ -356,7 +371,7 @@ public class MapScreen extends Screen {
         uiSidebarX = uiRight + Math.round(GAP * uiScale);
         uiSidebarRight = uiSidebarX + Math.round(SIDEBAR_W * uiScale);
         uiSidebarW = uiSidebarRight - uiSidebarX;
-        uiSidebarY = Math.round(SIDEBAR_Y * uiScale);
+        uiSidebarY = uiTop + Math.round(Math.max(0, SIDEBAR_Y - PAD) * uiScale);
         uiSidebarBottom = uiSidebarY + Math.round(400 * uiScale);
         sidebarTextScale = uiScale * sidebarFontScale * ModSettings.get().textScaleFactor();
         // Map panel bounds (scaled).
@@ -457,7 +472,6 @@ public class MapScreen extends Screen {
 
         // ================= GRID LINES + X/Z AXIS LABELS =================
         renderGrid(canvas, mapLeft, mapTop, mapRight, mapBottom, wx, wz, scale, client);
-        renderMapFurniture(canvas, mapLeft, mapTop, mapRight, mapBottom);
 
         ClientMapData data = BensVillagersMod.CLIENT_DATA;
 
@@ -528,6 +542,9 @@ public class MapScreen extends Screen {
                 selectedVillagerIndex, selectedPoiIndex, selectedRegionIndex,
                 !blitted, true);
         renderHoverTooltip(canvas, data, mapLeft, mapTop, mapRight, mapBottom);
+        // Furniture LAST among map layers (user 2026-12-15: nameplate/scale bar
+        // were UNDER the baked terrain blit — invisible). Above terrain+glass.
+        renderMapFurniture(canvas, mapLeft, mapTop, mapRight, mapBottom);
         renderLoadingOverlay(canvas, data, mapLeft, mapTop, mapRight, mapBottom);
 
         // ================= SELECTION POPUP (HTML-style: shows selected villager info) =================
@@ -536,43 +553,28 @@ public class MapScreen extends Screen {
             renderSelectedVillagerPopup(canvas, data, screenW, screenH);
         }
 
-        // ================= FIXED BOTTOM PANE =================
-        // Coords + zoom live in a fixed pane pinned to the screen bottom center.
-        // Its position is derived only from screen width/height (never the mouse);
-        // only the coords content tracks the cursor (world pos under the cursor when
-        // over the map). The pane is deliberately narrow (~10% of window width) and
-        // centered so it reads as one compact pane, not a full-width strip.
-        int paneH = 32;
-        int paneW = Math.max(260, screenW / 6);
-        int paneLeft = (screenW - paneW) / 2;
-        int paneTop = screenH - paneH - 4;
-        canvas.fill(paneLeft, paneTop, paneLeft + paneW, paneTop + paneH, 0xB0000000);
-        canvas.outline(paneLeft, paneTop, paneLeft + paneW, paneTop + paneH, 0xFF444444);
-        if (frameCount % 60 == 0) {
-            Log.d("[WorldMap][pane] bottomPane=[" + paneLeft + "," + paneTop + " -> " + (paneLeft + paneW) + "," + (paneTop + paneH) + "] fixed");
+        // ================= SIDEBAR (toggleable, crafting-guide style) =================
+        sidebarToggleButtons.clear();
+        if (sidebarOpen) {
+            renderSidebar(canvas, width, height, data, sidebarX, uiSidebarY, uiSidebarW);
         }
-
-        // ================= COORDS INDICATOR (bottom center, fixed — world pos under cursor) =================
-        boolean overMap = hoverMouseX >= uiLeft && hoverMouseX < uiRight
-                && hoverMouseY >= uiTop && hoverMouseY < uiBottom;
-        String coordTxt;
-        if (overMap) {
-            double hhx = centerX + (hoverMouseX - cx) / scale;
-            double hhz = centerZ + (hoverMouseY - cy) / scale;
-            coordTxt = String.format("x %d , z %d", (int) hhx, (int) hhz);
-        } else {
-            coordTxt = String.format("x %d , z %d (home)", (int) centerX, (int) centerZ);
+        // Chunky tab handle on the pane's right edge (always visible/clickable).
+        {
+            int hw = Math.max(14, Math.round(18 * uiScale));
+            int hh = Math.max(36, Math.round(64 * uiScale));
+            int hx = uiRight + 2, hy = uiTop + (uiBottom - uiTop - hh) / 2;
+            boolean hov = hoverMouseX >= hx && hoverMouseX < hx + hw
+                    && hoverMouseY >= hy && hoverMouseY < hy + hh;
+            new UiButton(hx, hy, hw, hh, "").render(canvas, clientFont(), hov);
+            // Chevron: points left (close) when open, right (open) when closed.
+            int cxm = hx + hw / 2, cym = hy + hh / 2, cs2 = Math.max(3, Math.round(5 * uiScale));
+            int dir = sidebarOpen ? -1 : 1;
+            for (int i = -cs2; i <= cs2; i++) {
+                canvas.fill(cxm + dir * (cs2 - Math.abs(i)) - 1, cym + i, cxm + dir * (cs2 - Math.abs(i)) + 1, cym + i + 1,
+                        UiTheme.TEXT_ON_BUTTON);
+            }
+            sidebarToggleButtons.add(new PoiButton(hx, hy, hx + hw, hy + hh, -6000, null));
         }
-        int coordX = paneLeft + 6;
-        canvas.text(clientFont(), coordTxt, coordX, paneTop + paneH / 2 + 3, 0xFFBBBBBB, false);
-
-        // ================= ZOOM INDICATOR (bottom center, fixed — plain text, no box) =================
-        String zoomTxt = String.format("zoom %.1fx", zoom);
-        int zoomX = paneLeft + paneW - clientFont().width(zoomTxt) - 6;
-        canvas.text(clientFont(), zoomTxt, zoomX, paneTop + paneH / 2 + 3, 0xFFFFD447, false);
-
-        // ================= SIDEBAR =================
-        renderSidebar(canvas, width, height, data, sidebarX, uiSidebarY, uiSidebarW);
 
         // ================= NAMING INPUT OVERLAY (drawn on top) =================
         // A small modal form: title, inset text field (with select-all highlight on open),
@@ -1278,12 +1280,18 @@ public class MapScreen extends Screen {
                 && hoverMouseY >= settingsBtnY && hoverMouseY < settingsBtnY + settingsBtnH;
         new UiButton(settingsBtnX, settingsBtnY, settingsBtnW, settingsBtnH, "")
                 .render(canvas, clientFont(), gearHover);
-        int gx = settingsBtnX, gy = settingsBtnY;
-        for (int i = 0; i < 3; i++) {
-            int rowY = gy + 3 + i * Math.max(2, settingsBtnH / 5);
-            canvas.fill(gx + 4, rowY, gx + settingsBtnW - 4, rowY + 1, UiTheme.TEXT_ON_BUTTON);
-            int knobX = gx + 5 + (i * 5) % Math.max(4, settingsBtnW - 10);
-            canvas.fill(knobX, rowY - 1, knobX + 3, rowY + 2, UiTheme.ACCENT);
+        // Cog glyph: hub ring + 6 teeth + center hole (readable at 14px).
+        {
+            int ccx = settingsBtnX + settingsBtnW / 2, ccy = settingsBtnY + settingsBtnH / 2;
+            int cr2 = Math.max(3, settingsBtnH / 4);
+            for (int i = 0; i < 6; i++) {
+                double a = i * Math.PI / 3;
+                int tx2 = ccx + (int) Math.round(Math.cos(a) * cr2);
+                int ty2 = ccy + (int) Math.round(Math.sin(a) * cr2);
+                canvas.fill(tx2 - 1, ty2 - 1, tx2 + 2, ty2 + 2, UiTheme.TEXT_ON_BUTTON);
+            }
+            drawFilledCircle(canvas, ccx, ccy, cr2, UiTheme.TEXT_ON_BUTTON);
+            drawFilledCircle(canvas, ccx, ccy, Math.max(1, cr2 / 2), UiTheme.BUTTON_FILL);
         }
         sy += Math.max(8, Math.round(16 * uiScale));
 
@@ -1418,6 +1426,23 @@ public class MapScreen extends Screen {
         // inside that pinned zone: title line at legendTop, entries from legendTop+10.
         int ly = legendTop;
         sidebarText(canvas, "LEGEND", sidebarX + 6, ly, UiTheme.ACCENT_DARK, false);
+        // Legend toggle chip (same affordance as Settings): click to hide/show.
+        {
+            String lt2 = ModSettings.get().legend() ? "hide" : "show";
+            int lw3 = clientFont().width(lt2);
+            legendBtnW = lw3 + Math.round(10 * uiScale);
+            legendBtnH = Math.max(9, Math.round(12 * uiScale));
+            legendBtnX = sidebarX + sidebarW - legendBtnW - 4;
+            legendBtnY = ly - 1;
+            boolean lhov = hoverMouseX >= legendBtnX && hoverMouseX < legendBtnX + legendBtnW
+                    && hoverMouseY >= legendBtnY && hoverMouseY < legendBtnY + legendBtnH;
+            new UiButton(legendBtnX, legendBtnY, legendBtnW, legendBtnH, lt2)
+                    .render(canvas, clientFont(), lhov);
+        }
+        if (!ModSettings.get().legend()) {
+            lastLegendMaxScroll = 0;
+            return;
+        }
         ly += legendLineH;
         int maxLegendLines = Math.max(1, (sidebarBottom - ly) / legendLineH);
         int maxLegendScroll = Math.max(0, legendEntries.size() - maxLegendLines);
@@ -2226,6 +2251,27 @@ public class MapScreen extends Screen {
         canvas.fill(bx1 + 6, barY - 2, bx1 + 7, barY + 4, 0xFFF5EAD0);
         canvas.fill(bx1 + 6 + bwPx - 1, barY - 2, bx1 + 6 + bwPx, barY + 4, 0xFFF5EAD0);
         canvas.text(clientFont(), label, bx1 + 6 + (bwPx - lw) / 2, barY + 3, 0xFFF5EAD0, false);
+        // Cursor coords + zoom ride the same chip chip (user 2026-12-15: no
+        // separate bottom popup). Chip widens to fit: scale bar, then coords.
+        {
+            boolean overMap2 = hoverMouseX >= mapLeft && hoverMouseX < mapRight
+                    && hoverMouseY >= mapTop && hoverMouseY < mapBottom;
+            double hhx = centerX + (hoverMouseX - uiCx) / zoom;
+            double hhz = centerZ + (hoverMouseY - uiCy) / zoom;
+            String coordTxt = overMap2
+                    ? String.format("x %d · z %d", (int) hhx, (int) hhz)
+                    : String.format("x %d · z %d (home)", (int) centerX, (int) centerZ);
+            String zoomTxt = String.format("%.1fx", zoom);
+            int cw2 = clientFont().width(coordTxt) + clientFont().width(zoomTxt) + Math.round(52 * uiScale);
+            int chipX2 = bx1 + chipW + Math.round(6 * uiScale);
+            if (chipX2 + cw2 < mapRight - pad) {
+                canvas.fill(chipX2, by2 - chipH, chipX2 + cw2, by2, 0xA02A2118);
+                canvas.outline(chipX2, by2 - chipH, chipX2 + cw2, by2, UiTheme.PANEL_BORDER_DARK);
+                canvas.text(clientFont(), coordTxt, chipX2 + Math.round(6 * uiScale), barY + 3, 0xFFF5EAD0, false);
+                int zx = chipX2 + cw2 - clientFont().width(zoomTxt) - Math.round(6 * uiScale);
+                canvas.text(clientFont(), zoomTxt, zx, barY + 3, UiTheme.ACCENT, false);
+            }
+        }
     }
 
     /** Hover tooltip: name of the nearest in-scope POI/villager under the cursor
@@ -2259,7 +2305,7 @@ public class MapScreen extends Screen {
     /** Settings modal: one row per ModSettings toggle; click toggles + persists. */
     private void renderSettingsPanel(MapCanvas canvas) {
         settingsRowButtons.clear();
-        int w = Math.round(320 * uiScale), h = Math.round(196 * uiScale);
+        int w = Math.round(320 * uiScale), h = Math.round(196 * uiScale) + Math.round(24 * uiScale);
         int x = uiLeft + Math.max(0, (uiRight - uiLeft - w) / 2);
         int y = uiTop + Math.max(0, (uiBottom - uiTop - h) / 2);
         canvas.fill(x + 3, y + 3, x + w + 3, y + h + 3, 0x66000000);
@@ -3151,11 +3197,30 @@ public class MapScreen extends Screen {
             return true; // capture so mouseDragged follows while the button is held
         }
 
+        // Sidebar toggle handle — checked BEFORE the sidebar section: the
+        // handle protrudes left of uiSidebarX, and must work when closed too.
+        for (var btn : sidebarToggleButtons) {
+            if (mouseX >= btn.x0 && mouseX < btn.x1 && mouseY >= btn.y0 && mouseY < btn.y1) {
+                sidebarOpen = !sidebarOpen;
+                flash(sidebarOpen ? "Panel open" : "Panel closed");
+                Log.d("[WorldMap][mouse] sidebar toggled -> " + sidebarOpen);
+                return true;
+            }
+        }
+
         // Sidebar tabs
         int sh2 = screenH > 0 ? screenH : Minecraft.getInstance().getWindow().getGuiScaledHeight();
         int sidebarBottom2 = Math.min(uiSidebarBottom, sh2 - 24);
         if (mouseX >= uiSidebarX && mouseX < uiSidebarRight
                 && mouseY >= uiSidebarY && mouseY < sidebarBottom2) {
+            if (!sidebarOpen) return true; // closed: consume, never fire stale list/tab buttons
+            // Legend show/hide chip.
+            if (legendBtnX >= 0 && mouseX >= legendBtnX && mouseX < legendBtnX + legendBtnW
+                    && mouseY >= legendBtnY && mouseY < legendBtnY + legendBtnH) {
+                boolean on = ModSettings.get().toggle("legend");
+                flash("Legend " + (on ? "shown" : "hidden"));
+                return true;
+            }
             // Settings gear (brand band)
             if (settingsBtnX >= 0 && mouseX >= settingsBtnX && mouseX < settingsBtnX + settingsBtnW
                     && mouseY >= settingsBtnY && mouseY < settingsBtnY + settingsBtnH) {

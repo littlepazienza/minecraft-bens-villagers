@@ -123,3 +123,10 @@ dock popup (panel-clamped by construction), corner furniture (compass,
 scale bar clear of axis labels), pulsing selection, hover crosshair +
 tooltip, icon-chip status. Layout geometry of sidebar/tabs unchanged (user
 liked that surface); the map plane and popup were rebuilt.
+
+## 11. HUD overhaul (2026-12-15)
+
+Crafting-GUI composition: centered map pane sized from the player's vanilla
+GUI-scale preference; toggleable side panel with edge tab handle (recipe-book
+pattern); all furniture drawn above terrain; coords/zoom/scale in one chip;
+legend toggleable like other settings. Hints default OFF.

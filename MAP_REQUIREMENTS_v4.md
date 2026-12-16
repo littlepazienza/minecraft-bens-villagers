@@ -572,3 +572,14 @@ client-local names file.
   load. The file is intact once the copy completes (md5 + zip test verified).
   RULE: deploy via temp-file + atomic rename only, and prefer deploying when
   javaw is not running; verify md5 AND zip integrity before declaring done.
+- **HUD overhaul (2026-12-15, user):** crafting-GUI composition — map pane
+  CENTERED on screen, sized by vanilla GUI-scale factor (hudScale =
+  physical/gui ratio ÷1.333, fit-clamped), sidebar = toggleable right panel
+  (recipe-book style) with chunky chevron tab handle on the pane edge; when
+  closed the pane re-centers and sidebar clicks are consumed (no stale
+  buttons). Furniture (nameplate/scale/coords) now drawn LAST over terrain
+  (was under the baked blit — invisible). Fixed bottom pane deleted:
+  cursor coords + zoom merged into the scale-bar chip. Legend toggle chip
+  (persisted `legend` setting, same pattern as Settings). Gear glyph
+  redrawn as cog (hub+teeth+hole). Hints default OFF (persisted setting;
+  H toggles). 97 tests.

@@ -23,11 +23,12 @@ public final class ModSettings {
 
     private static final Path FILE = Path.of("config", "bens-villagers", "settings.properties");
 
-    private boolean hints = true;
+    private boolean hints = false; // user 2026-12-15: hints default OFF
     private boolean groupLabels = true;
     private boolean hoverTooltips = true;
     private boolean highContrast = false;
     private boolean largeText = false;
+    private boolean legend = true;
 
     private static final ModSettings INSTANCE = new ModSettings();
 
@@ -39,6 +40,7 @@ public final class ModSettings {
     public boolean hoverTooltips() { return hoverTooltips; }
     public boolean highContrast() { return highContrast; }
     public boolean largeText() { return largeText; }
+    public boolean legend() { return legend; }
 
     /** Text-scale multiplier for sidebar/popup text (large-text accessibility). */
     public float textScaleFactor() { return largeText ? 1.3f : 1.0f; }
@@ -48,6 +50,7 @@ public final class ModSettings {
     public void setHoverTooltips(boolean v) { hoverTooltips = v; }
     public void setHighContrast(boolean v) { highContrast = v; }
     public void setLargeText(boolean v) { largeText = v; }
+    public void setLegend(boolean v) { legend = v; }
 
     /** Toggle by stable key ("hints", "groupLabels", ...). Returns the new value. */
     public boolean toggle(String key) {
@@ -58,6 +61,7 @@ public final class ModSettings {
             case "hoverTooltips": hoverTooltips = !hoverTooltips; v = hoverTooltips; break;
             case "highContrast": highContrast = !highContrast; v = highContrast; break;
             case "largeText": largeText = !largeText; v = largeText; break;
+            case "legend": legend = !legend; v = legend; break;
             default: return false;
         }
         save();
@@ -71,6 +75,7 @@ public final class ModSettings {
             case "hoverTooltips" -> hoverTooltips;
             case "highContrast" -> highContrast;
             case "largeText" -> largeText;
+            case "legend" -> legend;
             default -> false;
         };
     }
@@ -90,6 +95,7 @@ public final class ModSettings {
         hoverTooltips = parseBool(props.getProperty("hoverTooltips"), hoverTooltips);
         highContrast = parseBool(props.getProperty("highContrast"), highContrast);
         largeText = parseBool(props.getProperty("largeText"), largeText);
+        legend = parseBool(props.getProperty("legend"), legend);
         return true;
     }
 
@@ -103,6 +109,7 @@ public final class ModSettings {
             props.setProperty("hoverTooltips", Boolean.toString(hoverTooltips));
             props.setProperty("highContrast", Boolean.toString(highContrast));
             props.setProperty("largeText", Boolean.toString(largeText));
+            props.setProperty("legend", Boolean.toString(legend));
             try (OutputStream out = Files.newOutputStream(FILE)) {
                 props.store(out, "bens-villagers client settings (hand-editable)");
             }

@@ -28,7 +28,7 @@ class ModSettingsTest {
     @Test
     void defaultsAreSensible() {
         var s = new ModSettings();
-        assertTrue(s.hints());
+        assertFalse(s.hints()); // user 2026-12-15: hints default OFF
         assertTrue(s.groupLabels());
         assertTrue(s.hoverTooltips());
         assertFalse(s.highContrast());
