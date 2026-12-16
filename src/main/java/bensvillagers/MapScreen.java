@@ -42,13 +42,15 @@ public class MapScreen extends Screen {
 
     // ---- Fixed geometry (pixels) ----
     private static final int PAD = 10; // GUI px (0.75x of old design units)
-    private static final int PANEL_W = 176; // GUI px — vanilla window width (anvil/crafting), user 2026-12-15
-    private static final int PANEL_H = 166; // GUI px — vanilla window height
-    private static final int GAP = 15; // GUI px gap between map panel edge and sidebar
+    // Window/sidebar geometry lives in MapLayout (pure + headless-testable);
+    // vanilla 26.3: AbstractContainerScreen 176x166, RecipeBookComponent 177x166.
+    private static final int PANEL_W = MapLayout.PANEL_W;
+    private static final int PANEL_H = MapLayout.PANEL_H;
+    private static final int GAP = MapLayout.GAP;
     private static final int SIDEBAR_X = 12;
     private static final int SIDEBAR_Y = 9; // GUI px
-    private static final int SIDEBAR_W = 176; // GUI px — matches window width
-    private static final int SIDEBAR_H = PANEL_H; // GUI px — panel never taller than its window (recipe-book rule)
+    private static final int SIDEBAR_W = MapLayout.SIDEBAR_W; // 177, vanilla recipe-book width
+    private static final int SIDEBAR_H = MapLayout.SIDEBAR_H; // panel never taller than its window
     private static final int SIDEBAR_GAP = 10; // gap between sidebar and map content edge
 
     // ---- Map detail LOD thresholds (non-linear spread so details don't turn on while
@@ -126,6 +128,7 @@ public class MapScreen extends Screen {
     private boolean sidebarOpen = ModSettings.get().sidebarOpen();
     /** Vanilla window frame rect (anvil-model layout), set during layout. */
     private int winX = 0, winY = 0, winWpx = 0, winHpx = 0;
+    private MapLayout.Computed layout; // this frame's pure layout (MapLayout.compute)
     private final List<PoiButton> sidebarToggleButtons = new ArrayList<>();
     private int legendBtnX = -1, legendBtnY = -1, legendBtnW = 0, legendBtnH = 0;
     private long deleteArmUntil = 0;
@@ -353,32 +356,25 @@ public class MapScreen extends Screen {
         // px: at GUI Scale 5-6 the gui-scaled screen is small, but a 176px
         // window still fits — the old 600px-wide composite overflowed and went
         // funky. Vanilla screens never scale up past 1.
-        int contentInset = Math.round(7 * uiScale); // window padding around the lens
-        int designW = PANEL_W + (sidebarOpen ? GAP + SIDEBAR_W : 0);
-        int designH = PANEL_H;
-        // Fit by WIDTH only: height-fit was the squish source at GUI 5-6
-        // (gui-scaled height ~270 vs designH 300 forced uiScale ~0.9 while
-        // width said 1.0). Window height overflow is acceptable — vanilla
-        // container screens center and let tall displays be tall.
-        uiScale = Math.min(1.0f, Math.max(0.15f, (float) screenW / designW));
-        int winW = Math.round(PANEL_W * uiScale), winH = Math.round(PANEL_H * uiScale);
-        int totalW = winW + (sidebarOpen ? Math.round(GAP * uiScale) + Math.round(SIDEBAR_W * uiScale) : 0);
-        int winLeft = Math.max(0, (screenW - totalW) / 2);
-        int winTop = Math.max(0, (screenH - winH) / 2);
-        // The map rect (lens area) is the window interior.
-        uiLeft = winLeft + contentInset;
-        uiTop = winTop + contentInset;
-        uiRight = uiLeft + Math.max(16, winW - contentInset * 2);
-        uiBottom = uiTop + Math.max(16, winH - contentInset * 2);
+        // Pure layout (MapLayout, headless-tested): one centered vanilla
+        // window, lens inset as content, recipe-book sidebar beside it.
+        // Fit by WIDTH only — height-fit squished the UI at GUI 5-6.
+        layout = MapLayout.compute(screenW, screenH, sidebarOpen);
+        uiScale = layout.uiScale();
+        int winLeft = layout.window().x(), winTop = layout.window().y();
+        uiLeft = layout.lens().x();
+        uiTop = layout.lens().y();
+        uiRight = layout.lens().right();
+        uiBottom = layout.lens().bottom();
         uiCx = uiLeft + (uiRight - uiLeft) / 2;
         uiCy = uiTop + (uiBottom - uiTop) / 2;
-        uiSidebarX = winLeft + winW + Math.round(GAP * uiScale);
-        uiSidebarRight = uiSidebarX + Math.round(SIDEBAR_W * uiScale);
-        uiSidebarW = uiSidebarRight - uiSidebarX;
-        uiSidebarY = winTop; // top-aligned with the window (recipe-book style)
-        uiSidebarBottom = winTop + Math.round(SIDEBAR_H * uiScale);
+        uiSidebarX = layout.sidebar().x();
+        uiSidebarRight = layout.sidebar().right();
+        uiSidebarW = layout.sidebar().w();
+        uiSidebarY = layout.sidebar().y(); // top-aligned with the window
+        uiSidebarBottom = layout.sidebar().bottom();
         // Window frame geometry for the frame render below.
-        winX = winLeft; winY = winTop; winWpx = winW; winHpx = winH;
+        winX = winLeft; winY = winTop; winWpx = layout.window().w(); winHpx = layout.window().h();
         // Vanilla rule: glyphs NEVER scale with layout. sidebarTextScale is
         // only the player's Large Text preference (1.0 or 1.3); boxes measure
         // text with this same factor so nothing overflows at any GUI scale.
@@ -407,7 +403,7 @@ public class MapScreen extends Screen {
         BensVillagersMod.tickPendingRenames();
         if (frameCount % 60 == 0) {
             Log.d("[WorldMap][layout] screen=" + width + "x" + height
-                    + " sidebar=[" + sidebarX + "," + SIDEBAR_Y + " -> " + sidebarRight + "," + (SIDEBAR_Y + SIDEBAR_W) + "]"
+                    + " sidebar=[" + sidebarX + "," + uiSidebarY + " -> " + sidebarRight + "," + uiSidebarBottom + "]"
                     + " map=(" + mapLeft + "," + mapTop + " -> " + mapRight + "," + mapBottom + ") zoom=" + String.format("%.2f", zoom)
                     + " center=(" + centerX + "," + centerZ + ")");
         }
@@ -1268,6 +1264,12 @@ public class MapScreen extends Screen {
         listButtons.clear();
         int sy = sidebarY;
         int sidebarBottom = Math.min(uiSidebarBottom, screenH - 24);
+        // Pure vertical layout (SidebarLayout, headless-tested): one source
+        // of truth for brand/tabs/search/list/status/legend positions.
+        String legendToggleLabel = ModSettings.get().legend() ? "hide" : "show";
+        SidebarLayout.Computed sl = SidebarLayout.compute(sidebarW, uiSidebarBottom - uiSidebarY,
+                uiScale, sidebarBottom - sidebarY, MapScreen::textW,
+                ModSettings.get().legend(), legendToggleLabel, !data.deadEnds.isEmpty());
         // Sidebar backdrop: parchment panel archetype (1.0.0 warm theme).
         new VanillaPanel(sidebarX - 2, sidebarY - 2, sidebarW + 4, sidebarBottom - sidebarY + 4)
                 .render(canvas, clientFont(), false);
@@ -1277,8 +1279,8 @@ public class MapScreen extends Screen {
         UiIcons.drawBell(canvas, sidebarX + 6, sy + 1, brandIcon, UiTheme.ACCENT_DARK);
         sidebarText(canvas, "Bens Villagers", sidebarX + 6 + brandIcon + 4, sy, UiTheme.TEXT_ON_PANEL, false);
         // Settings gear (drawn sliders glyph on a UiButton face).
-        settingsBtnW = Math.max(18, Math.round(22 * uiScale));
-        settingsBtnH = Math.max(10, Math.round(14 * uiScale));
+        settingsBtnW = sl.settingsBtnW();
+        settingsBtnH = sl.settingsBtnH();
         settingsBtnX = sidebarX + sidebarW - settingsBtnW - 6;
         settingsBtnY = sy;
         boolean gearHover = hoverMouseX >= settingsBtnX && hoverMouseX < settingsBtnX + settingsBtnW
@@ -1298,16 +1300,16 @@ public class MapScreen extends Screen {
             drawFilledCircle(canvas, ccx, ccy, cr2, UiTheme.TEXT_ON_BUTTON);
             drawFilledCircle(canvas, ccx, ccy, Math.max(1, cr2 / 2), UiTheme.BUTTON_FILL);
         }
-        sy += Math.max(8, Math.round(16 * uiScale));
+        sy += sl.brandH();
 
         // Village identity lives on the map nameplate (top-left village card,
         // with the Edit button) — the sidebar no longer duplicates it
         // (consolidated 2026-12-14 per user: one village card, one place).
 
         // ---- Tabs ----
-        int tabH = Math.max(11, Math.round(14 * uiScale));
-        int tabGap = Math.max(2, Math.round(4 * uiScale));
-        int tabW = (sidebarW - 12 - tabGap) / 2;
+        int tabH = sl.tabH();
+        int tabGap = sl.tabGap();
+        int tabW = sl.tabW();
         String[] tabLabels = {"Areas", "Villagers"};
         for (int t = 0; t < 2; t++) {
             int tx = sidebarX + 6 + t * (tabW + tabGap);
@@ -1315,13 +1317,15 @@ public class MapScreen extends Screen {
             // Hover state for inactive tabs
             boolean thover = !active && hoverMouseX >= tx && hoverMouseX < tx + tabW
                     && hoverMouseY >= sy && hoverMouseY < sy + tabH;
-            new UiTab(tx, sy, tabW, tabH, tabLabels[t], active).render(canvas, clientFont(), thover);
+            // Vanilla buttons (was parchment UiTab — mixed style). Active tab
+            // uses the highlighted sprite so it reads as "pressed on".
+            new VanillaButton(tx, sy, tabW, tabH, tabLabels[t]).render(canvas, clientFont(), thover || active);
             tabButtons.add(new PoiButton(tx, sy, tx + tabW, sy + tabH, -100 - t, null));
         }
         sy += tabH + tabGap + Math.max(2, Math.round(6 * uiScale));
 
         // ---- Search ----
-        int searchH = Math.max(11, Math.round(14 * uiScale));
+        int searchH = sl.searchH();
         int searchOff = Math.max(2, Math.round(4 * uiScale));
         boolean searchHover = hoverMouseX >= sidebarX + 6 && hoverMouseX < sidebarX + 6 + sidebarW - 12
                 && hoverMouseY >= sy && hoverMouseY < sy + searchH;
@@ -1346,17 +1350,13 @@ public class MapScreen extends Screen {
         // vertical measurements scale with uiScale so the same content fits on small
         // displays (e.g. a laptop at high GUI scale where the sidebar previously ran
         // off-screen).
-        sy += 4;
-        int legendCount = 8;
-        int legendLineH = Math.max(5, Math.round(8 * uiScale));   // compact, scales with uiScale
-        int legendTitleH = Math.max(8, Math.round(10 * uiScale));
-        int legendVisibleLines = Math.min(legendCount, 4);
-        int legendTotal = legendTitleH + legendVisibleLines * legendLineH + Math.round(6 * uiScale); // capped (scrolls)
+        int legendLineH = sl.legendLineH();
+        int legendTitleH = sl.legendTitleH();
+        int legendVisibleLines = sl.legendVisibleLines();
         int statusTitleH = Math.max(8, Math.round(10 * uiScale));
-        int statusLineH = Math.max(6, Math.round(8 * uiScale)); // compact
-        int statusTotal = statusLineH * 2 + Math.round(4 * uiScale); // condensed: header line + chips + pad
-        int legendTop = sidebarBottom - legendTotal;
-        int listBottom = (int) Math.max(sy + 30 * uiScale, legendTop - statusTotal - Math.round(8 * uiScale));
+        int statusLineH = sl.statusLineH();
+        int legendTop = sidebarY + sl.legendTop();
+        int listBottom = sidebarY + sl.listTop() + sl.listHeight();
         int remaining = listBottom - sy;
         lastListStartY = sy;
         lastListBottomY = listBottom;
@@ -1369,8 +1369,8 @@ public class MapScreen extends Screen {
         sy = listBottom; // status/legend start below the list
 
         // ---- Status panel (bottom of sidebar) ----
-        int statusBottom = (int) (sy + statusTitleH + statusLineH * 3 + Math.round(8 * uiScale));
-        boolean drawStatus = statusBottom <= legendTop - Math.round(4 * uiScale);
+        boolean drawStatus = sl.statusVisible();
+        sy = sidebarY + sl.statusTop();
         if (drawStatus) {
         // Condensed (166px panel): title + connectivity share one line.
         sidebarText(canvas, "STATUS", sidebarX + 6, sy, UiTheme.ACCENT_DARK, false);
@@ -1435,10 +1435,9 @@ public class MapScreen extends Screen {
         sidebarText(canvas, "LEGEND", sidebarX + 6, ly, UiTheme.ACCENT_DARK, false);
         // Legend toggle chip (same affordance as Settings): click to hide/show.
         {
-            String lt2 = ModSettings.get().legend() ? "hide" : "show";
-            int lw3 = textW(lt2);
-            legendBtnW = lw3 + Math.round(10 * uiScale);
-            legendBtnH = Math.max(9, Math.round(12 * uiScale));
+            String lt2 = legendToggleLabel;
+            legendBtnW = sl.legendBtnW();
+            legendBtnH = sl.legendBtnH();
             legendBtnX = sidebarX + sidebarW - legendBtnW - 4;
             legendBtnY = ly - 1;
             boolean lhov = hoverMouseX >= legendBtnX && hoverMouseX < legendBtnX + legendBtnW
@@ -1451,7 +1450,9 @@ public class MapScreen extends Screen {
             return;
         }
         ly += legendLineH;
-        int maxLegendLines = Math.max(1, Math.min(4, (sidebarBottom - ly) / legendLineH));
+        int maxLegendLines = Math.max(1, Math.min(3, (sidebarBottom - ly) / legendLineH));
+        // Record reserves exactly legendVisibleLines (0 when hidden, <=4 shown);
+        // the render clamp above only bites on pathological short viewports.
         int maxLegendScroll = Math.max(0, legendEntries.size() - maxLegendLines);
         lastLegendMaxScroll = maxLegendScroll;
         legendScroll = Math.max(0, Math.min(maxLegendScroll, legendScroll));
@@ -1613,7 +1614,11 @@ public class MapScreen extends Screen {
                                     List<MapPayload.VillagerRecord> villagersToShow) {
         int sy = syStart;
         // Card height scales with uiScale so the same number of entries fit on any display.
-        int cardH = Math.max(20, Math.round(26 * uiScale));
+        // Card height derives from the two-line stack: PAD + glyph + 1 +
+        // glyph + 1 at the current text factor (UiListRow.linesFit), so the
+        // meta line can never overlap the name line at any fit scale.
+        int glyph = Math.round(9 * sidebarTextScale);
+        int cardH = Math.max(UiTheme.PAD_SM + glyph * 2 + 2, Math.round(26 * uiScale));
         int cardGap = Math.max(2, Math.round(4 * uiScale));
         int textOff1 = Math.max(2, Math.round(5 * uiScale));
         int textOff2 = Math.max(8, Math.round(15 * uiScale));
@@ -2161,33 +2166,22 @@ public class MapScreen extends Screen {
     // ---- Selection popup: center-bottom, above the zoom/x,y pane ----
     // Neutral gray theme (no yellow) so it stands apart from map details.
     /** Popup dimensions (base pixels, scaled by uiScale at render time). */
-    private static final int POPUP_W = 288, POPUP_H = 60; // GUI px dock (window+sidebar span)
+    private static final int POPUP_W = MapLayout.DOCK_W, POPUP_H = MapLayout.DOCK_H; // GUI px dock
     private static final int POPUP_BTN_W = 24, POPUP_BTN_H = 20; // icon buttons (tooltips name them)
 
     /** Screen-space rect of the popup this frame (center-bottom, above the bottom pane). */
     /** Dock width: preferred 360*scale, never wider than the map panel minus margins. */
-    private int popupW() {
-        // Relative to the WINDOW+SIDEBAR span, never absolute: the dock holds
-        // 3 vanilla buttons + text, which cannot fit a bare 176px window.
-        // At every GUI scale it spans the same proportion of the instrument.
-        int spanW = Math.max(1, winWpx + (sidebarOpen ? Math.round(GAP * uiScale) + Math.round(SIDEBAR_W * uiScale) : 0));
-        return Math.min(Math.round(POPUP_W * uiScale), Math.max(80, spanW - Math.round(10 * uiScale)));
+    private MapLayout.Computed currentLayout() {
+        return layout != null ? layout : MapLayout.compute(screenW, screenH, sidebarOpen);
     }
 
-    private int popupX() {
-        // Dock centered inside the MAP PANEL: the sidebar lives right of
-        // uiRight at every display size, so the dock can never slide under
-        // tabs/search/status/legend (user-reported overlap 2026-12-14).
-        int pw = popupW();
-        int spanW = winWpx + (sidebarOpen ? Math.round(GAP * uiScale) + Math.round(SIDEBAR_W * uiScale) : 0);
-        return winX + Math.max(0, (spanW - pw) / 2);
-    }
-    private int popupY() {
-        // Docked along the WINDOW's bottom edge (chrome outside the window).
-        int ph = Math.round(POPUP_H * uiScale);
-        return winY + winHpx - ph - Math.round(6 * uiScale);
-    }
-    private int popupBtnX() { return popupX() + Math.round(POPUP_W * uiScale) - Math.round(POPUP_BTN_W * uiScale) - Math.round(8 * uiScale); }
+    private int popupW() { return MapLayout.dockWidth(currentLayout()); }
+
+    private int popupX() { return MapLayout.dockX(currentLayout()); }
+    private int popupY() { return MapLayout.dockY(currentLayout()); }
+    // Close button inside the ACTUAL (possibly clamped) dock width — the old
+    // math used the unclamped design width and could stick out at small spans.
+    private int popupBtnX() { return MapLayout.dockCloseX(currentLayout(), popupBtnW()); }
     private int popupBtnY() { return popupY() + Math.round(8 * uiScale); }
     private int popupBtnW() { return Math.max(18, Math.round(POPUP_BTN_W * uiScale)); }
     private int popupBtnH() { return Math.round(POPUP_BTN_H * uiScale); }

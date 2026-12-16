@@ -22,6 +22,29 @@ public record UiListRow(int x, int y, int width, int height,
         this(x, y, width, height, primary, secondary, selected, 1f);
     }
 
+    /** Glyph height (9px at factor 1.0, vanilla font line height). */
+    public static final int GLYPH_H = 9;
+
+    /**
+     * Y offset of the stacked secondary line. Pure + testable: guarantees
+     * line 2 never overlaps line 1 (drawn at PAD_SM) and never spills past
+     * the row bottom, at any height/textScale pairing the callers produce.
+     * (The old {@code height - 10} overlapped line 1 by ~3px at the 20px
+     * minimum card height.)
+     */
+    public static int secondaryY(int height, float textScale) {
+        int glyph = Math.round(GLYPH_H * textScale);
+        int minY = UiTheme.PAD_SM + glyph + 1; // below line 1, 1px leading
+        int maxY = height - glyph - 1;         // inside the row, 1px bottom pad
+        return Math.max(minY, Math.min(maxY, height - glyph - 2));
+    }
+
+    /** True when a stacked two-line row fits without overlap at this height. */
+    public static boolean linesFit(int height, float textScale) {
+        int glyph = Math.round(GLYPH_H * textScale);
+        return height >= UiTheme.PAD_SM + glyph + 1 + glyph + 1;
+    }
+
     @Override
     public void render(MapCanvas canvas, Font font, boolean hovered) {
         canvas.fill(x, y, x2(), y2(), UiTheme.rowFill(hovered, selected));
@@ -37,15 +60,18 @@ public record UiListRow(int x, int y, int width, int height,
         canvas.textScaled(font, prim, tx, y + UiTheme.PAD_SM,
                 UiTheme.TEXT_ON_PANEL, false, textScale);
         if (secondary != null && !secondary.isEmpty()) {
-            if (height < 20 * textScale) {
-                // Short (single-line) row: secondary sits to the RIGHT of the name
-                // on the same baseline — stacking overlapped the primary in the
-                // 14px group rows (user-reported 2026-12-14).
+            if (height < 20 * textScale || !linesFit(height, textScale)) {
+                // Short row (or too short to stack two glyph lines): secondary
+                // sits to the RIGHT of the name on the same baseline — stacking
+                // overlapped the primary in the 14px group rows (user-reported
+                // 2026-12-14). linesFit guarantees this branch whenever
+                // stacking would overlap, at any height/scale pairing.
                 int pw = Math.round(font.width(prim) * textScale);
                 canvas.textScaled(font, secondary, tx + pw + 8, y + UiTheme.PAD_SM,
                         UiTheme.TEXT_MUTED, false, textScale);
             } else {
-                canvas.textScaled(font, secondary, tx, y + height - 10, UiTheme.TEXT_MUTED, false, textScale);
+                canvas.textScaled(font, secondary, tx, y + secondaryY(height, textScale),
+                        UiTheme.TEXT_MUTED, false, textScale);
             }
         }
     }
