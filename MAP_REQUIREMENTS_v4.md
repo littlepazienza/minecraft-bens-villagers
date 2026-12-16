@@ -527,3 +527,10 @@ client-local names file.
   navigating (re-anchors when a different block opens). Barrel widened to a
   wooden telescope body: shadow falloff + walnut bands + grain ticks +
   brass inlay, all baked.
+- **Measured terrain coverage (2026-12-15, user: gray areas persist in SP+MP):**
+  Honest answer recorded: nothing pre-loads terrain around the map; client
+  reads only see already-loaded chunks (~view-distance around the player).
+  Fixed by MEASUREMENT: on open, probe loaded extent in 8 directions from
+  the anchor; dynMinZoom = lensRpx/loadedRadius (zoom can never outrun real
+  data) and nav cap = 45% of loaded radius. Fixed 0.5/320 constants replaced.
+  Unloaded cells now render as dark "uncharted" checker, never flat gray void.

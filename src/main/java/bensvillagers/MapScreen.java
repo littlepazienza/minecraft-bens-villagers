@@ -470,7 +470,7 @@ public class MapScreen extends Screen {
         // ONE blit instead of hundreds of per-frame fill() calls (bell rings alone were
         // up to 240 segment fills/frame). Text labels stay per-frame — they can't be
         // baked without the font atlas.
-        boolean villageAgg = zoom <= VILLAGE_AGG_ZOOM;
+        boolean villageAgg = zoom <= Math.max(VILLAGE_AGG_ZOOM, effectiveMinZoom());
         boolean selectionChanged = selectedVillagerIndex != bakedSelV
                 || selectedPoiIndex != bakedSelP || selectedRegionIndex != bakedSelC;
         if (!overlayBaked || selectionChanged || data != bakedData) {
@@ -741,7 +741,7 @@ public class MapScreen extends Screen {
                     Integer color = terrainCache.get(key);
                     if (color == null) {
                         color = readCellColor(world, cx2, cz, cellSz);
-                        if (color == null) color = 0xFF333333; // unloaded = dark placeholder, never empty
+                        if (color == null) color = ((cx2 + cz) & 1) == 0 ? 0xFF2A2118 : 0xFF241B12; // unloaded = charted-dark checker, never empty
                         terrainCache.put(key, color);
                     }
                     cellsRead++;
@@ -1022,12 +1022,46 @@ public class MapScreen extends Screen {
      * selection, naming edit, or region-move targeting the old village is
      * dropped — nothing outside the current village may be edited.
      */
-    /** Max blocks the view center may stray from the anchor (map block / open
-     *  position). Inside this disc the lens is always fully terrain-covered
-     *  (user requirement 2026-12-15: no gray spaces while navigating). */
-    private static final double NAV_RADIUS = 320.0;
+    /** Navigation limits derived from MEASURED loaded terrain around the
+     *  anchor (probed on open): the lens can never extend past real data, so
+     *  no placeholder-gray inside the glass while navigating (user
+     *  requirement 2026-12-15). dynMinZoom/NAV_RADIUS update on re-anchor. */
     private double navAnchorX = Double.NaN, navAnchorZ = Double.NaN;
     private boolean navAnchorFromBlock = false;
+    private double loadedRadius = 192.0;   // conservative default until probed
+    private double dynMinZoom = MIN_ZOOM;  // raised by probe when data is nearer
+    private boolean loadProbed = false;
+
+    private double effectiveMinZoom() { return dynMinZoom; }
+    private double navRadius() { return Math.max(32.0, loadedRadius * 0.45); }
+
+    /** Probe loaded-chunk extent from the anchor (8 directions, 16-block steps).
+     *  Client reads never generate chunks — null top-block means unloaded. */
+    private void probeLoadedRadius() {
+        var level = Minecraft.getInstance().level;
+        if (level == null || Double.isNaN(navAnchorX)) return;
+        var reader = new ClientLevelWorldReader(level);
+        double minExtent = 512;
+        double[] dirs = {0, Math.PI/4, Math.PI/2, 3*Math.PI/4, Math.PI, 5*Math.PI/4, 3*Math.PI/2, 7*Math.PI/4};
+        for (double a : dirs) {
+            double extent = 512;
+            for (int d = 32; d <= 512; d += 16) {
+                int wx = (int) Math.round(navAnchorX + Math.cos(a) * d);
+                int wz = (int) Math.round(navAnchorZ + Math.sin(a) * d);
+                if (readTopBlockColor(reader, wx, wz) == null) { extent = d - 16; break; }
+            }
+            minExtent = Math.min(minExtent, extent);
+        }
+        loadedRadius = Math.max(48, minExtent);
+        // Lens radius in px at current panel size -> blocks at zoom z is lensR/z.
+        // Floor zoom so lens radius <= loadedRadius: z >= lensRPx / loadedRadius.
+        int lensRPx = Math.min(uiRight - uiLeft, uiBottom - uiTop) / 2 - 6;
+        dynMinZoom = Math.max(MIN_ZOOM, Math.min(2.0, lensRPx / loadedRadius));
+        loadProbed = true;
+        Log.event("[WorldMap][nav] loaded radius probed=" + (int) loadedRadius
+                + " dynMinZoom=" + String.format("%.2f", dynMinZoom)
+                + " navRadius=" + (int) navRadius());
+    }
 
     /** Clamp the view center to NAV_RADIUS of the anchor. Anchor is set on
      *  first refresh per open (block pos via openAnchor, else player pos). */
@@ -1045,16 +1079,21 @@ public class MapScreen extends Screen {
                 if (pl == null) return;
                 navAnchorX = pl.getX(); navAnchorZ = pl.getZ(); navAnchorFromBlock = false;
             }
+            loadProbed = false; dynMinZoom = MIN_ZOOM; loadedRadius = 192.0;
+            probeLoadedRadius();
             Log.event("[WorldMap][nav] anchor set " + Math.round(navAnchorX) + "," + Math.round(navAnchorZ)
-                    + " radius=" + (int) NAV_RADIUS);
+                    + " radius=" + (int) navRadius());
         }
         double dx = centerX - navAnchorX, dz = centerZ - navAnchorZ;
+        double navR = navRadius();
         double d2 = dx * dx + dz * dz;
-        if (d2 > NAV_RADIUS * NAV_RADIUS) {
+        if (d2 > navR * navR) {
             double d = Math.sqrt(d2);
-            centerX = navAnchorX + dx / d * NAV_RADIUS;
-            centerZ = navAnchorZ + dz / d * NAV_RADIUS;
+            centerX = navAnchorX + dx / d * navR;
+            centerZ = navAnchorZ + dz / d * navR;
         }
+        // Zoom floor from measured data (applied here so every frame respects it).
+        if (zoom < effectiveMinZoom()) zoom = effectiveMinZoom();
     }
 
     private void refreshVillageScope(ClientMapData data) {
@@ -2620,7 +2659,7 @@ public class MapScreen extends Screen {
                 && mouseY >= uiTop && mouseY < uiBottom) {
             double delta = scrollY > 0 ? 1.15 : (1.0 / 1.15);
             double oldZoom = zoom;
-            zoom = Math.max(MIN_ZOOM, Math.min(12.0, zoom * delta));
+            zoom = Math.max(effectiveMinZoom(), Math.min(12.0, zoom * delta));
             int cx = uiCx;
             int cy = uiCy;
             double beforeX = centerX + (mouseX - cx) / oldZoom;
