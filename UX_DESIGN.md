@@ -252,3 +252,22 @@ Pivot from the three-pane model back to faithful vanilla crafting-table UX:
 Layout arithmetic is pure MapLayout + headless-tested (MapLayoutTest: window
 centering when closed, shift-left + tabs-right when open, lens inset, dock
 containment below the window, golden rects for 1920x1080). 121 tests green.
+
+## 18. Left strip tabs with real item icons (2026-12-16)
+
+Pivot from text tabs on the right sidebar to vanilla creative-menu style:
+
+- **Tabs on left strip** (vertical, inside the window frame's left edge), not
+  text buttons on the right sidebar. Matches the creative inventory / crafting
+  table pattern exactly.
+- **Item icons, no text, no tooltips**: Areas = map block icon (ModBlocks.TOWN_MAP,
+  the block that creates areas), Villagers = villager spawn egg icon
+  (Items.VILLAGER_SPAWN_EGG). Users learn by using — no tooltip babysitting.
+- Active tab reads as "pressed on" (accent top bevel), inactive = plain parchment
+  slot face. Hitbox expanded +4px for easy clicking.
+- Map stays center screen; right content panel (filter + list + status) unchanged.
+- Canvas gained `item(ItemStack, x, y)` (GuiGraphicsExtractor.item under the hood,
+  no-op in headless canvases).
+- Background opacity fixed: telescope barrel `0xFF17120E` (fully opaque) ->
+  `0x8017120E` (semi-transparent), so the world shows through around the lens
+  like vanilla container screens.

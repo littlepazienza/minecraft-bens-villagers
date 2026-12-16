@@ -3,6 +3,7 @@ package bensvillagers.ui;
 import bensvillagers.MapCanvas;
 import net.minecraft.client.gui.Font;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -22,6 +23,7 @@ class SlimIconButtonTest {
         public void text(Font f, String t, int x, int y, int c, boolean s) {}
         public void textScaled(Font f, String t, int x, int y, int c, boolean s, float sc) {}
         public void blit(Identifier t, int l, int tp, int r, int b) {}
+        public void item(ItemStack stack, int x, int y) {}
         boolean filledWith(int color) { return fills.stream().anyMatch(f -> f[4] == color); }
     }
 

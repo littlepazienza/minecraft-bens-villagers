@@ -3,6 +3,7 @@ package bensvillagers.ui;
 import bensvillagers.MapCanvas;
 import net.minecraft.client.gui.Font;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -30,6 +31,7 @@ class UiWidgetsTest {
         public void text(Font f, String t, int x, int y, int c, boolean s) {}
         public void textScaled(Font f, String t, int x, int y, int c, boolean s, float sc) { texts.add(x + "," + y + "," + t); }
         public void blit(Identifier t, int l, int tp, int r, int b) {}
+        public void item(ItemStack stack, int x, int y) {}
         @Override public void blitSub(Identifier tex, int dx, int dy, int dw, int dh,
                                       float u0, float v0, float u1, float v1) {
             blits.add(tex + "@" + dx + "," + dy + "," + dw + "," + dh);

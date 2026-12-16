@@ -18,7 +18,12 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -158,6 +163,9 @@ public class MapScreen extends Screen {
     // Sidebar bounds (scaled).
     private int uiSidebarX, uiSidebarRight, uiSidebarY, uiSidebarBottom;
     private int uiSidebarW;         // = uiSidebarRight - uiSidebarX
+    // Left tab strip bounds (scaled) — vertical item-icon tabs inside the window frame.
+    private int uiTabStripX, uiTabStripRight, uiTabStripY, uiTabStripBottom;
+    private int uiTabStripW;        // = uiTabStripRight - uiTabStripX
 
     // Drag state
     private boolean dragging = false;
@@ -382,6 +390,12 @@ public class MapScreen extends Screen {
         uiSidebarW = layout.sidebar().w();
         uiSidebarY = layout.sidebar().y();
         uiSidebarBottom = layout.sidebar().bottom();
+        // Left tab strip (inside window frame, zero-width when closed).
+        uiTabStripX = layout.tabStrip().x();
+        uiTabStripRight = layout.tabStrip().right();
+        uiTabStripW = layout.tabStrip().w();
+        uiTabStripY = layout.tabStrip().y();
+        uiTabStripBottom = layout.tabStrip().bottom();
         // Vanilla rule: glyphs NEVER scale with layout. sidebarTextScale is
         // only the player's Large Text preference (1.0 or 1.3); boxes measure
         // text with this same factor so nothing overflows at any GUI scale.
@@ -407,6 +421,7 @@ public class MapScreen extends Screen {
         BensVillagersMod.tickPendingRenames();
         if (frameCount % 60 == 0) {
             Log.d("[WorldMap][layout] screen=" + width + "x" + height
+                    + " tabStrip=[" + uiTabStripX + "," + uiTabStripY + " -> " + uiTabStripRight + "," + uiTabStripBottom + "]"
                     + " sidebar=[" + sidebarX + "," + uiSidebarY + " -> " + uiSidebarRight + "," + uiSidebarBottom + "]"
                     + " map=(" + mapLeft + "," + mapTop + " -> " + mapRight + "," + mapBottom + ") zoom=" + String.format("%.2f", zoom)
                     + " center=(" + centerX + "," + centerZ + ")");
@@ -473,7 +488,9 @@ public class MapScreen extends Screen {
             drawFilledCircle(canvas, fx + 4, fy + fh - 5, rv, UiTheme.PANEL_BORDER_DARK);
             drawFilledCircle(canvas, fx + fw - 5, fy + fh - 5, rv, UiTheme.PANEL_BORDER_DARK);
         }
-        canvas.fill(mapLeft, mapTop, mapRight, mapBottom, 0xFF17120E); // telescope barrel darkness
+        // Telescope barrel: semi-transparent dark so the world shows through
+        // around the lens (vanilla container screens are never fully opaque).
+        canvas.fill(mapLeft, mapTop, mapRight, mapBottom, 0x8017120E);
         renderTerrain(canvas, mapLeft, mapTop, mapRight, mapBottom, wx, wz, scale, client);
 
         // ================= GRID LINES + X/Z AXIS LABELS =================
@@ -1260,31 +1277,37 @@ public class MapScreen extends Screen {
                                ClientMapData data, int sidebarX, int sidebarY, int sidebarW) {
         tabButtons.clear();
         listButtons.clear();
-        int sy = sidebarY;
         int sidebarBottom = Math.min(uiSidebarBottom, screenH - 24);
-        // Pure vertical layout (SidebarLayout, headless-tested): tabs, search,
-        // list, status. Legend is OFF this view (crafting recipe book has none).
+
+        // ===== LEFT TAB STRIP (creative-menu style: vertical item icons) =====
+        // Tabs live on a narrow strip on the left edge of the window frame.
+        // Item icons only — no text, no tooltips. Users learn by using,
+        // exactly like the creative inventory tabs.
+        if (uiTabStripW > 0) {
+            int stripX = uiTabStripX;
+            int stripY = uiTabStripY + Math.round(6 * uiScale); // top margin inside strip
+            int stripW = uiTabStripW;
+            int iconSize = Math.max(14, Math.round(20 * uiScale));
+            int gap = Math.round(6 * uiScale);
+
+            // Tab 0: Areas — our map block icon (the block that creates areas).
+            renderTabIcon(canvas, stripX, stripY, stripW, iconSize,
+                    new ItemStack(ModBlocks.TOWN_MAP), poiTab == TAB_AREAS, TAB_AREAS);
+            // Tab 1: Villagers — villager spawn egg icon.
+            renderTabIcon(canvas, stripX, stripY + iconSize + gap, stripW, iconSize,
+                    new ItemStack(Items.VILLAGER_SPAWN_EGG), poiTab == TAB_VILLAGERS, TAB_VILLAGERS);
+        }
+
+        // ===== RIGHT CONTENT PANEL (filter + list + status) =====
+        // Pure vertical layout (SidebarLayout, headless-tested): search,
+        // list, status. Tabs are on the left strip; legend is OFF this view.
         SidebarLayout.Computed sl = SidebarLayout.compute(sidebarW, uiSidebarBottom - uiSidebarY,
                 uiScale, sidebarBottom - sidebarY, MapScreen::textW, rowPitch());
         // Sidebar backdrop: parchment panel archetype.
         new VanillaPanel(sidebarX - 2, sidebarY - 2, sidebarW + 4, sidebarBottom - sidebarY + 4)
                 .render(canvas, clientFont(), false);
 
-        // ---- Tabs (crafting recipe-book style: VanillaButton, active =
-        // highlighted sprite reads as "pressed on") ----
-        int tabH = sl.tabH();
-        int tabGap = sl.tabGap();
-        int tabW = sl.tabW();
-        String[] tabLabels = {"Areas", "Villagers"};
-        for (int t = 0; t < 2; t++) {
-            int tx = sidebarX + 6 + t * (tabW + tabGap);
-            boolean active = poiTab == t;
-            boolean thover = !active && hoverMouseX >= tx && hoverMouseX < tx + tabW
-                    && hoverMouseY >= sy && hoverMouseY < sy + tabH;
-            new VanillaButton(tx, sy, tabW, tabH, tabLabels[t]).render(canvas, clientFont(), thover || active);
-            tabButtons.add(new PoiButton(tx, sy, tx + tabW, sy + tabH, -100 - t, null));
-        }
-        sy += tabH + tabGap + Math.max(1, Math.round(3 * uiScale));
+        int sy = sidebarY;
 
         // ---- Search (recipe-book style: inset field with ✕ clear when non-empty) ----
         int searchH = sl.searchH();
@@ -1363,6 +1386,27 @@ public class MapScreen extends Screen {
             String de = "Dead ends: " + String.join(", ", data.deadEnds);
             sidebarText(canvas, de, sidebarX + 6, sy, UiTheme.DANGER, false);
         }
+    }
+
+    /** Render one left-strip tab icon (creative-menu style): item icon in a
+     *  slot-style tile, active tab reads as "pressed on". No text, no tooltip. */
+    private void renderTabIcon(MapCanvas canvas, int x, int y, int w, int iconSize,
+                               ItemStack stack, boolean active, int tabIndex) {
+        int face = Math.min(w, Math.max(14, Math.round(20 * uiScale)));
+        int bx = x + (w - face) / 2;
+        int by = y;
+        // Slot face: parchment fill + bevel.
+        canvas.fill(bx + 2, by + 2, bx + face + 2, by + face + 2, 0x66000000);
+        canvas.fill(bx, by, bx + face, by + face, UiTheme.ROW_FILL);
+        canvas.fill(bx, by, bx + face, by + 1, active ? UiTheme.ACCENT : UiTheme.BUTTON_BORDER_LIGHT);
+        canvas.fill(bx, by, bx + 1, by + face, UiTheme.BUTTON_BORDER_LIGHT);
+        canvas.fill(bx, by + face - 1, bx + face, by + face, UiTheme.PANEL_BORDER_DARK);
+        canvas.fill(bx + face - 1, by, bx + face, by + face, UiTheme.PANEL_BORDER_DARK);
+        // Item icon centered in the tile.
+        canvas.item(stack, bx + (face - iconSize) / 2, by + (face - iconSize) / 2);
+        // Register hit area (expanded for easy clicking).
+        int pad = Math.max(4, Math.round(4 * uiScale));
+        tabButtons.add(new PoiButton(bx - pad, by - pad, bx + face + pad, by + face + pad, -100 - tabIndex, null));
     }
 
     // Helper to get font (Screen.client is private in some versions, use Minecraft.getInstance())
@@ -3146,6 +3190,23 @@ public class MapScreen extends Screen {
             }
         }
 
+        // Left tab strip clicks (creative-menu style item-icon tabs).
+        // Tab buttons are registered in renderTabIcon with index -100 - tabIndex.
+        int shStrip = screenH > 0 ? screenH : Minecraft.getInstance().getWindow().getGuiScaledHeight();
+        if (sidebarOpen && uiTabStripW > 0) {
+            int stripBottom = Math.min(uiTabStripBottom, shStrip - 24);
+            if (mouseX >= uiTabStripX && mouseX < uiTabStripRight
+                    && mouseY >= uiTabStripY && mouseY < stripBottom) {
+                for (var btn : tabButtons) {
+                    if (mouseX >= btn.x0 && mouseX < btn.x1 && mouseY >= btn.y0 && mouseY < btn.y1) {
+                        poiTab = -100 - btn.index;
+                        Log.d("[WorldMap][mouse] switched to tab " + poiTab);
+                        return true;
+                    }
+                }
+            }
+        }
+
         // Sidebar tabs
         int sh2 = screenH > 0 ? screenH : Minecraft.getInstance().getWindow().getGuiScaledHeight();
         int sidebarBottom2 = Math.min(uiSidebarBottom, sh2 - 24);
@@ -3508,6 +3569,11 @@ public class MapScreen extends Screen {
         @Override
         public void blit(net.minecraft.resources.Identifier texture, int left, int top, int right, int bottom) {
             // No-op.
+        }
+
+        @Override
+        public void item(ItemStack stack, int x, int y) {
+            // No-op: item icons are per-frame UI, not baked into the terrain texture.
         }
     }
 

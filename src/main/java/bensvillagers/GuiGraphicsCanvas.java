@@ -3,6 +3,7 @@ package bensvillagers;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Wraps Minecraft's concrete {@link GuiGraphicsExtractor} behind {@link MapCanvas}
@@ -78,5 +79,12 @@ public class GuiGraphicsCanvas implements MapCanvas {
                         float u0, float v0, float u1, float v1) {
         // Same corner order as blit(): (left, top, right, bottom), then UV range.
         ctx.blit(texture, destX, destY, destX + destW, destY + destH, u0, u1, v0, v1);
+    }
+
+    @Override
+    public void item(ItemStack stack, int x, int y) {
+        // Vanilla creative-menu tabs render item icons via GuiGraphicsExtractor.item(stack, x, y).
+        // No tooltip — users learn by using, exactly like the creative inventory tabs.
+        ctx.item(stack, x, y);
     }
 }

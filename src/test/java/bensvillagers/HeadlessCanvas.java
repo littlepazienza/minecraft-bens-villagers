@@ -11,6 +11,7 @@ import java.util.List;
 import javax.imageio.ImageIO;
 import net.minecraft.client.gui.Font;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
 /**
  * Headless {@link MapCanvas} that records draw operations into a
  * {@link BufferedImage} and can write a PNG. Used to validate terrain/HUD
@@ -85,5 +86,11 @@ public class HeadlessCanvas implements MapCanvas {
     public void blit(Identifier texture, int left, int top, int right, int bottom) {
         // Headless has no texture atlas loaded; blit is a no-op here. The headless
         // terrain path replays fill() calls from terrainDrawCache instead.
+    }
+
+    @Override
+    public void item(ItemStack stack, int x, int y) {
+        // Headless has no item renderer; no-op. Tab icon geometry is tested via
+        // MapLayout positions, not pixels.
     }
 }

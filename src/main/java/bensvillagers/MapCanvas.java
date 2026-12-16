@@ -2,6 +2,7 @@ package bensvillagers;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Thin render surface owned by this mod, decoupled from Minecraft's concrete
@@ -15,6 +16,12 @@ public interface MapCanvas {
     void fill(int x1, int y1, int x2, int y2, int color);
     void outline(int x1, int y1, int x2, int y2, int color);
     void text(Font font, String text, int x, int y, int color, boolean shadow);
+    /**
+     * Render an item stack icon (e.g. a villager spawn egg or a block) at {@code (x, y)}.
+     * Vanilla creative-menu tabs render item icons this way — no text, no tooltip,
+     * users learn by using.
+     */
+    void item(ItemStack stack, int x, int y);
 
     /**
      * Draws text scaled by {@code scale} (1.0 = normal size), anchored at (x, y).

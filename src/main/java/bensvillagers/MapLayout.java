@@ -4,12 +4,17 @@ package bensvillagers;
  * Pure layout arithmetic for the map screen — no Minecraft, no rendering,
  * so alignment invariants can be stress-tested headlessly ({@code MapLayoutTest}).
  *
- * <p>Model: vanilla crafting-table style. The telescope window ({@code
- * AbstractContainerScreen}: 176x166) is CENTERED on screen by default, like
- * every container screen. When the tabs panel opens it slides out to the
+ * <p>Model: vanilla crafting-table / creative-menu style. The telescope window
+ * ({@code AbstractContainerScreen}: 176x166) is CENTERED on screen by default,
+ * like every container screen. When the tabs panel opens it slides out to the
  * RIGHT of the window ({@code RecipeBookComponent}: 177 wide, 166 tall,
  * clamped to window height) — the window shifts left from center, exactly
  * like the crafting grid when the recipe book opens.
+ *
+ * <p>The TABS themselves live on a narrow LEFT STRIP inside the window frame
+ * (like the creative inventory's left tab strip): vertical item-icon buttons
+ * — a crafting table block for Areas, a villager spawn egg for Villagers. No
+ * text, no tooltips — users learn by using, exactly like vanilla creative tabs.
  *
  * <p>Corner chips (badge, compass, scale bar) live inside the window frame
  * but outside the telescope lens (in the barrel darkness), so the lens shows
@@ -24,6 +29,7 @@ public final class MapLayout {
     public static final int PANEL_W = 176;   // vanilla container width
     public static final int PANEL_H = 166;   // vanilla container height
     public static final int SIDEBAR_W = 177; // vanilla recipe-book panel width
+    public static final int TAB_STRIP_W = 26; // creative-menu left tab strip width (one icon column)
     public static final int GAP = 12;        // window -> sidebar gap
     public static final int CONTENT_INSET = 7; // window padding around the lens
     public static final float UI_SCALE_MAX = 1.2f;
@@ -44,11 +50,12 @@ public final class MapLayout {
      * @param uiScale  fit scale in (0, 1.2]
      * @param window   the centered-or-shifted telescope window
      * @param lens     telescope area inside the window
-     * @param sidebar  recipe-book tab panel to the right of the window (zero width when closed)
+     * @param tabStrip narrow left tab strip inside the window frame (zero width when closed)
+     * @param sidebar  recipe-book content panel to the right of the window (zero width when closed)
      * @param spanW    composite width (window alone when closed)
      */
-    public record Computed(float uiScale, Rect window, Rect lens, Rect sidebar,
-                           int gapPx, int spanW) {
+    public record Computed(float uiScale, Rect window, Rect lens, Rect tabStrip,
+                           Rect sidebar, int gapPx, int spanW) {
     }
 
     public static Computed compute(int screenW, int screenH, boolean sidebarOpen) {
@@ -71,12 +78,15 @@ public final class MapLayout {
         int sidebarX = compositeX + winW + gapPx;
 
         Rect window = new Rect(windowX, winY, winW, winH);
+        // Tab strip: narrow vertical strip on the left edge of the window frame.
+        int tabStripWpx = sidebarOpen ? Math.round(TAB_STRIP_W * uiScale) : 0;
+        Rect tabStrip = new Rect(window.x, window.y, tabStripWpx, Math.round(PANEL_H * uiScale));
         Rect sidebar = new Rect(sidebarX, winY, sidebarWpx, Math.round(PANEL_H * uiScale));
 
         int inset = Math.round(CONTENT_INSET * uiScale);
         Rect lens = new Rect(window.x + inset, window.y + inset,
                 Math.max(16, winW - inset * 2), Math.max(16, winH - inset * 2));
-        return new Computed(uiScale, window, lens, sidebar, gapPx, spanW);
+        return new Computed(uiScale, window, lens, tabStrip, sidebar, gapPx, spanW);
     }
 
     /** Dock width: design width scaled, never wider than the WINDOW minus side margins. */
