@@ -1,3 +1,0 @@
-21:56:09 deferred deploy armed for md5=fb34ed61160d992ce6e7a587075a88e8; waiting for javaw exit...
-22:13:23 deployed: md5 match=True (fb34ed61160d992ce6e7a587075a88e8) zipTest=None
-22:13:23 deploy verified OK
