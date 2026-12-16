@@ -534,3 +534,13 @@ client-local names file.
   the anchor; dynMinZoom = lensRpx/loadedRadius (zoom can never outrun real
   data) and nav cap = 45% of loaded radius. Fixed 0.5/320 constants replaced.
   Unloaded cells now render as dark "uncharted" checker, never flat gray void.
+- **MP terrain "click 3x" bug (2026-12-15, user):** root causes —
+  (1) null (unloaded) cells were CACHED as placeholder, pinning gray cells
+  until eviction; a fresh MapScreen per click created a fresh cache, which
+  masqueraded as the fix. Placeholders are now never cached.
+  (2) Loaded-radius probe ran once at open (MP chunks still streaming) and
+  locked tight zoom/pan limits. Now re-probes every 2s while radius < 400,
+  relaxing limits live and dirtying terrain on growth.
+  (3) No loading affordance: added "Loading terrain… NN%" chip driven by
+  measured lens coverage (real/lens cells from the last rebuild).
+  Server side unchanged (immediate snapshot on MapView open already existed).

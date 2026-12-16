@@ -709,6 +709,7 @@ public class MapScreen extends Screen {
             // Horizontal run-length batching: adjacent same-color cells in a row merge
             // into one fill rect, so steady-state replay is far fewer draw calls than
             // one rect per cell (the main FPS cost at high zoom where cellSz=1).
+            int lensCellsTotal = 0, lensCellsReal = 0;
             for (int cz = cellTop; cz <= cellBottom; cz++) {
                 int runSx0 = 0, runSz0 = 0, runSx1 = 0, runSz1 = 0, runColor = 0;
                 boolean inRun = false;
@@ -739,12 +740,23 @@ public class MapScreen extends Screen {
                     // most of the glass placeholder-gray at zoom-out. ClientLevel
                     // reads never generate chunks (unloaded -> null -> placeholder).
                     Integer color = terrainCache.get(key);
+                    boolean realCell = true;
                     if (color == null) {
                         color = readCellColor(world, cx2, cz, cellSz);
-                        if (color == null) color = ((cx2 + cz) & 1) == 0 ? 0xFF2A2118 : 0xFF241B12; // unloaded = charted-dark checker, never empty
-                        terrainCache.put(key, color);
+                        if (color == null) {
+                            // Unloaded: placeholder this rebuild but NEVER cache it —
+                            // caching nulls pinned gray cells forever (MP chunks
+                            // arrive seconds later; re-clicks created a fresh cache,
+                            // which is why "click 3x" appeared to fix terrain).
+                            color = ((cx2 + cz) & 1) == 0 ? 0xFF2A2118 : 0xFF241B12;
+                            realCell = false;
+                        } else {
+                            terrainCache.put(key, color);
+                        }
                     }
                     cellsRead++;
+                    lensCellsTotal++;
+                    if (realCell) lensCellsReal++;
                     // Territory tint (opaque, zero-blend): cells within the scoped
                     // village's computed radius are warmed toward parchment so the
                     // village reads as a place. Pure integer mix, no per-pixel work.
@@ -813,6 +825,7 @@ public class MapScreen extends Screen {
                     rectsRendered++;
                 }
             }
+            terrainCoverage = lensCellsTotal > 0 ? (double) lensCellsReal / lensCellsTotal : 1.0;
             long dtMs = (System.nanoTime() - t0) / 1_000_000L;
             lastTerrainMs = dtMs;
             String reason = terrainDrawDirty ? "initial"
@@ -1031,6 +1044,9 @@ public class MapScreen extends Screen {
     private double loadedRadius = 192.0;   // conservative default until probed
     private double dynMinZoom = MIN_ZOOM;  // raised by probe when data is nearer
     private boolean loadProbed = false;
+    private long lastProbeMs = 0;
+    /** Fraction of lens cells with real terrain in the last rebuild (loading chip). */
+    private double terrainCoverage = 0.0;
 
     private double effectiveMinZoom() { return dynMinZoom; }
     private double navRadius() { return Math.max(32.0, loadedRadius * 0.45); }
@@ -1058,6 +1074,7 @@ public class MapScreen extends Screen {
         int lensRPx = Math.min(uiRight - uiLeft, uiBottom - uiTop) / 2 - 6;
         dynMinZoom = Math.max(MIN_ZOOM, Math.min(2.0, lensRPx / loadedRadius));
         loadProbed = true;
+        lastProbeMs = System.currentTimeMillis();
         Log.event("[WorldMap][nav] loaded radius probed=" + (int) loadedRadius
                 + " dynMinZoom=" + String.format("%.2f", dynMinZoom)
                 + " navRadius=" + (int) navRadius());
@@ -1085,6 +1102,14 @@ public class MapScreen extends Screen {
                     + " radius=" + (int) navRadius());
         }
         double dx = centerX - navAnchorX, dz = centerZ - navAnchorZ;
+        // Re-probe while chunks may still be arriving (MP login/open): the
+        // first probe underestimates, locking zoom/pan tight until re-click.
+        // Growth relaxes limits live and dirties terrain so filled cells show.
+        if (loadProbed && loadedRadius < 400 && System.currentTimeMillis() - lastProbeMs > 2000) {
+            double before = loadedRadius;
+            probeLoadedRadius();
+            if (loadedRadius > before + 16) terrainDrawDirty = true;
+        }
         double navR = navRadius();
         double d2 = dx * dx + dz * dz;
         if (d2 > navR * navR) {
@@ -2127,6 +2152,21 @@ public class MapScreen extends Screen {
             } else {
                 vilEditVisible = false;
             }
+        }
+        // --- Terrain loading chip (MP chunk streaming affordance) ---
+        if (terrainCoverage < 0.98) {
+            String lt = "Loading terrain… " + (int) Math.round(terrainCoverage * 100) + "%";
+            int lw2 = clientFont().width(lt);
+            int chipW2 = lw2 + Math.round(20 * uiScale), chipH2 = Math.round(18 * uiScale);
+            int chx = mapLeft + (mapRight - mapLeft - chipW2) / 2;
+            int chy = mapBottom - pad - chipH2 - Math.round(24 * uiScale);
+            if (selectedVillagerIndex >= 0 || selectedPoiIndex >= 0 || selectedRegionIndex >= 0) {
+                chy -= Math.round(POPUP_H * uiScale) + Math.round(26 * uiScale);
+            }
+            canvas.fill(chx, chy, chx + chipW2, chy + chipH2, UiTheme.panelFillSolid());
+            canvas.outline(chx, chy, chx + chipW2, chy + chipH2, UiTheme.panelBorder());
+            canvas.text(clientFont(), lt, chx + Math.round(10 * uiScale), chy + Math.round(5 * uiScale),
+                    UiTheme.TEXT_ON_PANEL, false);
         }
         // --- Compass: ring + N tick, top-right ---
         int cr = Math.max(10, Math.round(14 * uiScale));
