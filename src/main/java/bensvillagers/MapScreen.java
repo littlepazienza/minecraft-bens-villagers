@@ -1098,7 +1098,26 @@ public class MapScreen extends Screen {
 
     /** Clamp the view center to NAV_RADIUS of the anchor. Anchor is set on
      *  first refresh per open (block pos via openAnchor, else player pos). */
+    /** True once the view has been centered on the scoped village centroid. */
+    private boolean viewCenteredOnVillage = false;
+
     private void clampNavigation(ClientMapData data) {
+        // Village-centric view (user 2026-12-15): the map block decides WHICH
+        // village (identity), but the VIEW centers on that village's computed
+        // centroid — the natural center of the place being mapped — and the
+        // pan cap + terrain probe measure from there. One-shot per open: the
+        // first settled frame recenters; user panning is respected after.
+        if (!viewCenteredOnVillage && scopeVillageCached != null) {
+            centerX = scopeVillageCached.cx();
+            centerZ = scopeVillageCached.cz();
+            navAnchorX = centerX; navAnchorZ = centerZ; navAnchorFromBlock = false;
+            viewCenteredOnVillage = true;
+            loadProbed = false; dynMinZoom = MIN_ZOOM; loadedRadius = 192.0;
+            probeLoadedRadius();
+            terrainDrawDirty = true;
+            Log.event("[WorldMap][nav] view centered on village " + Math.round(centerX) + ","
+                    + Math.round(centerZ) + " (radius " + Math.round(scopeVillageCached.radius()) + ")");
+        }
         // Re-anchor when a different block opens the map (session change).
         if (data.hasOpenAnchor && !Double.isNaN(navAnchorX)
                 && (Math.abs(data.openAnchorX - navAnchorX) > 0.5 || Math.abs(data.openAnchorZ - navAnchorZ) > 0.5)

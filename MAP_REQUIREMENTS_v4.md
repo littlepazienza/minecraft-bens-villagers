@@ -559,3 +559,9 @@ client-local names file.
   signature resets). Bottom chip removed. `ClientMapData.settleProgress()`
   exposes the settle window fraction; nameplate still never shows a guessed
   name. 97 tests.
+- **Village-centric view (2026-12-15, user):** anchor split by role — the map
+  BLOCK still owns identity (which village), but the VIEW centers on the
+  scoped village's computed centroid on the first settled frame, and the nav
+  anchor + loaded-terrain probe re-base there. Pan cap remains
+  screen-space (loadedRadius - lensBlocks(zoom)) around the village center.
+  One-shot per open; user panning/selection recentering respected after.
