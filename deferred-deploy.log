@@ -5,3 +5,9 @@
 21:18:20 deployed: md5 match=True (f465cda4e5a064a50b23e5df34dd3718) zipTest=None
 21:18:20 deploy verified OK
 21:19:45 deferred deploy armed for md5=84ed5a6b1e04f9ff0774a18bbc03ed70; waiting for javaw exit...
+21:23:03 deferred deploy armed for md5=2dea691fb874f228f575df95ef8ed842; waiting for javaw exit...
+21:43:09 deployed: md5 match=True (2dea691fb874f228f575df95ef8ed842) zipTest=None
+21:43:09 deploy verified OK
+21:56:09 deferred deploy armed for md5=fb34ed61160d992ce6e7a587075a88e8; waiting for javaw exit...
+22:13:23 deployed: md5 match=True (fb34ed61160d992ce6e7a587075a88e8) zipTest=None
+22:13:23 deploy verified OK

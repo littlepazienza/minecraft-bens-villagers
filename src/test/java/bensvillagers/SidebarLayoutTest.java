@@ -19,7 +19,7 @@ class SidebarLayoutTest {
 
     private static SidebarLayout.Computed at(float scale, int shortH, boolean legend) {
         int w = Math.round(MapLayout.SIDEBAR_W * scale);
-        int h = Math.round(MapLayout.SIDEBAR_H * scale);
+        int h = Math.round(MapLayout.PANEL_H * scale);
         return SidebarLayout.compute(w, h, scale, shortH, MEASURE, legend,
                 legend ? "hide" : "show", false);
     }
@@ -47,7 +47,7 @@ class SidebarLayoutTest {
     @Test
     void rowHeightsNeverDropBelowGlyphSizeAtAnyScale() {
         for (float s = 0.15f; s <= 1.0f; s += 0.05f) {
-            int h = Math.round(MapLayout.SIDEBAR_H * s);
+            int h = Math.round(MapLayout.PANEL_H * s);
             SidebarLayout.Computed c = at(s, h, true);
             String ctx = "scale=" + s;
             assertTrue(c.tabH() >= 11, "tab row >= glyph: " + ctx);
@@ -61,7 +61,7 @@ class SidebarLayoutTest {
     @Test
     void blocksNeverOverlapEvenOnPathologicalViewports() {
         for (float s = 0.15f; s <= 1.0f; s += 0.05f) {
-            int fullH = Math.round(MapLayout.SIDEBAR_H * s);
+            int fullH = Math.round(MapLayout.PANEL_H * s);
             for (int shortH = 40; shortH <= fullH; shortH += 17) {
                 for (boolean legend : new boolean[]{true, false}) {
                     SidebarLayout.Computed c = at(s, shortH, legend);

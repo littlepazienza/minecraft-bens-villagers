@@ -51,7 +51,6 @@ public class MapScreen extends Screen {
     private static final int SIDEBAR_X = 12;
     private static final int SIDEBAR_Y = 9; // GUI px
     private static final int SIDEBAR_W = MapLayout.SIDEBAR_W; // 177, vanilla recipe-book width
-    private static final int SIDEBAR_H = MapLayout.SIDEBAR_H; // panel never taller than its window
     private static final int SIDEBAR_GAP = 10; // gap between sidebar and map content edge
 
     // ---- Map detail LOD thresholds (non-linear spread so details don't turn on while
@@ -167,6 +166,8 @@ public class MapScreen extends Screen {
     // Sidebar bounds (scaled).
     private int uiSidebarX, uiSidebarRight, uiSidebarY, uiSidebarBottom;
     private int uiSidebarW;         // = uiSidebarRight - uiSidebarX
+    // Left navigation pane (badge / compass / scale bar), full available height.
+    private int uiLeftPaneX, uiLeftPaneY, uiLeftPaneW, uiLeftPaneH;
 
     // Drag state
     private boolean dragging = false;
@@ -365,49 +366,48 @@ public class MapScreen extends Screen {
         screenW = client.getWindow().getGuiScaledWidth();
         screenH = client.getWindow().getGuiScaledHeight();
 
-        // ---- Display-scaled layout ----
-        // Design size of the fixed map panel + right sidebar (panel + GAP + sidebar +
-        // margins). On narrow/low screens this exceeds the viewport, so uiScale
-        // shrinks the geometry so the sidebar always fits.
-        // Anvil-model layout (2026-12-15): ONE vanilla-sized window (176x166 GUI
-        // px, like every container screen) centered on screen; the telescope
-        // lens lives INSIDE it as content; parchment interactive chrome (sidebar,
-        // dock, nameplate) sits OUTSIDE the window. uiScale is fit-only in GUI
-        // px: at GUI Scale 5-6 the gui-scaled screen is small, but a 176px
-        // window still fits — the old 600px-wide composite overflowed and went
-        // funky. Vanilla screens never scale up past 1.
-        // Pure layout (MapLayout, headless-tested): one centered vanilla
-        // window, lens inset as content, recipe-book sidebar beside it.
-        // Fit by WIDTH only — height-fit squished the UI at GUI 5-6.
+        // ---- Display-scaled layout (three side panes, creative-inventory style) ----
+        // LEFT pane: village badge + compass + scale bar (off the telescope).
+        // CENTER: vanilla telescope window (176x166) holding the circular lens.
+        // RIGHT pane: full-height sidebar (tabs, search, list, status, legend).
+        // Pure layout (MapLayout, headless-tested). Fit by WIDTH only with a 1.2
+        // ceiling (+20% over vanilla default) so GUI Scale 3 reads larger on wide
+        // displays while narrow screens still fit-shrink.
         layout = MapLayout.compute(screenW, screenH, sidebarOpen);
         uiScale = layout.uiScale();
-        int winLeft = layout.window().x(), winTop = layout.window().y();
+        // Window frame geometry for the frame render below.
+        winX = layout.window().x();
+        winY = layout.window().y();
+        winWpx = layout.window().w();
+        winHpx = layout.window().h();
+        // Telescope lens = window interior; all world rendering + overlays clip to it.
         uiLeft = layout.lens().x();
         uiTop = layout.lens().y();
         uiRight = layout.lens().right();
         uiBottom = layout.lens().bottom();
         uiCx = uiLeft + (uiRight - uiLeft) / 2;
         uiCy = uiTop + (uiBottom - uiTop) / 2;
+        // Left navigation pane (full available height).
+        uiLeftPaneX = layout.leftPane().x();
+        uiLeftPaneY = layout.leftPane().y();
+        uiLeftPaneW = layout.leftPane().w();
+        uiLeftPaneH = layout.leftPane().h();
+        // Right sidebar pane (full available height; zero-width when closed).
         uiSidebarX = layout.sidebar().x();
         uiSidebarRight = layout.sidebar().right();
         uiSidebarW = layout.sidebar().w();
-        uiSidebarY = layout.sidebar().y(); // top-aligned with the window
+        uiSidebarY = layout.sidebar().y();
         uiSidebarBottom = layout.sidebar().bottom();
-        // Window frame geometry for the frame render below.
-        winX = winLeft; winY = winTop; winWpx = layout.window().w(); winHpx = layout.window().h();
         // Vanilla rule: glyphs NEVER scale with layout. sidebarTextScale is
         // only the player's Large Text preference (1.0 or 1.3); boxes measure
         // text with this same factor so nothing overflows at any GUI scale.
         sidebarTextScale = ModSettings.get().textScaleFactor();
-        // Map panel bounds (scaled).
+        // Map panel bounds (scaled) — used by hit-tests + overlays.
         int mapLeft = uiLeft;
         int mapTop = uiTop;
         int mapRight = uiRight;
         int mapBottom = uiBottom;
-        // Sidebar: fixed beside the panel at panelRight + GAP.
-        int sidebarX = uiSidebarX;
-        int sidebarRight = uiSidebarRight;
-        this.sidebarX = sidebarX;
+        this.sidebarX = uiSidebarX;
 
         // EVIDENCE: log layout once per ~60 frames.
         frameCount++;
@@ -423,7 +423,7 @@ public class MapScreen extends Screen {
         BensVillagersMod.tickPendingRenames();
         if (frameCount % 60 == 0) {
             Log.d("[WorldMap][layout] screen=" + width + "x" + height
-                    + " sidebar=[" + sidebarX + "," + uiSidebarY + " -> " + sidebarRight + "," + uiSidebarBottom + "]"
+                    + " sidebar=[" + sidebarX + "," + uiSidebarY + " -> " + uiSidebarRight + "," + uiSidebarBottom + "]"
                     + " map=(" + mapLeft + "," + mapTop + " -> " + mapRight + "," + mapBottom + ") zoom=" + String.format("%.2f", zoom)
                     + " center=(" + centerX + "," + centerZ + ")");
         }
@@ -451,7 +451,7 @@ public class MapScreen extends Screen {
         // Frame-by-frame layout logging — catch any movement immediately.
         if (frameCount - lastLayoutLogFrame >= 10) {
             Log.d("[WorldMap][layout] frame=" + frameCount
-                    + " sidebarX=" + sidebarX + " sidebarRight=" + sidebarRight
+                    + " sidebarX=" + sidebarX + " sidebarRight=" + uiSidebarRight
                     + " map=(" + mapLeft + "," + mapTop + " -> " + mapRight + "," + mapBottom + ")"
                     + " zoom=" + String.format("%.2f", zoom)
                     + " center=(" + String.format("%.1f", centerX) + "," + String.format("%.1f", centerZ) + ")");
@@ -567,6 +567,7 @@ public class MapScreen extends Screen {
         renderPlacementGhost(canvas, data, mapLeft, mapTop, mapRight, mapBottom);
         // Furniture LAST among map layers (user 2026-12-15: nameplate/scale bar
         // were UNDER the baked terrain blit — invisible). Above terrain+glass.
+        renderLeftPane(canvas, data, uiLeftPaneX, uiLeftPaneY, uiLeftPaneW, uiLeftPaneH);
         renderMapFurniture(canvas, mapLeft, mapTop, mapRight, mapBottom);
         renderLoadingOverlay(canvas, data, mapLeft, mapTop, mapRight, mapBottom);
 
@@ -2224,7 +2225,17 @@ public class MapScreen extends Screen {
     private int popupW() { return MapLayout.dockWidth(currentLayout()); }
 
     private int popupX() { return MapLayout.dockX(currentLayout()); }
-    private int popupY() { return MapLayout.dockY(currentLayout()); }
+    private int popupY() {
+        int y = MapLayout.dockY(currentLayout());
+        int ph = Math.round(MapLayout.DOCK_H * uiScale);
+        // Below the window is preferred; on short screens flip above it so the
+        // dock never renders off the visible canvas.
+        if (y + ph > screenH) {
+            int above = layout.window().y() - ph - Math.round(6 * uiScale);
+            y = above > 0 ? above : y;
+        }
+        return y;
+    }
     // Close button inside the ACTUAL (possibly clamped) dock width — the old
     // math used the unclamped design width and could stick out at small spans.
     private int popupBtnX() { return MapLayout.dockCloseX(currentLayout(), popupBtnW()); }
@@ -2254,103 +2265,99 @@ public class MapScreen extends Screen {
 
     private MapCanvas canvas2;
 
-    /** Map furniture (redesign): village nameplate + compass top-left, scale bar
-     *  bottom-left. Axis labels hug the bottom/left INSIDE edges, so furniture
-     *  sits in the corners ABOVE/INSIDE them with its own backing chips —
-     *  the old bottom-right scale bar collided with the Z-axis labels. */
+    /** Map furniture is now OFF the telescope: compass + scale bar live in the
+     *  left navigation pane, the village badge lives at the top of it. The
+     *  telescope itself shows nothing but terrain (+ overlays + ghost). */
     private void renderMapFurniture(MapCanvas canvas, int mapLeft, int mapTop, int mapRight, int mapBottom) {
-        ClientMapData data = BensVillagersMod.CLIENT_DATA;
-        int pad = Math.round(8 * uiScale);
-        // --- Village nameplate (display-only; editing stays in the sidebar header) ---
+        // Intentionally empty — no chrome over the telescope.
+    }
+
+    /** Left navigation pane: village badge (top), compass (middle), scale bar +
+     *  cursor coords (bottom). Full available height like the sidebar; nothing
+     *  here overlaps the telescope. Mirrors the creative inventory's side panes. */
+    private void renderLeftPane(MapCanvas canvas, ClientMapData data,
+                                int lx, int ly, int lw, int lh) {
+        int pad = Math.round(6 * uiScale);
+        int cx = lx + lw / 2;
+        int cy = ly + pad;
+
+        // --- Village badge: bell + name + Edit pencil (one line, compact) ---
         ClientMapData.Village cur = (data != null && !data.villages.isEmpty()) ? currentVillage(data) : null;
-        {
-            // The village card: bell glyph, name (or Loading… until settled —
-            // never a guessed name), villager count, and the Edit button.
-            boolean settled = cur != null;
-            String vname = settled ? data.villageName(cur) : "Loading…";
-            String sub = settled ? cur.villagers().size() + " villagers · " + cur.pois().size() + " POI"
-                    : "settling village identity…";
-            if (namingMode && namingTargetKind == 1 && settled && namingVillageId == cur.id()) vname = nameBuffer;
-            int editW = settled ? popupBtnW() : 0;
-            int tw = textW(vname) + Math.round(6 * uiScale) + textW(sub);
-            int pw = tw + Math.round(26 * uiScale) + editW + Math.round(12 * uiScale);
-            int ph = Math.max(18, Math.round(22 * uiScale));
-            int px = mapLeft + pad, py = mapTop + pad;
-            // Keep the card inside the lens area on narrow panels.
-            pw = Math.min(pw, mapRight - mapLeft - pad * 2);
-            canvas.fill(px + 2, py + 2, px + pw + 2, py + ph + 2, 0x66000000);
-            new VanillaPanel(px, py, pw, ph).render(canvas, clientFont(), false);
-            int icon = Math.max(10, Math.round(13 * uiScale));
-            int ty1 = py + (ph - Math.round(9 * sidebarTextScale)) / 2 + 1;
-            UiIcons.drawBell(canvas, px + Math.round(6 * uiScale), py + (ph - icon) / 2, icon, UiTheme.ACCENT_DARK);
-            canvas.textScaled(clientFont(), vname, px + Math.round(24 * uiScale), ty1,
-                    UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
-            canvas.textScaled(clientFont(), sub, px + Math.round(24 * uiScale) + textW(vname) + Math.round(6 * uiScale), ty1,
-                    UiTheme.TEXT_MUTED, false, sidebarTextScale);
-            if (settled) {
-                int eh = editW;
-                int ex = px + pw - editW - Math.round(4 * uiScale);
-                int ey = py + (ph - eh) / 2;
-                boolean veHover = hoverMouseX >= ex && hoverMouseX < ex + editW
-                        && hoverMouseY >= ey && hoverMouseY < ey + eh;
-                slimBtn(ex, ey, UiIcons::drawPencil).render(canvas, clientFont(), veHover);
-                if (veHover) drawHoverTip("Rename village");
-                veX = ex; veY = ey; veW = editW; veH = eh;
-                veVillageIdx = data.villages.indexOf(cur);
-                vilEditVisible = true;
-            } else {
-                vilEditVisible = false;
-            }
+        boolean settled = cur != null;
+        String vname = settled ? data.villageName(cur) : "Loading…";
+        if (namingMode && namingTargetKind == 1 && settled && namingVillageId == cur.id()) vname = nameBuffer;
+        int icon = Math.max(10, Math.round(13 * uiScale));
+        int bh = Math.max(20, Math.round(24 * uiScale));
+        int bw = Math.round(22 * uiScale) + icon + Math.round(8 * uiScale) + textW(vname)
+                + (settled ? popupBtnW() + Math.round(6 * uiScale) : 0);
+        int bx = lx + pad;
+        int by = ly + pad;
+        canvas.fill(bx + 2, by + 2, bx + bw + 2, by + bh + 2, 0x66000000);
+        new VanillaPanel(bx, by, bw, bh).render(canvas, clientFont(), false);
+        UiIcons.drawBell(canvas, bx + Math.round(6 * uiScale), by + (bh - icon) / 2, icon, UiTheme.ACCENT_DARK);
+        canvas.textScaled(clientFont(), vname, bx + Math.round(24 * uiScale),
+                by + (bh - Math.round(9 * sidebarTextScale)) / 2 + 1,
+                UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
+        if (settled) {
+            int eh = popupBtnW();
+            int ex = bx + bw - eh - Math.round(4 * uiScale);
+            int ey = by + (bh - eh) / 2;
+            boolean veHover = hoverMouseX >= ex && hoverMouseX < ex + eh
+                    && hoverMouseY >= ey && hoverMouseY < ey + eh;
+            slimBtn(ex, ey, UiIcons::drawPencil).render(canvas, clientFont(), veHover);
+            if (veHover) drawHoverTip("Rename village");
+            veX = ex; veY = ey; veW = eh; veH = eh;
+            veVillageIdx = data.villages.indexOf(cur);
+            vilEditVisible = true;
+        } else {
+            vilEditVisible = false;
         }
-        // --- Compass: ring + N tick, top-right ---
+
+        // --- Compass: ring + N tick, centered below the badge ---
         int cr = Math.max(10, Math.round(14 * uiScale));
-        int cxp = mapRight - pad - cr, cyp = mapTop + pad + cr;
-        drawCircleOutline(canvas, cxp, cyp, cr, 0xB0EAD9B8);
-        canvas.fill(cxp - 1, cyp - cr, cxp + 2, cyp - cr / 2, UiTheme.ACCENT);
-        canvas.fill(cxp - 1, cyp + cr / 2, cxp + 2, cyp + cr, 0x80EAD9B8);
-        canvas.text(clientFont(), "N", cxp - 3, cyp - cr - 9, 0xFFFFFFFF, true);
-        // --- Scale bar: bottom-left, above the X-axis label row ---
+        int compassY = by + bh + Math.round(10 * uiScale);
+        int cyp = compassY + cr;
+        drawCircleOutline(canvas, cx, cyp, cr, 0xB0EAD9B8);
+        canvas.fill(cx - 1, cyp - cr, cx + 2, cyp - cr / 2, UiTheme.ACCENT);
+        canvas.fill(cx - 1, cyp + cr / 2, cx + 2, cyp + cr, 0x80EAD9B8);
+        canvas.text(clientFont(), "N", cx - 3, cyp - cr - 9, 0xFFFFFFFF, true);
+
+        // --- Scale bar + cursor coords, bottom of the pane ---
         int[] nice = {100, 48, 20, 10, 5};
         int blocks = 10;
         for (int n : nice) { if (n * zoom <= 150 && n * zoom >= 24) { blocks = n; break; } }
         int bwPx = Math.max(8, (int) Math.round(blocks * zoom));
-        int bx1 = mapLeft + pad;
-        int by2 = mapBottom - pad - Math.round(18 * uiScale);
-        if (selectedVillagerIndex >= 0 || selectedPoiIndex >= 0 || selectedRegionIndex >= 0) {
-            by2 -= Math.round(POPUP_H * uiScale) + Math.round(26 * uiScale); // clear the dock
-        }
+        int scaleY = ly + lh - pad - Math.round(46 * uiScale);
+        int barX = lx + pad;
         String label = blocks + " blocks";
-        int lw = clientFont().width(label);
-        int chipW = Math.max(bwPx, lw) + Math.round(12 * uiScale);
-        int chipH = Math.round(16 * uiScale);
-        canvas.fill(bx1 + 2, by2 - chipH + 2, bx1 + chipW + 2, by2 + 2, 0x66000000);
-        canvas.fill(bx1, by2 - chipH, bx1 + chipW, by2, 0xA02A2118);
-        canvas.outline(bx1, by2 - chipH, bx1 + chipW, by2, UiTheme.PANEL_BORDER_DARK);
-        int barY = by2 - Math.round(11 * uiScale);
-        canvas.fill(bx1 + 6, barY, bx1 + 6 + bwPx, barY + 2, 0xFFF5EAD0);
-        canvas.fill(bx1 + 6, barY - 2, bx1 + 7, barY + 4, 0xFFF5EAD0);
-        canvas.fill(bx1 + 6 + bwPx - 1, barY - 2, bx1 + 6 + bwPx, barY + 4, 0xFFF5EAD0);
-        canvas.text(clientFont(), label, bx1 + 6 + (bwPx - lw) / 2, barY + 3, 0xFFF5EAD0, false);
-        // Cursor coords + zoom ride the same chip chip (user 2026-12-15: no
-        // separate bottom popup). Chip widens to fit: scale bar, then coords.
-        {
-            boolean overMap2 = hoverMouseX >= mapLeft && hoverMouseX < mapRight
-                    && hoverMouseY >= mapTop && hoverMouseY < mapBottom;
-            double hhx = centerX + (hoverMouseX - uiCx) / zoom;
-            double hhz = centerZ + (hoverMouseY - uiCy) / zoom;
-            String coordTxt = overMap2
-                    ? String.format("x %d · z %d", (int) hhx, (int) hhz)
-                    : String.format("x %d · z %d (home)", (int) centerX, (int) centerZ);
-            String zoomTxt = String.format("%.1fx", zoom);
-            int cw2 = clientFont().width(coordTxt) + clientFont().width(zoomTxt) + Math.round(52 * uiScale);
-            int chipX2 = bx1 + chipW + Math.round(6 * uiScale);
-            if (chipX2 + cw2 < mapRight - pad) {
-                canvas.fill(chipX2, by2 - chipH, chipX2 + cw2, by2, 0xA02A2118);
-                canvas.outline(chipX2, by2 - chipH, chipX2 + cw2, by2, UiTheme.PANEL_BORDER_DARK);
-                canvas.text(clientFont(), coordTxt, chipX2 + Math.round(6 * uiScale), barY + 3, 0xFFF5EAD0, false);
-                int zx = chipX2 + cw2 - clientFont().width(zoomTxt) - Math.round(6 * uiScale);
-                canvas.text(clientFont(), zoomTxt, zx, barY + 3, UiTheme.ACCENT, false);
-            }
+        int lw2 = clientFont().width(label);
+        int chipW = Math.max(bwPx, lw2) + Math.round(12 * uiScale);
+        int chipH = Math.round(18 * uiScale);
+        canvas.fill(barX + 2, scaleY - chipH + 2, barX + chipW + 2, scaleY + 2, 0x66000000);
+        canvas.fill(barX, scaleY - chipH, barX + chipW, scaleY, 0xA02A2118);
+        canvas.outline(barX, scaleY - chipH, barX + chipW, scaleY, UiTheme.PANEL_BORDER_DARK);
+        int barY = scaleY - Math.round(12 * uiScale);
+        canvas.fill(barX + 6, barY, barX + 6 + bwPx, barY + 2, 0xFFF5EAD0);
+        canvas.fill(barX + 6, barY - 2, barX + 7, barY + 4, 0xFFF5EAD0);
+        canvas.fill(barX + 6 + bwPx - 1, barY - 2, barX + 6 + bwPx, barY + 4, 0xFFF5EAD0);
+        canvas.text(clientFont(), label, barX + 6 + (bwPx - lw2) / 2, barY + 3, 0xFFF5EAD0, false);
+        // Cursor coords + zoom to the right of the scale bar (same row).
+        boolean overMap2 = hoverMouseX >= uiLeft && hoverMouseX < uiRight
+                && hoverMouseY >= uiTop && hoverMouseY < uiBottom;
+        double hhx = centerX + (hoverMouseX - uiCx) / zoom;
+        double hhz = centerZ + (hoverMouseY - uiCy) / zoom;
+        String coordTxt = overMap2
+                ? String.format("x %d · z %d", (int) hhx, (int) hhz)
+                : String.format("x %d · z %d (home)", (int) centerX, (int) centerZ);
+        String zoomTxt = String.format("%.1fx", zoom);
+        int cw2 = clientFont().width(coordTxt) + clientFont().width(zoomTxt) + Math.round(52 * uiScale);
+        int chipX2 = barX + chipW + Math.round(6 * uiScale);
+        if (chipX2 + cw2 <= lx + lw - pad) {
+            canvas.fill(chipX2, scaleY - chipH, chipX2 + cw2, scaleY, 0xA02A2118);
+            canvas.outline(chipX2, scaleY - chipH, chipX2 + cw2, scaleY, UiTheme.PANEL_BORDER_DARK);
+            canvas.text(clientFont(), coordTxt, chipX2 + Math.round(6 * uiScale), barY + 3, 0xFFF5EAD0, false);
+            int zx = chipX2 + cw2 - clientFont().width(zoomTxt) - Math.round(6 * uiScale);
+            canvas.text(clientFont(), zoomTxt, zx, barY + 3, UiTheme.ACCENT, false);
         }
     }
 

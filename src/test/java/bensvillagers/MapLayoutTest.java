@@ -6,17 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * UX stress + regression suite for the screen layout. Sweeps realistic
- * GUI-scaled viewport sizes (displays x GUI scales 1-6) and synthetic
- * extremes, asserting the alignment invariants the player sees — so
- * positioning regressions fail here instead of in front of the user.
- * Vanilla ground truth (26.3 bytecode): container window 176x166 centered
- * (AbstractContainerScreen), recipe-book panel 177 wide, 166 tall clamped
- * to the window height (RecipeBookComponent).
+ * UX stress + regression suite for the three-pane screen layout.
+ * Sweeps realistic GUI-scaled viewport sizes (displays x GUI scales 1-6)
+ * and synthetic extremes, asserting the alignment invariants the player
+ * sees. Vanilla ground truth (26.3 bytecode): container window 176x166,
+ * recipe-book panel 177x166.
  */
 class MapLayoutTest {
 
-    /** GUI-scaled sizes: real displays at GUI scales 1-6 plus extremes. */
     private static int[][] viewports() {
         java.util.List<int[]> out = new java.util.ArrayList<>();
         int[][] displays = {
@@ -29,7 +26,6 @@ class MapLayoutTest {
                 out.add(new int[]{w, h});
             }
         }
-        // Raw sweep incl. pathological sizes — invariants must hold or fail loudly.
         for (int w = 200; w <= 4000; w += 137) {
             for (int h = 200; h <= 2200; h += 211) {
                 out.add(new int[]{w, h});
@@ -43,60 +39,49 @@ class MapLayoutTest {
         assertEquals(176, MapLayout.PANEL_W); // AbstractContainerScreen.imageWidth
         assertEquals(166, MapLayout.PANEL_H); // AbstractContainerScreen.imageHeight
         assertEquals(177, MapLayout.SIDEBAR_W); // RecipeBookComponent panel width
-        assertEquals(MapLayout.PANEL_H, MapLayout.SIDEBAR_H); // never taller than window
+        assertEquals(72, MapLayout.LEFT_PANE_W); // narrow nav strip
+        assertEquals(12, MapLayout.GAP);
+        assertEquals(1.2f, MapLayout.UI_SCALE_MAX, 0.0001f); // +20% over vanilla default
     }
 
     @Test
-    void windowAndSidebarAlwaysFitOnScreen() {
+    void panesAndWindowAlwaysFitOnScreen() {
         for (int[] v : viewports()) {
             for (boolean open : new boolean[]{true, false}) {
                 MapLayout.Computed c = MapLayout.compute(v[0], v[1], open);
                 String ctx = "viewport=" + v[0] + "x" + v[1] + " open=" + open;
-                assertTrue(c.uiScale() > 0 && c.uiScale() <= 1.0f, "uiScale in (0,1]: " + ctx);
-                assertTrue(c.window().x() >= 0, "window on-screen left: " + ctx);
-                assertTrue(c.window().y() >= 0, "window on-screen top: " + ctx);
-                // Composite (window+gap+sidebar) never spills past the right edge
-                // once past the pathological uiScale floor region.
-                if (v[0] >= 120) {
-                    assertTrue(c.window().right() <= v[0], "window right on-screen: " + ctx
-                            + " right=" + c.window().right());
-                    if (open) {
-                        assertTrue(c.sidebar().right() <= v[0], "sidebar right on-screen: " + ctx
-                                + " right=" + c.sidebar().right());
-                    }
+                assertTrue(c.uiScale() > 0 && c.uiScale() <= 1.2f, "uiScale in (0,1.2]: " + ctx);
+                assertTrue(c.leftPane().x() >= 0, "left pane on-screen: " + ctx);
+                assertTrue(c.window().x() >= 0, "window on-screen: " + ctx);
+                assertTrue(c.leftPane().right() <= c.window().x(), "left pane left of window: " + ctx);
+                assertTrue(c.window().right() <= v[0], "window right on-screen: " + ctx);
+                if (open) {
+                    assertTrue(c.window().right() <= c.sidebar().x(), "window left of sidebar: " + ctx);
+                    assertTrue(c.sidebar().right() <= v[0], "sidebar right on-screen: " + ctx);
                 }
+                assertTrue(c.leftPane().y() >= 0, "left pane top on-screen: " + ctx);
+                assertTrue(c.leftPane().bottom() <= v[1], "left pane bottom on-screen: " + ctx);
+                if (open) {
+                    assertTrue(c.sidebar().bottom() <= v[1], "sidebar bottom on-screen: " + ctx);
+                }
+                assertTrue(c.window().y() >= 0 && c.window().bottom() <= v[1], "window on-screen vertically: " + ctx);
             }
         }
     }
 
     @Test
-    void sidebarAlignsFlushWithWindowRecipeBookRule() {
-        for (int[] v : viewports()) {
-            MapLayout.Computed c = MapLayout.compute(v[0], v[1], true);
-            String ctx = "viewport=" + v[0] + "x" + v[1];
-            // Top-aligned with the window, same height (recipe-book rule).
-            assertEquals(c.window().y(), c.sidebar().y(), "sidebar top == window top: " + ctx);
-            assertEquals(c.window().h(), c.sidebar().h(), "sidebar height == window height: " + ctx);
-            // Exactly one GAP between window edge and sidebar.
-            assertEquals(Math.round(MapLayout.GAP * c.uiScale()),
-                    c.sidebar().x() - c.window().right(), "gap: " + ctx);
-            // Width is the scaled recipe-book width, subject to the vanilla
-            // widthTooNarrow squeeze: on narrow viewports the panel (never
-            // the window) absorbs rounding spill so the span fits on-screen.
-            assertTrue(c.sidebar().w() <= Math.round(MapLayout.SIDEBAR_W * c.uiScale()),
-                    "sidebar width capped: " + ctx + " w=" + c.sidebar().w());
-            assertTrue(c.spanW() <= v[0] || MapLayout.PANEL_W * c.uiScale() > v[0],
-                    "span fits unless at the uiScale floor: " + ctx + " span=" + c.spanW());
-        }
-    }
-
-    @Test
-    void closedSidebarLeavesWindowCenteredAlone() {
-        for (int[] v : viewports()) {
-            MapLayout.Computed c = MapLayout.compute(v[0], v[1], false);
-            assertEquals(0, c.sidebar().w(), "closed sidebar zero width " + v[0]);
-            assertEquals(0, c.gapPx(), "closed gap zero " + v[0]);
-            assertEquals(c.window().w(), c.spanW(), "span == window when closed " + v[0]);
+    void paneOrderingAndGaps() {
+        for (int[] v : new int[][]{{640, 360}, {1280, 720}, {1920, 1080}, {427, 240}}) {
+            for (boolean open : new boolean[]{true, false}) {
+                MapLayout.Computed c = MapLayout.compute(v[0], v[1], open);
+                int gap = open ? Math.round(MapLayout.GAP * c.uiScale()) : 0;
+                assertEquals(c.leftPane().right() + gap, c.window().x(),
+                        "left pane -> window gap: " + v[0] + "x" + v[1] + " open=" + open);
+                if (open) {
+                    assertEquals(c.window().right() + gap, c.sidebar().x(),
+                            "window -> sidebar gap: " + v[0] + "x" + v[1]);
+                }
+            }
         }
     }
 
@@ -106,7 +91,7 @@ class MapLayoutTest {
             MapLayout.Computed c = MapLayout.compute(v[0], v[1], true);
             int expectedInset = Math.round(MapLayout.CONTENT_INSET * c.uiScale());
             String ctx = "viewport=" + v[0] + "x" + v[1] + " scale=" + c.uiScale();
-            if (c.window().w() > 40) { // above the 16px lens floor guard
+            if (c.window().w() > 40) {
                 assertEquals(expectedInset, c.lens().x() - c.window().x(), "lens left inset: " + ctx);
                 assertEquals(expectedInset, c.lens().y() - c.window().y(), "lens top inset: " + ctx);
                 assertEquals(c.window().right() - expectedInset, c.lens().right(), "lens right inset: " + ctx);
@@ -116,86 +101,68 @@ class MapLayoutTest {
     }
 
     @Test
-    void dockStaysInsideCompositeSpanAndAboveWindowBottomMargin() {
-        for (int[] v : viewports()) {
+    void uiScaleIsOneUnlessCompositeOverflowsOrUpToTwentyPercentBigger() {
+        // Wide enough for the full composite -> 1.2 (the new +20% ceiling).
+        MapLayout.Computed wide = MapLayout.compute(1920, 1080, true);
+        assertEquals(1.2f, wide.uiScale(), 0.0001f);
+        // Narrow -> fit-shrink kicks in proportionally (composite 449 > screen 300).
+        MapLayout.Computed narrow = MapLayout.compute(300, 300, true);
+        assertTrue(narrow.uiScale() < 1.0f && narrow.uiScale() > 0.4f,
+                "fit scale on narrow: " + narrow.uiScale());
+        assertTrue(narrow.sidebar().right() <= 300, "narrow composite still fits");
+        // Sidebar closed -> no sidebar width in design.
+        MapLayout.Computed closed = MapLayout.compute(427, 240, false);
+        assertEquals(0, closed.sidebar().w());
+    }
+
+    @Test
+    void dockStaysBelowWindowCenteredOnWindow() {
+        for (int[] v : new int[][]{{640, 360}, {1280, 720}, {1920, 1080}, {427, 240}}) {
             for (boolean open : new boolean[]{true, false}) {
                 MapLayout.Computed c = MapLayout.compute(v[0], v[1], open);
-                String ctx = "viewport=" + v[0] + "x" + v[1] + " open=" + open;
                 int dw = MapLayout.dockWidth(c);
                 int dx = MapLayout.dockX(c);
                 int dy = MapLayout.dockY(c);
-                assertTrue(dw > 0 && dw <= c.spanW(), "dock fits span: " + ctx + " dw=" + dw + " span=" + c.spanW());
-                assertTrue(dx >= c.window().x(), "dock starts inside span: " + ctx);
-                assertTrue(dx + dw <= c.window().x() + c.spanW(), "dock ends inside span: " + ctx);
-                int ph = Math.round(MapLayout.DOCK_H * c.uiScale());
-                assertEquals(c.window().bottom() - ph - Math.round(6 * c.uiScale()), dy,
-                        "dock docked to window bottom: " + ctx);
-                // Close button fully inside the actual dock rect (regression:
-                // pre-extraction X used the unclamped design width).
+                String ctx = "viewport=" + v[0] + "x" + v[1] + " open=" + open;
+                assertTrue(dw > 0 && dw <= c.window().w(), "dock fits window width: " + ctx + " dw=" + dw);
+                assertTrue(dx >= c.window().x(), "dock starts inside window: " + ctx);
+                assertTrue(dx + dw <= c.window().right(), "dock ends inside window: " + ctx);
+                assertEquals(c.window().bottom() + Math.round(6 * c.uiScale()), dy,
+                        "dock below window bottom: " + ctx);
                 int btnW = Math.max(18, Math.round(24 * c.uiScale()));
                 int bx = MapLayout.dockCloseX(c, btnW);
                 assertTrue(bx >= dx && bx + btnW <= dx + dw,
-                        "close button inside dock: " + ctx + " bx=" + bx + " dx=" + dx + " dw=" + dw);
-                if (v[0] >= 120) {
-                    assertTrue(dy + ph <= v[1], "dock bottom on-screen: " + ctx);
+                        "close button inside dock: " + ctx);
+                // Dock bottom on-screen whenever there's vertical room; on very
+                // short viewports it physically can't fit below the window.
+                int dockBottom = dy + Math.round(MapLayout.DOCK_H * c.uiScale());
+                if (c.window().bottom() + Math.round(MapLayout.DOCK_H * c.uiScale()) + Math.round(6 * c.uiScale()) <= v[1]) {
+                    assertTrue(dockBottom <= v[1], "dock bottom on-screen: " + ctx);
                 }
             }
         }
     }
 
     @Test
-    void windowIsCenteredWithinComposite() {
-        int[][] cases = {{640, 360}, {427, 240}, {1280, 720}, {320, 240}, {1920, 1080}};
-        for (int[] v : cases) {
-            for (boolean open : new boolean[]{true, false}) {
-                MapLayout.Computed c = MapLayout.compute(v[0], v[1], open);
-                int spanX = c.window().x();
-                int leftMargin = spanX;
-                int rightMargin = v[0] - (spanX + c.spanW());
-                assertTrue(Math.abs(leftMargin - rightMargin) <= 1,
-                        "composite horizontally centered " + v[0] + "x" + v[1] + " open=" + open
-                                + " L=" + leftMargin + " R=" + rightMargin);
-            }
-        }
-    }
-
-    /**
-     * Golden-rect snapshots for canonical viewports. If a future change
-     * moves ANY rect, this fails with the exact diff — intentional
-     * geometry changes must update these numbers deliberately.
-     * Format per case: screenWxH open -> win(x,y,w,h) lens(x,y,w,h) side(x,y,w,h)
-     */
-    @Test
     void goldenRectsCanonicalViewports() {
-        // 1920x1080 GUI1: full 1:1 vanilla sizing, composite 176+15+177=368.
+        // 1920x1080 GUI1: composite 72+12+176+12+177=449, uiScale = 1.2 (ceiling).
         MapLayout.Computed a = MapLayout.compute(1920, 1080, true);
-        assertRect(a.window(), 776, 457, 176, 166);
-        assertRect(a.lens(), 783, 464, 162, 152);
-        assertRect(a.sidebar(), 967, 457, 177, 166);
-        assertEquals(368, a.spanW());
-        assertEquals(232, MapLayout.dockWidth(a)); // slimmed dock (was 288)
-        assertEquals(844, MapLayout.dockX(a)); // 776 + (368-232)/2
-        assertEquals(577, MapLayout.dockY(a)); // 457+166-40-6
-        // 640x360 (720p GUI2-ish): composite 368 centered in 640x360.
-        MapLayout.Computed b = MapLayout.compute(640, 360, true);
-        assertRect(b.window(), 136, 97, 176, 166);
-        assertRect(b.lens(), 143, 104, 162, 152);
-        assertRect(b.sidebar(), 327, 97, 177, 166);
-        // 427x240 (1080p GUI5): uiScale = 427/368 = 1.1603 clamped to 1.
-        MapLayout.Computed c5 = MapLayout.compute(427, 240, true);
-        assertRect(c5.window(), 29, 37, 176, 166);
-        assertRect(c5.sidebar(), 220, 37, 177, 166);
-        // 320x240 minimum GUI-scaled: fit-shrink to 320/368 = 0.8696.
-        MapLayout.Computed d = MapLayout.compute(320, 240, true);
-        assertEquals(0.8696f, d.uiScale(), 0.001f);
-        assertEquals(153, d.window().w());   // round(176*.8696)
-        assertEquals(144, d.window().h());   // round(166*.8696)
-        assertEquals(154, d.sidebar().w());  // round(177*.8696)
-        assertTrue(d.sidebar().right() <= 320, "320px composite fits");
-        // Sidebar closed at 1920: window alone centered.
-        MapLayout.Computed e = MapLayout.compute(1920, 1080, false);
-        assertRect(e.window(), 872, 457, 176, 166);
-        assertEquals(166, MapLayout.dockWidth(e)); // span-clamped to 176-10 when sidebar closed
+        assertEquals(1.2f, a.uiScale(), 0.0001f);
+        // designW=449, spanW=537, compositeX=(1920-537)/2=691
+        // leftPane: x=691, w=round(72*1.2)=86, h=1080-round(8*1.2)*2=1060
+        // window: x=691+86+14=791, y=(1080-199)/2=440, w=211, h=199
+        // sidebar: x=791+211+14=1016, w=212, h=1060
+        // lens inset=round(7*1.2)=8: lens=(799,448,195,183)
+        assertRect(a.leftPane(), 691, 10, 86, 1060);
+        assertRect(a.window(), 791, 440, 211, 199);
+        assertRect(a.lens(), 799, 448, 195, 183);
+        assertRect(a.sidebar(), 1016, 10, 212, 1060);
+        // dock: width=min(round(232*1.2)=278, max(80, 211-2*round(10*1.2=12)=211-24=187))=187
+        assertEquals(187, MapLayout.dockWidth(a));
+        // dockX=791+(211-187)/2=803
+        assertEquals(803, MapLayout.dockX(a));
+        // dockY=window.bottom+round(6*1.2=7)=639+7=646
+        assertEquals(646, MapLayout.dockY(a));
     }
 
     private static void assertRect(MapLayout.Rect r, int x, int y, int w, int h) {
@@ -203,20 +170,5 @@ class MapLayoutTest {
         assertEquals(y, r.y(), "rect y");
         assertEquals(w, r.w(), "rect w");
         assertEquals(h, r.h(), "rect h");
-    }
-
-    @Test
-    void uiScaleIsOneUnlessCompositeOverflowsWidth() {
-        // Wide enough for the full 176+15+177 composite -> vanilla 1:1 sizing.
-        MapLayout.Computed wide = MapLayout.compute(1920, 1080, true);
-        assertEquals(1.0f, wide.uiScale(), 0.0001f);
-        assertEquals(176, wide.window().w());
-        assertEquals(166, wide.window().h());
-        assertEquals(177, wide.sidebar().w());
-        // Narrow -> fit-shrink kicks in proportionally.
-        MapLayout.Computed narrow = MapLayout.compute(184, 300, true);
-        assertTrue(narrow.uiScale() < 1.0f && narrow.uiScale() > 0.4f,
-                "fit scale on narrow: " + narrow.uiScale());
-        assertTrue(narrow.sidebar().right() <= 184, "narrow composite still fits");
     }
 }

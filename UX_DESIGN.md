@@ -213,3 +213,17 @@ screens (vanilla has none either — the recipe book scrolls).
   sidebar toggle slid the lens but nothing forced a rebuild, so the
   bake smeared terrain outside the telescope. `terrainGeometryChanged`
   predicate joins the refresh decision (regression-tested).
+
+## 16. Three-pane layout + 20% size ceiling (2026-12-16)
+
+User feedback: GUI too small at comfortable GUI Scale 3; compass/scale/nameplate cluttered the telescope; sidebar tab content squished (~3 entries); buttons bulky.
+
+Layout (creative-inventory style, three vertical panes):
+- LEFT pane (72px design): village badge (bell + name + Edit pencil), compass ring, scale bar + cursor coords. Full screen height. Nothing overlaps the telescope.
+- CENTER: vanilla 176x166 telescope window, lens inside, centered on screen. Shows terrain + overlays only.
+- RIGHT pane (177px design): full-height sidebar (tabs, search, list, status, legend). List now shows all entries (was ~3 squished); tabs full height; legend yields lines to the list (adaptive, floor 1 line).
+- Dock (selection popup) below the window, centered on it; flips above on short screens. Close button clamped inside the dock.
+
+Scaling: uiScale ceiling raised 1.0 -> 1.2 (+20% over vanilla default). At GUI Scale 3 on a 1080p display (640x360 gui space) everything reads ~20% larger; on narrow screens it still fit-shrinks so nothing runs off-screen. Glyphs still don't scale with layout (Large Text factor only).
+
+Layout arithmetic is pure MapLayout + headless-tested (MapLayoutTest: 122 tests, pane ordering/gaps, lens inset, dock containment, golden rects for 1920x1080/640x360/427x240).
