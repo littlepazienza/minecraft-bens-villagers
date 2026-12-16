@@ -609,3 +609,9 @@ client-local names file.
   window+sidebar (288 GUI px preferred), always relative. (3) Every popup
   text offset was a raw pixel constant; all lines now uiScale-scaled with
   scaled glyphs. Deferred deploy watcher verified live (21:15:29 swap).
+- **Panel height = window height (2026-12-15, user):** sidebar was 300 GUI px
+  vs 166px window — recipe-book panels never exceed their window. Sidebar now
+  SIDEBAR_H=PANEL_H (166), top-aligned; overflow handled vanilla-style:
+  status condensed to one header line + chips, legend capped at 4 visible
+  lines (existing scroll), list keeps its scroll. Tabs/list/chips scale with
+  uiScale like everything else (all-relative system).

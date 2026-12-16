@@ -48,7 +48,7 @@ public class MapScreen extends Screen {
     private static final int SIDEBAR_X = 12;
     private static final int SIDEBAR_Y = 9; // GUI px
     private static final int SIDEBAR_W = 176; // GUI px — matches window width
-    private static final int SIDEBAR_H = 300; // GUI px — parchment chrome may outgrow the window
+    private static final int SIDEBAR_H = PANEL_H; // GUI px — panel never taller than its window (recipe-book rule)
     private static final int SIDEBAR_GAP = 10; // gap between sidebar and map content edge
 
     // ---- Map detail LOD thresholds (non-linear spread so details don't turn on while
@@ -354,7 +354,7 @@ public class MapScreen extends Screen {
         // funky. Vanilla screens never scale up past 1.
         int contentInset = Math.round(7 * uiScale); // window padding around the lens
         int designW = PANEL_W + (sidebarOpen ? GAP + SIDEBAR_W : 0);
-        int designH = Math.max(PANEL_H, SIDEBAR_H);
+        int designH = PANEL_H;
         // Fit by WIDTH only: height-fit was the squish source at GUI 5-6
         // (gui-scaled height ~270 vs designH 300 forced uiScale ~0.9 while
         // width said 1.0). Window height overflow is acceptable — vanilla
@@ -1346,10 +1346,11 @@ public class MapScreen extends Screen {
         int legendCount = 8;
         int legendLineH = Math.max(5, Math.round(8 * uiScale));   // compact, scales with uiScale
         int legendTitleH = Math.max(8, Math.round(10 * uiScale));
-        int legendTotal = legendTitleH + legendCount * legendLineH + Math.round(6 * uiScale); // scales with uiScale
+        int legendVisibleLines = Math.min(legendCount, 4);
+        int legendTotal = legendTitleH + legendVisibleLines * legendLineH + Math.round(6 * uiScale); // capped (scrolls)
         int statusTitleH = Math.max(8, Math.round(10 * uiScale));
         int statusLineH = Math.max(6, Math.round(8 * uiScale)); // compact
-        int statusTotal = statusTitleH + statusLineH * 3 + Math.round(8 * uiScale); // STATUS + 3 lines + pad
+        int statusTotal = statusLineH * 2 + Math.round(4 * uiScale); // condensed: header line + chips + pad
         int legendTop = sidebarBottom - legendTotal;
         int listBottom = (int) Math.max(sy + 30 * uiScale, legendTop - statusTotal - Math.round(8 * uiScale));
         int remaining = listBottom - sy;
@@ -1367,11 +1368,12 @@ public class MapScreen extends Screen {
         int statusBottom = (int) (sy + statusTitleH + statusLineH * 3 + Math.round(8 * uiScale));
         boolean drawStatus = statusBottom <= legendTop - Math.round(4 * uiScale);
         if (drawStatus) {
+        // Condensed (166px panel): title + connectivity share one line.
         sidebarText(canvas, "STATUS", sidebarX + 6, sy, UiTheme.ACCENT_DARK, false);
-        sy += statusTitleH;
-        String groupStatus = data.numGroups == 1 ? "✔ ALL CONNECTED" : "✖ " + data.numGroups + " GROUPS";
-        sidebarText(canvas, groupStatus,
-                sidebarX + 6, sy, data.numGroups == 1 ? 0xFF3E7A1E : UiTheme.DANGER, false);
+        String groupStatus = data.numGroups == 1 ? "ALL CONNECTED" : data.numGroups + " GROUPS";
+        int gsW = Math.round(clientFont().width(groupStatus) * sidebarTextScale);
+        sidebarText(canvas, groupStatus, sidebarX + 6 + Math.round(52 * uiScale), sy,
+                data.numGroups == 1 ? 0xFF3E7A1E : UiTheme.DANGER, false);
         sy += statusLineH;
         // Villager count: only the current village (the one the map is centered on),
         // not a server-wide total that spans villages the player isn't looking at.
@@ -1445,7 +1447,7 @@ public class MapScreen extends Screen {
             return;
         }
         ly += legendLineH;
-        int maxLegendLines = Math.max(1, (sidebarBottom - ly) / legendLineH);
+        int maxLegendLines = Math.max(1, Math.min(4, (sidebarBottom - ly) / legendLineH));
         int maxLegendScroll = Math.max(0, legendEntries.size() - maxLegendLines);
         lastLegendMaxScroll = maxLegendScroll;
         legendScroll = Math.max(0, Math.min(maxLegendScroll, legendScroll));
