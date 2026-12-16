@@ -227,3 +227,28 @@ Layout (creative-inventory style, three vertical panes):
 Scaling: uiScale ceiling raised 1.0 -> 1.2 (+20% over vanilla default). At GUI Scale 3 on a 1080p display (640x360 gui space) everything reads ~20% larger; on narrow screens it still fit-shrinks so nothing runs off-screen. Glyphs still don't scale with layout (Large Text factor only).
 
 Layout arithmetic is pure MapLayout + headless-tested (MapLayoutTest: 122 tests, pane ordering/gaps, lens inset, dock containment, golden rects for 1920x1080/640x360/427x240).
+
+## 17. Crafting-table layout (2026-12-16)
+
+Pivot from the three-pane model back to faithful vanilla crafting-table UX:
+
+- **Default: map centered.** The telescope window (176x166) sits center screen.
+  Nothing overlaps the lens — badge/compass/scale bar are small corner chips
+  inside the window frame but outside the circular glass (top-left badge,
+  top-right compass, bottom-left scale bar + coords).
+- **Tabs slide out right (recipe-book style).** Opening the tabs shifts the
+  window left and reveals a 177-wide tab panel to its right, exactly like the
+  crafting grid when the recipe book opens. The whole composite stays centered.
+- **Tabs = crafting recipe-book style.** Vanilla `button.png` nine-slice
+  buttons; active tab reads as "pressed on" (highlighted sprite).
+- **Legend OFF this view.** The crafting recipe book has no legend; it's
+  removed from the sidebar entirely. Sidebar = tabs + search + list + one-line
+  status chip.
+- **Search reuses the recipe-book pattern:** inset text field with a ✕ clear
+  glyph that appears only when non-empty (creative-inventory pattern).
+- uiScale ceiling stays 1.2 (+20% over vanilla default); fit-shrinks on narrow
+  screens.
+
+Layout arithmetic is pure MapLayout + headless-tested (MapLayoutTest: window
+centering when closed, shift-left + tabs-right when open, lens inset, dock
+containment below the window, golden rects for 1920x1080). 121 tests green.

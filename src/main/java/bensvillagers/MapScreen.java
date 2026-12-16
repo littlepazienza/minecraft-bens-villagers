@@ -131,18 +131,10 @@ public class MapScreen extends Screen {
     private int winX = 0, winY = 0, winWpx = 0, winHpx = 0;
     private MapLayout.Computed layout; // this frame's pure layout (MapLayout.compute)
     private final List<PoiButton> sidebarToggleButtons = new ArrayList<>();
-    private int legendBtnX = -1, legendBtnY = -1, legendBtnW = 0, legendBtnH = 0;
     private long deleteArmUntil = 0;
     private java.util.UUID deleteArmId = null;
     private boolean placingNewArea = false;
     private boolean hintsDismissed = false;
-    // Settings panel (1.0.0 foundation): gear button + modal toggles.
-    private boolean settingsOpen = false;
-    private int settingsBtnX = -1, settingsBtnY = -1, settingsBtnW = 0, settingsBtnH = 0;
-    private final List<PoiButton> settingsRowButtons = new ArrayList<>();
-    private static final String[] SETTING_KEYS = {"hints", "groupLabels", "hoverTooltips", "highContrast", "largeText", "legend"};
-    private static final String[] SETTING_LABELS = {
-            "Hints card", "Group labels on map", "Hover tooltips", "High contrast", "Large text", "Legend"};
 
     // Sidebar bounds for the current frame (computed in extractRenderState, read by input handlers).
     // The sidebar sits to the right of the fixed panel at panelRight + GAP.
@@ -166,8 +158,6 @@ public class MapScreen extends Screen {
     // Sidebar bounds (scaled).
     private int uiSidebarX, uiSidebarRight, uiSidebarY, uiSidebarBottom;
     private int uiSidebarW;         // = uiSidebarRight - uiSidebarX
-    // Left navigation pane (badge / compass / scale bar), full available height.
-    private int uiLeftPaneX, uiLeftPaneY, uiLeftPaneW, uiLeftPaneH;
 
     // Drag state
     private boolean dragging = false;
@@ -366,10 +356,9 @@ public class MapScreen extends Screen {
         screenW = client.getWindow().getGuiScaledWidth();
         screenH = client.getWindow().getGuiScaledHeight();
 
-        // ---- Display-scaled layout (three side panes, creative-inventory style) ----
-        // LEFT pane: village badge + compass + scale bar (off the telescope).
-        // CENTER: vanilla telescope window (176x166) holding the circular lens.
-        // RIGHT pane: full-height sidebar (tabs, search, list, status, legend).
+        // ---- Display-scaled layout (crafting-table style) ----
+        // DEFAULT: telescope window (176x166) CENTERED on screen.
+        // TABS OPEN: window shifts LEFT; recipe-book tab panel slides out to its RIGHT.
         // Pure layout (MapLayout, headless-tested). Fit by WIDTH only with a 1.2
         // ceiling (+20% over vanilla default) so GUI Scale 3 reads larger on wide
         // displays while narrow screens still fit-shrink.
@@ -387,12 +376,7 @@ public class MapScreen extends Screen {
         uiBottom = layout.lens().bottom();
         uiCx = uiLeft + (uiRight - uiLeft) / 2;
         uiCy = uiTop + (uiBottom - uiTop) / 2;
-        // Left navigation pane (full available height).
-        uiLeftPaneX = layout.leftPane().x();
-        uiLeftPaneY = layout.leftPane().y();
-        uiLeftPaneW = layout.leftPane().w();
-        uiLeftPaneH = layout.leftPane().h();
-        // Right sidebar pane (full available height; zero-width when closed).
+        // Sidebar pane (recipe-book style, right of window; zero-width when closed).
         uiSidebarX = layout.sidebar().x();
         uiSidebarRight = layout.sidebar().right();
         uiSidebarW = layout.sidebar().w();
@@ -567,7 +551,6 @@ public class MapScreen extends Screen {
         renderPlacementGhost(canvas, data, mapLeft, mapTop, mapRight, mapBottom);
         // Furniture LAST among map layers (user 2026-12-15: nameplate/scale bar
         // were UNDER the baked terrain blit — invisible). Above terrain+glass.
-        renderLeftPane(canvas, data, uiLeftPaneX, uiLeftPaneY, uiLeftPaneW, uiLeftPaneH);
         renderMapFurniture(canvas, mapLeft, mapTop, mapRight, mapBottom);
         renderLoadingOverlay(canvas, data, mapLeft, mapTop, mapRight, mapBottom);
 
@@ -631,9 +614,6 @@ public class MapScreen extends Screen {
             int ccW = Math.round(clientFont().width(cc) * uiScale);
             sidebarText(canvas, cc, bx + bw - pad - ccW, hintY, UiTheme.TEXT_MUTED, false);
         }
-
-        // ================= SETTINGS PANEL (modal, topmost) =================
-        if (settingsOpen) renderSettingsPanel(canvas);
 
         // ================= FLASH FEEDBACK (rename saved / canceled) =================
         long nowMs = System.currentTimeMillis();
@@ -1282,54 +1262,16 @@ public class MapScreen extends Screen {
         listButtons.clear();
         int sy = sidebarY;
         int sidebarBottom = Math.min(uiSidebarBottom, screenH - 24);
-        // Pure vertical layout (SidebarLayout, headless-tested): one source
-        // of truth for brand/tabs/search/list/status/legend positions.
-        String legendToggleLabel = ModSettings.get().legend() ? "hide" : "show";
+        // Pure vertical layout (SidebarLayout, headless-tested): tabs, search,
+        // list, status. Legend is OFF this view (crafting recipe book has none).
         SidebarLayout.Computed sl = SidebarLayout.compute(sidebarW, uiSidebarBottom - uiSidebarY,
-                uiScale, sidebarBottom - sidebarY, MapScreen::textW,
-                ModSettings.get().legend(), legendToggleLabel, !data.deadEnds.isEmpty(), rowPitch());
-        // Sidebar backdrop: parchment panel archetype (1.0.0 warm theme).
+                uiScale, sidebarBottom - sidebarY, MapScreen::textW, rowPitch());
+        // Sidebar backdrop: parchment panel archetype.
         new VanillaPanel(sidebarX - 2, sidebarY - 2, sidebarW + 4, sidebarBottom - sidebarY + 4)
                 .render(canvas, clientFont(), false);
 
-        // Brand header: bell glyph + wordmark on the darker band.
-        int brandIcon = Math.max(10, Math.round(12 * uiScale));
-        UiIcons.drawBell(canvas, sidebarX + 6, sy + 1, brandIcon, UiTheme.ACCENT_DARK);
-        sidebarText(canvas, "Bens Villagers", sidebarX + 6 + brandIcon + 4, sy, UiTheme.TEXT_ON_PANEL, false);
-        // Settings gear (drawn sliders glyph on a UiButton face).
-        settingsBtnW = sl.settingsBtnW();
-        settingsBtnH = sl.settingsBtnH();
-        settingsBtnX = sidebarX + sidebarW - settingsBtnW - 6;
-        settingsBtnY = sy;
-        boolean gearHover = hoverMouseX >= settingsBtnX && hoverMouseX < settingsBtnX + settingsBtnW
-                && hoverMouseY >= settingsBtnY && hoverMouseY < settingsBtnY + settingsBtnH;
-        // Bare cog glyph (no button face — the slim brand band can't afford
-        // one); hover draws a slot tint behind it. Tooltip names it.
-        if (gearHover) {
-            canvas.fill(settingsBtnX - 1, settingsBtnY - 1,
-                    settingsBtnX + settingsBtnW + 1, settingsBtnY + settingsBtnH + 1, UiTheme.ROW_FILL_HOVER);
-            drawHoverTip("Settings");
-        }
-        {
-            int ccx = settingsBtnX + settingsBtnW / 2, ccy = settingsBtnY + settingsBtnH / 2;
-            int cr2 = Math.max(3, settingsBtnH / 4);
-            int ink = gearHover ? UiTheme.ACCENT_DARK : UiTheme.PANEL_BORDER_DARK;
-            for (int i = 0; i < 6; i++) {
-                double a = i * Math.PI / 3;
-                int tx2 = ccx + (int) Math.round(Math.cos(a) * cr2);
-                int ty2 = ccy + (int) Math.round(Math.sin(a) * cr2);
-                canvas.fill(tx2 - 1, ty2 - 1, tx2 + 2, ty2 + 2, ink);
-            }
-            drawFilledCircle(canvas, ccx, ccy, cr2, ink);
-            drawFilledCircle(canvas, ccx, ccy, Math.max(1, cr2 / 2), UiTheme.PANEL_FILL_SOLID);
-        }
-        sy += sl.brandH();
-
-        // Village identity lives on the map nameplate (top-left village card,
-        // with the Edit button) — the sidebar no longer duplicates it
-        // (consolidated 2026-12-14 per user: one village card, one place).
-
-        // ---- Tabs ----
+        // ---- Tabs (crafting recipe-book style: VanillaButton, active =
+        // highlighted sprite reads as "pressed on") ----
         int tabH = sl.tabH();
         int tabGap = sl.tabGap();
         int tabW = sl.tabW();
@@ -1337,19 +1279,15 @@ public class MapScreen extends Screen {
         for (int t = 0; t < 2; t++) {
             int tx = sidebarX + 6 + t * (tabW + tabGap);
             boolean active = poiTab == t;
-            // Hover state for inactive tabs
             boolean thover = !active && hoverMouseX >= tx && hoverMouseX < tx + tabW
                     && hoverMouseY >= sy && hoverMouseY < sy + tabH;
-            // Vanilla buttons (was parchment UiTab — mixed style). Active tab
-            // uses the highlighted sprite so it reads as "pressed on".
             new VanillaButton(tx, sy, tabW, tabH, tabLabels[t]).render(canvas, clientFont(), thover || active);
             tabButtons.add(new PoiButton(tx, sy, tx + tabW, sy + tabH, -100 - t, null));
         }
         sy += tabH + tabGap + Math.max(1, Math.round(3 * uiScale));
 
-        // ---- Search ----
+        // ---- Search (recipe-book style: inset field with ✕ clear when non-empty) ----
         int searchH = sl.searchH();
-        int searchOff = Math.max(2, Math.round(4 * uiScale));
         boolean searchHover = hoverMouseX >= sidebarX + 6 && hoverMouseX < sidebarX + 6 + sidebarW - 12
                 && hoverMouseY >= sy && hoverMouseY < sy + searchH;
         int searchW = sidebarW - 12;
@@ -1363,8 +1301,6 @@ public class MapScreen extends Screen {
         if (searchFocused) {
             canvas.outline(sidebarX + 5, sy - 1, sidebarX + 6 + searchW + 1, sy + searchH + 1, UiTheme.ACCENT_DARK);
         }
-        // Clear affordance (creative-inventory search box pattern): ✕ appears
-        // only when there's something to clear; clicking it clears + unfocuses.
         searchClearX = sidebarX + 6 + searchW - Math.max(12, Math.round(14 * uiScale));
         searchClearY = sy + (searchH - Math.max(10, Math.round(12 * uiScale))) / 2;
         searchClearW = Math.max(12, Math.round(14 * uiScale));
@@ -1381,47 +1317,30 @@ public class MapScreen extends Screen {
         sy += searchH + Math.max(3, Math.round(4 * uiScale));
 
         // ---- List area ----
-        // The legend is pinned to the sidebar bottom so it is ALWAYS visible; the list gets
-        // whatever vertical space remains above the compact status + legend blocks. All
-        // vertical measurements scale with uiScale so the same content fits on small
-        // displays (e.g. a laptop at high GUI scale where the sidebar previously ran
-        // off-screen).
-        int legendLineH = sl.legendLineH();
-        int legendTitleH = sl.legendTitleH();
-        int legendVisibleLines = sl.legendVisibleLines();
-        int statusTitleH = Math.max(8, Math.round(10 * uiScale));
         int statusLineH = sl.statusLineH();
-        int legendTop = sidebarY + sl.legendTop();
         int listBottom = sidebarY + sl.listTop() + sl.listHeight();
         int remaining = listBottom - sy;
         lastListStartY = sy;
         lastListBottomY = listBottom;
-        lastLegendTopY = legendTop;
         if (poiTab == TAB_AREAS) {
             renderVillageTab(canvas, data, sidebarX, sy, sidebarW, remaining);
         } else {
             renderVillagerList(canvas, data, sidebarX, sy, sidebarW, remaining, filteredVillagers(data));
         }
-        sy = listBottom; // status/legend start below the list
+        sy = listBottom; // status block starts below the list
 
-        // ---- Status panel (bottom of sidebar) ----
-        boolean drawStatus = sl.statusVisible();
+        // ---- Status panel: ONE line, connectivity chip color carries it ----
         sy = sidebarY + sl.statusTop();
-        if (drawStatus) {
-        // Condensed ONE line (density pass 2026-12-15): connectivity chip
-        // color carries the whole status (green = all connected).
-        String groupStatus = data.numGroups == 1 ? "ALL CONNECTED" : data.numGroups + " GROUPS";
-        sidebarText(canvas, groupStatus, sidebarX + 6, sy,
-                data.numGroups == 1 ? 0xFF3E7A1E : UiTheme.DANGER, false);
-        sy += statusLineH;
-        // Villager count: only the current village (the one the map is centered on),
-        // not a server-wide total that spans villages the player isn't looking at.
-        ClientMapData.Village curV = currentVillage(data);
-        int curVilCount = curV != null ? curV.villagers().size() : data.villagers.size();
-        int[] scopedCounts = curV != null ? new int[]{curV.beds(), curV.jobs(), curV.bells()}
-                : new int[]{data.totalBeds, data.totalJobs, data.totalBells};
-        // Icon chips (revamp): bed/hammer/bell glyph + scoped count per chip.
-        {
+        if (sl.statusVisible()) {
+            String groupStatus = data.numGroups == 1 ? "ALL CONNECTED" : data.numGroups + " GROUPS";
+            sidebarText(canvas, groupStatus, sidebarX + 6, sy,
+                    data.numGroups == 1 ? 0xFF3E7A1E : UiTheme.DANGER, false);
+            sy += statusLineH;
+            // Villager count: only the current village.
+            ClientMapData.Village curV = currentVillage(data);
+            int curVilCount = curV != null ? curV.villagers().size() : data.villagers.size();
+            int[] scopedCounts = curV != null ? new int[]{curV.beds(), curV.jobs(), curV.bells()}
+                    : new int[]{data.totalBeds, data.totalJobs, data.totalBells};
             int chipW = Math.max(34, Math.round(52 * uiScale));
             int chipH = Math.max(10, Math.round(12 * uiScale));
             int cx0 = sidebarX + 6;
@@ -1437,77 +1356,12 @@ public class MapScreen extends Screen {
                 sidebarText(canvas, String.valueOf(k[0]), cx0 + 4 + isz, sy + 2, UiTheme.TEXT_ON_PANEL, false);
                 cx0 += chipW + Math.round(4 * uiScale);
             }
-            // Villager count as trailing text after the chips.
             sidebarText(canvas, "Villagers: " + curVilCount, cx0 + 2, sy + 2, UiTheme.TEXT_ON_PANEL, false);
+            sy += statusLineH;
         }
-        sy += statusLineH + Math.round(2 * uiScale);
         if (!data.deadEnds.isEmpty()) {
             String de = "Dead ends: " + String.join(", ", data.deadEnds);
             sidebarText(canvas, de, sidebarX + 6, sy, UiTheme.DANGER, false);
-            sy += statusLineH;
-        }
-        }
-        // NOTE: CRITICAL LINKS / BORDERLINE (33-48) sections are omitted from the sidebar:
-        // with the legend now pinned to the bottom, no vertical space remains between the
-        // status block and the legend, and unguarded draws made them overlap the legend.
-
-        // ---- Legend (pinned to the sidebar bottom so it is always visible) ----
-        // legendLineH already declared above (scales with uiScale).
-        List<LegendEntry> legendEntries = List.of(
-                new LegendEntry(0xFF7CFC5A, "Link ≤ 32"),
-                new LegendEntry(0xFFffd447, "Link 33-48 (dashed)"),
-                new LegendEntry(0xFF5AB0FF, "Bed (claimed)"),
-                new LegendEntry(0xFFE0A860, "Job site"),
-                new LegendEntry(0xFFFFD700, "Bell (~48 ring)"),
-                new LegendEntry(0xFF999999, "Landmark (no link)"),
-                new LegendEntry(0xFFFFFFFF, "Player"),
-                new LegendEntry(0xFF00FF00, "Villager (red = farthest)")
-        );
-        // legendTop was computed earlier as sidebarBottom - legendTotal; draw the legend
-        // inside that pinned zone: title line at legendTop, entries from legendTop+10.
-        int ly = legendTop;
-        sidebarText(canvas, "LEGEND", sidebarX + 6, ly, UiTheme.ACCENT_DARK, false);
-        // Legend toggle chip (same affordance as Settings): click to hide/show.
-        {
-            String lt2 = legendToggleLabel;
-            legendBtnW = sl.legendBtnW();
-            legendBtnH = sl.legendBtnH();
-            legendBtnX = sidebarX + sidebarW - legendBtnW - 4;
-            legendBtnY = ly - 1;
-            boolean lhov = hoverMouseX >= legendBtnX && hoverMouseX < legendBtnX + legendBtnW
-                    && hoverMouseY >= legendBtnY && hoverMouseY < legendBtnY + legendBtnH;
-            new VanillaButton(legendBtnX, legendBtnY, legendBtnW, legendBtnH, lt2)
-                    .render(canvas, clientFont(), lhov);
-        }
-        if (!ModSettings.get().legend()) {
-            lastLegendMaxScroll = 0;
-            return;
-        }
-        ly += legendLineH;
-        // Lines come from SidebarLayout (adaptive: yields to the list).
-        int maxLegendLines = Math.max(0, Math.min(sl.legendVisibleLines(), (sidebarBottom - ly) / legendLineH));
-        int maxLegendScroll = Math.max(0, legendEntries.size() - maxLegendLines);
-        lastLegendMaxScroll = maxLegendScroll;
-        legendScroll = Math.max(0, Math.min(maxLegendScroll, legendScroll));
-        for (int i = 0; i < legendEntries.size(); i++) {
-            int displayIdx = i - legendScroll;
-            if (displayIdx < 0 || displayIdx >= maxLegendLines) continue;
-            LegendEntry e = legendEntries.get(i);
-            int lyy = ly + displayIdx * legendLineH;
-            if (lyy > sidebarBottom - 4) break;
-            if (e.label().contains("ring")) {
-                // Bell entry: gold fill swatch plus a small ring outline so the legend
-                // actually shows what the ~48-block bell ring looks like.
-                drawLegendSwatch(canvas, sidebarX + 6, lyy, e.color());
-                drawCircleOutline(canvas, sidebarX + 10, lyy + 4, 3, 0xB0FFD447);
-            } else {
-                drawLegendSwatch(canvas, sidebarX + 6, lyy, e.color());
-            }
-            sidebarText(canvas, e.label(), sidebarX + 20, lyy + 3, UiTheme.TEXT_ON_PANEL, false);
-        }
-        if (legendEntries.size() > maxLegendLines) {
-            sidebarText(canvas, "↓ scroll (" + (legendEntries.size() - maxLegendLines) + " more)",
-                    sidebarX + 6, sidebarBottom - 4, UiTheme.TEXT_MUTED, false);
         }
     }
 
@@ -2226,7 +2080,7 @@ public class MapScreen extends Screen {
 
     private int popupX() { return MapLayout.dockX(currentLayout()); }
     private int popupY() {
-        int y = MapLayout.dockY(currentLayout());
+        int y = MapLayout.dockYBelow(currentLayout());
         int ph = Math.round(MapLayout.DOCK_H * uiScale);
         // Below the window is preferred; on short screens flip above it so the
         // dock never renders off the visible canvas.
@@ -2265,23 +2119,16 @@ public class MapScreen extends Screen {
 
     private MapCanvas canvas2;
 
-    /** Map furniture is now OFF the telescope: compass + scale bar live in the
-     *  left navigation pane, the village badge lives at the top of it. The
-     *  telescope itself shows nothing but terrain (+ overlays + ghost). */
+    /** Map furniture: corner chips INSIDE the window frame but OUTSIDE the
+     *  telescope lens (in the barrel darkness). The lens itself shows terrain
+     *  only. Badge top-left, compass top-right, scale bar bottom-left — small
+     *  chips like vanilla container-screen content, none of them overlapping
+     *  the circular view. */
     private void renderMapFurniture(MapCanvas canvas, int mapLeft, int mapTop, int mapRight, int mapBottom) {
-        // Intentionally empty — no chrome over the telescope.
-    }
-
-    /** Left navigation pane: village badge (top), compass (middle), scale bar +
-     *  cursor coords (bottom). Full available height like the sidebar; nothing
-     *  here overlaps the telescope. Mirrors the creative inventory's side panes. */
-    private void renderLeftPane(MapCanvas canvas, ClientMapData data,
-                                int lx, int ly, int lw, int lh) {
+        ClientMapData data = BensVillagersMod.CLIENT_DATA;
         int pad = Math.round(6 * uiScale);
-        int cx = lx + lw / 2;
-        int cy = ly + pad;
 
-        // --- Village badge: bell + name + Edit pencil (one line, compact) ---
+        // --- Village badge: top-left inside the window frame ---
         ClientMapData.Village cur = (data != null && !data.villages.isEmpty()) ? currentVillage(data) : null;
         boolean settled = cur != null;
         String vname = settled ? data.villageName(cur) : "Loading…";
@@ -2290,8 +2137,8 @@ public class MapScreen extends Screen {
         int bh = Math.max(20, Math.round(24 * uiScale));
         int bw = Math.round(22 * uiScale) + icon + Math.round(8 * uiScale) + textW(vname)
                 + (settled ? popupBtnW() + Math.round(6 * uiScale) : 0);
-        int bx = lx + pad;
-        int by = ly + pad;
+        int bx = mapLeft + pad;
+        int by = mapTop + pad;
         canvas.fill(bx + 2, by + 2, bx + bw + 2, by + bh + 2, 0x66000000);
         new VanillaPanel(bx, by, bw, bh).render(canvas, clientFont(), false);
         UiIcons.drawBell(canvas, bx + Math.round(6 * uiScale), by + (bh - icon) / 2, icon, UiTheme.ACCENT_DARK);
@@ -2313,22 +2160,21 @@ public class MapScreen extends Screen {
             vilEditVisible = false;
         }
 
-        // --- Compass: ring + N tick, centered below the badge ---
+        // --- Compass: top-right inside the window frame ---
         int cr = Math.max(10, Math.round(14 * uiScale));
-        int compassY = by + bh + Math.round(10 * uiScale);
-        int cyp = compassY + cr;
-        drawCircleOutline(canvas, cx, cyp, cr, 0xB0EAD9B8);
-        canvas.fill(cx - 1, cyp - cr, cx + 2, cyp - cr / 2, UiTheme.ACCENT);
-        canvas.fill(cx - 1, cyp + cr / 2, cx + 2, cyp + cr, 0x80EAD9B8);
-        canvas.text(clientFont(), "N", cx - 3, cyp - cr - 9, 0xFFFFFFFF, true);
+        int cxp = mapRight - pad - cr, cyp = mapTop + pad + cr;
+        drawCircleOutline(canvas, cxp, cyp, cr, 0xB0EAD9B8);
+        canvas.fill(cxp - 1, cyp - cr, cxp + 2, cyp - cr / 2, UiTheme.ACCENT);
+        canvas.fill(cxp - 1, cyp + cr / 2, cxp + 2, cyp + cr, 0x80EAD9B8);
+        canvas.text(clientFont(), "N", cxp - 3, cyp - cr - 9, 0xFFFFFFFF, true);
 
-        // --- Scale bar + cursor coords, bottom of the pane ---
+        // --- Scale bar + cursor coords: bottom-left inside the window frame ---
         int[] nice = {100, 48, 20, 10, 5};
         int blocks = 10;
         for (int n : nice) { if (n * zoom <= 150 && n * zoom >= 24) { blocks = n; break; } }
         int bwPx = Math.max(8, (int) Math.round(blocks * zoom));
-        int scaleY = ly + lh - pad - Math.round(46 * uiScale);
-        int barX = lx + pad;
+        int scaleY = mapBottom - pad - Math.round(44 * uiScale);
+        int barX = mapLeft + pad;
         String label = blocks + " blocks";
         int lw2 = clientFont().width(label);
         int chipW = Math.max(bwPx, lw2) + Math.round(12 * uiScale);
@@ -2342,8 +2188,8 @@ public class MapScreen extends Screen {
         canvas.fill(barX + 6 + bwPx - 1, barY - 2, barX + 6 + bwPx, barY + 4, 0xFFF5EAD0);
         canvas.text(clientFont(), label, barX + 6 + (bwPx - lw2) / 2, barY + 3, 0xFFF5EAD0, false);
         // Cursor coords + zoom to the right of the scale bar (same row).
-        boolean overMap2 = hoverMouseX >= uiLeft && hoverMouseX < uiRight
-                && hoverMouseY >= uiTop && hoverMouseY < uiBottom;
+        boolean overMap2 = hoverMouseX >= mapLeft && hoverMouseX < mapRight
+                && hoverMouseY >= mapTop && hoverMouseY < mapBottom;
         double hhx = centerX + (hoverMouseX - uiCx) / zoom;
         double hhz = centerZ + (hoverMouseY - uiCy) / zoom;
         String coordTxt = overMap2
@@ -2352,7 +2198,7 @@ public class MapScreen extends Screen {
         String zoomTxt = String.format("%.1fx", zoom);
         int cw2 = clientFont().width(coordTxt) + clientFont().width(zoomTxt) + Math.round(52 * uiScale);
         int chipX2 = barX + chipW + Math.round(6 * uiScale);
-        if (chipX2 + cw2 <= lx + lw - pad) {
+        if (chipX2 + cw2 <= mapRight - pad) {
             canvas.fill(chipX2, scaleY - chipH, chipX2 + cw2, scaleY, 0xA02A2118);
             canvas.outline(chipX2, scaleY - chipH, chipX2 + cw2, scaleY, UiTheme.PANEL_BORDER_DARK);
             canvas.text(clientFont(), coordTxt, chipX2 + Math.round(6 * uiScale), barY + 3, 0xFFF5EAD0, false);
@@ -2449,43 +2295,6 @@ public class MapScreen extends Screen {
     }
 
     /** Settings modal: one row per ModSettings toggle; click toggles + persists. */
-    private void renderSettingsPanel(MapCanvas canvas) {
-        settingsRowButtons.clear();
-        int w = Math.round(320 * uiScale), h = Math.round(196 * uiScale) + Math.round(24 * uiScale);
-        int x = uiLeft + Math.max(0, (uiRight - uiLeft - w) / 2);
-        int y = uiTop + Math.max(0, (uiBottom - uiTop - h) / 2);
-        canvas.fill(x + 3, y + 3, x + w + 3, y + h + 3, 0x66000000);
-        new VanillaPanel(x, y, w, h).render(canvas, clientFont(), false);
-        int pad = Math.round(10 * uiScale);
-        sidebarText(canvas, "SETTINGS", x + pad, y + pad, UiTheme.ACCENT_DARK, false);
-        sidebarText(canvas, "saved automatically · Esc closes",
-                x + pad, y + pad + Math.round(12 * uiScale), UiTheme.TEXT_MUTED, false);
-        int rowH = Math.max(16, Math.round(22 * uiScale));
-        int ry = y + Math.round(34 * uiScale);
-        ModSettings s = ModSettings.get();
-        for (int i = 0; i < SETTING_KEYS.length; i++) {
-            boolean on = s.valueOf(SETTING_KEYS[i]);
-            boolean hov = hoverMouseX >= x + pad && hoverMouseX < x + w - pad
-                    && hoverMouseY >= ry && hoverMouseY < ry + rowH;
-            new UiListRow(x + pad, ry, w - pad * 2, rowH, SETTING_LABELS[i],
-                    null, false, sidebarTextScale).render(canvas, clientFont(), hov);
-            String v = on ? "ON" : "OFF";
-            int vw = Math.round(clientFont().width(v) * sidebarTextScale);
-            int pillW = vw + Math.round(14 * uiScale);
-            int pillX = x + w - pad - Math.round(8 * uiScale) - pillW;
-            int pillY = ry + Math.max(2, (rowH - Math.round(12 * uiScale)) / 2);
-            canvas.fill(pillX, pillY, pillX + pillW, pillY + Math.round(12 * uiScale),
-                    on ? UiTheme.ACCENT : UiTheme.INSET_FILL);
-            canvas.outline(pillX, pillY, pillX + pillW, pillY + Math.round(12 * uiScale), UiTheme.PANEL_BORDER_DARK);
-            canvas.textScaled(clientFont(), v, pillX + Math.round(7 * uiScale), pillY + 2,
-                    on ? UiTheme.TEXT_ON_PANEL : UiTheme.TEXT_ON_BUTTON, false, sidebarTextScale);
-            settingsRowButtons.add(new PoiButton(x + pad, ry, x + w - pad, ry + rowH, -5000 - i, null));
-            ry += rowH + Math.max(2, Math.round(4 * uiScale));
-        }
-        sidebarText(canvas, "Display preferences are stored on this device only.",
-                x + pad, y + h - Math.round(16 * uiScale), UiTheme.TEXT_MUTED, false);
-    }
-
     /**
      * Unified loading experience (2026-12-15): one centered parchment card
      * covering the three waits behind map open — village data arrival,
@@ -2735,12 +2544,6 @@ public class MapScreen extends Screen {
                 nameBuffer += (char) code;
                 Log.d("[WorldMap][name] typed '" + (char) code + "' buffer='" + nameBuffer + "'");
             }
-            return true;
-        }
-
-        // Settings modal: Esc closes it (before placement/close handling).
-        if (settingsOpen && key == InputConstants.KEY_ESCAPE) {
-            settingsOpen = false;
             return true;
         }
         // Placement mode cancel takes priority over closing the screen.
@@ -3178,22 +2981,6 @@ public class MapScreen extends Screen {
     /** (selectNearestAt falls through here on an empty click: deselect all.) */
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean unused) {
-        // Settings modal is topmost: row clicks toggle+persist; any other click
-        // is consumed (the map behind a modal must not react).
-        if (settingsOpen) {
-            double mx0 = event.x(), my0 = event.y();
-            for (var btn : settingsRowButtons) {
-                if (mx0 >= btn.x0 && mx0 < btn.x1 && my0 >= btn.y0 && my0 < btn.y1) {
-                    String key = SETTING_KEYS[-5000 - btn.index];
-                    boolean on = ModSettings.get().toggle(key);
-                    if (key.equals("highContrast")) UiTheme.highContrastMode = on;
-                    flash(SETTING_LABELS[-5000 - btn.index] + ": " + (on ? "ON" : "OFF"));
-                    Log.d("[WorldMap][settings] " + key + " -> " + on);
-                    return true;
-                }
-            }
-            return true;
-        }
         Log.d("[WorldMap][mouse] clicked button=" + event.button()
                 + " at " + (int) event.x() + "," + (int) event.y()
                 + " dragging=" + dragging);
@@ -3365,19 +3152,6 @@ public class MapScreen extends Screen {
         if (mouseX >= uiSidebarX && mouseX < uiSidebarRight
                 && mouseY >= uiSidebarY && mouseY < sidebarBottom2) {
             if (!sidebarOpen) return true; // closed: consume, never fire stale list/tab buttons
-            // Legend show/hide chip.
-            if (legendBtnX >= 0 && mouseX >= legendBtnX && mouseX < legendBtnX + legendBtnW
-                    && mouseY >= legendBtnY && mouseY < legendBtnY + legendBtnH) {
-                boolean on = ModSettings.get().toggle("legend");
-                flash("Legend " + (on ? "shown" : "hidden"));
-                return true;
-            }
-            // Settings gear (brand band)
-            if (settingsBtnX >= 0 && mouseX >= settingsBtnX && mouseX < settingsBtnX + settingsBtnW
-                    && mouseY >= settingsBtnY && mouseY < settingsBtnY + settingsBtnH) {
-                settingsOpen = true;
-                return true;
-            }
             // Tabs
             for (var btn : tabButtons) {
                 if (mouseX >= btn.x0 && mouseX < btn.x1 && mouseY >= btn.y0 && mouseY < btn.y1) {
