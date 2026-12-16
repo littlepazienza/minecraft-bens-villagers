@@ -728,22 +728,17 @@ public class MapScreen extends Screen {
                         continue;
                     }
                     long key = ((long) cellSz << 48) | ((long) (bxCell & 0xFFFF) << 32) | (bzCell & 0xFFFFFFFFL);
-                    // Village bounds gate: never read (generate) terrain outside the
-                    // village boundaries. Outside -> gray placeholder, no world read.
-                    double cellCx = (double) cx2 * cellSz + cellSz / 2.0;
-                    double cellCz = (double) cz * cellSz + cellSz / 2.0;
-                    Integer color;
-                    if (!insideVillageBounds(cellCx, cellCz)) {
-                        color = 0xFF333333;
-                    } else {
-                        color = terrainCache.get(key);
-                        if (color == null) {
-                            color = readCellColor(world, cx2, cz, cellSz);
-                            if (color == null) color = 0xFF333333; // unloaded/unknown = dark gray, never empty
-                            terrainCache.put(key, color);
-                        }
-                        cellsRead++;
+                    // Read terrain everywhere inside the lens (user 2026-12-15:
+                    // telescope 100% filled). The old village-bounds gate left
+                    // most of the glass placeholder-gray at zoom-out. ClientLevel
+                    // reads never generate chunks (unloaded -> null -> placeholder).
+                    Integer color = terrainCache.get(key);
+                    if (color == null) {
+                        color = readCellColor(world, cx2, cz, cellSz);
+                        if (color == null) color = 0xFF333333; // unloaded = dark placeholder, never empty
+                        terrainCache.put(key, color);
                     }
+                    cellsRead++;
 
                     int sx0 = (int) apply(wx, (double) (cx2 * cellSz));
                     int sz0 = (int) apply(wz, (double) (cz * cellSz));
@@ -1504,6 +1499,29 @@ public class MapScreen extends Screen {
         boolean focusMode = (selV >= 0 && selV < data.villagers.size())
                 || (selP >= 0 && selP < data.uniquePois.size());
 
+        if (geometry) {
+            // ================= TELESCOPE BEZEL (baked annulus) =================
+            // Dense scanline bands (the per-frame drawRing path caps at 48 points
+            // and read as dotted — user-reported "border not filled" 2026-12-15).
+            // Baked into the terrain texture: zero per-frame cost.
+            {
+                int lcx = (mapLeft + mapRight) / 2, lcy = (mapTop + mapBottom) / 2;
+                int lr = Math.min(mapRight - mapLeft, mapBottom - mapTop) / 2 - 6;
+                drawAnnulus(canvas, lcx, lcy, lr + 14, lr + 22, 0x38000000);
+                drawAnnulus(canvas, lcx, lcy, lr + 9, lr + 14, 0x66000000);
+                drawAnnulus(canvas, lcx, lcy, lr + 6, lr + 9, 0xFF3E2C14);   // dark seat
+                drawAnnulus(canvas, lcx, lcy, lr + 3, lr + 6, 0xFFC9A86A);   // brass band
+                drawAnnulus(canvas, lcx, lcy, lr, lr + 3, 0xFFE8D5AE);       // bright edge
+                drawAnnulus(canvas, lcx, lcy, lr - 2, lr, 0x26FFFFFF);       // glass highlight
+                for (int i = 0; i < 8; i++) {
+                    double a = i * Math.PI / 4 + Math.PI / 8;
+                    int sxp = lcx + (int) Math.round(Math.cos(a) * (lr + 4));
+                    int syp = lcy + (int) Math.round(Math.sin(a) * (lr + 4));
+                    drawFilledCircle(canvas, sxp, syp, 2, 0xFF6B4F2A);
+                    canvas.fill(sxp - 1, syp - 1, sxp + 1, syp, 0xFFE8D5AE);
+                }
+            }
+        }
         if (geometry && !focusMode) {
             // ================= TERRITORY (scoped village extent) =================
             // A faint wash + dashed boundary at the current village's radius, so
@@ -1992,25 +2010,6 @@ public class MapScreen extends Screen {
                 vilEditVisible = true;
             } else {
                 vilEditVisible = false;
-            }
-        }
-        // --- Telescope bezel: brass rings + screws around the lens ---
-        {
-            int lensCx = (mapLeft + mapRight) / 2, lensCy = (mapTop + mapBottom) / 2;
-            int lensR = Math.min(mapRight - mapLeft, mapBottom - mapTop) / 2 - 6;
-            drawRing(canvas, lensCx, lensCy, lensR + 16, 0x33000000);
-            drawRing(canvas, lensCx, lensCy, lensR + 11, 0x55000000);
-            drawRing(canvas, lensCx, lensCy, lensR + 8, 0x77000000);
-            drawRing(canvas, lensCx, lensCy, lensR + 6, 0xFF3E2C14);
-            drawRing(canvas, lensCx, lensCy, lensR + 4, 0xFFC9A86A);
-            drawRing(canvas, lensCx, lensCy, lensR + 2, 0xFFE8D5AE);
-            drawRing(canvas, lensCx, lensCy, lensR - 1, 0x26FFFFFF);
-            for (int i = 0; i < 8; i++) {
-                double a = i * Math.PI / 4 + Math.PI / 8;
-                int sxp = lensCx + (int) Math.round(Math.cos(a) * (lensR + 4));
-                int syp = lensCy + (int) Math.round(Math.sin(a) * (lensR + 4));
-                drawFilledCircle(canvas, sxp, syp, 2, 0xFF6B4F2A);
-                canvas.fill(sxp - 1, syp - 1, sxp + 1, syp, 0xFFE8D5AE);
             }
         }
         // --- Compass: ring + N tick, top-right ---
@@ -3204,6 +3203,23 @@ public class MapScreen extends Screen {
     }
 
     // Legacy name kept for call sites; draws a thick 3-pass ring (bell rings).
+    /** Filled annulus via per-row chord fills — dense and solid at any radius
+     *  (unlike drawCircleOutline's capped point plot). O(radius) fills; bake-only. */
+    private static void drawAnnulus(MapCanvas canvas, int cx, int cy, int rIn, int rOut, int color) {
+        for (int y = cy - rOut; y <= cy + rOut; y++) {
+            int dy = y - cy;
+            int outerHalf = (int) Math.round(Math.sqrt(Math.max(0, rOut * rOut - dy * dy)));
+            int innerHalf = Math.abs(dy) < rIn
+                    ? (int) Math.round(Math.sqrt(Math.max(0, rIn * rIn - dy * dy))) : 0;
+            if (innerHalf > 0) {
+                canvas.fill(cx - outerHalf, y, cx - innerHalf + 1, y + 1, color);
+                canvas.fill(cx + innerHalf - 1, y, cx + outerHalf + 1, y + 1, color);
+            } else {
+                canvas.fill(cx - outerHalf, y, cx + outerHalf + 1, y + 1, color);
+            }
+        }
+    }
+
     private void drawRing(MapCanvas canvas, int cx, int cy, int r, int color) {
         drawThickRing(canvas, cx, cy, r, color);
     }

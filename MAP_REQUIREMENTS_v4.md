@@ -508,3 +508,12 @@ client-local names file.
   nothing renders outside the glass; (4) map pane gets the parchment
   frame + corner rivets matching the sidebar panel, top/bottom aligned by
   shared uiTop/uiBottom. 96 tests (lens geometry unit-tested).
+- **Telescope fill fixes (2026-12-15, user: both missed):** (1) Bezel was
+  DOTTED — `drawCircleOutline` caps at 48 plotted points (perf guard for bell
+  rings), so r≈200 "rings" were sparse dots. Bezel is now baked annulus
+  scanlines (`drawAnnulus`) in the overlay texture: solid brass at any
+  radius, zero per-frame cost. Per-frame dotted bezel removed. (2) Terrain
+  was placeholder-gray across most of the glass — the village-bounds gate
+  skipped reads beyond village radius+64 without touching the world. Gate
+  removed: client reads never generate chunks; unloaded cells keep the dark
+  placeholder, loaded terrain renders everywhere in the lens.
