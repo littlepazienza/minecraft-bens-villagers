@@ -528,6 +528,7 @@ public class MapScreen extends Screen {
                 selectedVillagerIndex, selectedPoiIndex, selectedRegionIndex,
                 !blitted, true);
         renderHoverTooltip(canvas, data, mapLeft, mapTop, mapRight, mapBottom);
+        renderLoadingOverlay(canvas, data, mapLeft, mapTop, mapRight, mapBottom);
 
         // ================= SELECTION POPUP (HTML-style: shows selected villager info) =================
         // Show the popup when a villager, POI, OR group (cluster) is selected.
@@ -1045,7 +1046,9 @@ public class MapScreen extends Screen {
     private double dynMinZoom = MIN_ZOOM;  // raised by probe when data is nearer
     private boolean loadProbed = false;
     private long lastProbeMs = 0;
-    /** Fraction of lens cells with real terrain in the last rebuild (loading chip). */
+    /** Monotonic loading progress 0..1 (never retreats within a session). */
+    private double loadProgressShown = 0.0;
+    /** Fraction of lens cells with real terrain in the last rebuild (loading card). */
     private double terrainCoverage = 0.0;
 
     private double effectiveMinZoom() { return dynMinZoom; }
@@ -2175,21 +2178,6 @@ public class MapScreen extends Screen {
                 vilEditVisible = false;
             }
         }
-        // --- Terrain loading chip (MP chunk streaming affordance) ---
-        if (terrainCoverage < 0.98) {
-            String lt = "Loading terrain… " + (int) Math.round(terrainCoverage * 100) + "%";
-            int lw2 = clientFont().width(lt);
-            int chipW2 = lw2 + Math.round(20 * uiScale), chipH2 = Math.round(18 * uiScale);
-            int chx = mapLeft + (mapRight - mapLeft - chipW2) / 2;
-            int chy = mapBottom - pad - chipH2 - Math.round(24 * uiScale);
-            if (selectedVillagerIndex >= 0 || selectedPoiIndex >= 0 || selectedRegionIndex >= 0) {
-                chy -= Math.round(POPUP_H * uiScale) + Math.round(26 * uiScale);
-            }
-            canvas.fill(chx, chy, chx + chipW2, chy + chipH2, UiTheme.panelFillSolid());
-            canvas.outline(chx, chy, chx + chipW2, chy + chipH2, UiTheme.panelBorder());
-            canvas.text(clientFont(), lt, chx + Math.round(10 * uiScale), chy + Math.round(5 * uiScale),
-                    UiTheme.TEXT_ON_PANEL, false);
-        }
         // --- Compass: ring + N tick, top-right ---
         int cr = Math.max(10, Math.round(14 * uiScale));
         int cxp = mapRight - pad - cr, cyp = mapTop + pad + cr;
@@ -2285,6 +2273,69 @@ public class MapScreen extends Screen {
         }
         sidebarText(canvas, "Display preferences are stored on this device only.",
                 x + pad, y + h - Math.round(16 * uiScale), UiTheme.TEXT_MUTED, false);
+    }
+
+    /**
+     * Unified loading experience (2026-12-15): one centered parchment card
+     * covering the three waits behind map open — village data arrival,
+     * terrain streaming (MP), and identity settlement. Animated bell mark,
+     * staged checklist with honest states, monotonic progress bar (never
+     * retreats). Replaces the old bottom chip + bare "Loading…" nameplate.
+     * Never shows a village name — that stays gated by the settle latch.
+     */
+    private void renderLoadingOverlay(MapCanvas canvas, ClientMapData data, int mapLeft, int mapTop, int mapRight, int mapBottom) {
+        boolean settled = data.isVillageIdentitySettled();
+        double coverage = terrainCoverage;
+        if (settled && coverage >= 0.98) { loadProgressShown = 1.0; return; }
+        boolean hasData = data.villageCount() > 0;
+        double target = 0.15 * (hasData ? 1 : 0) + 0.45 * coverage + 0.40 * data.settleProgress();
+        if (target > loadProgressShown) loadProgressShown += (target - loadProgressShown) * 0.25;
+        if (loadProgressShown < 0.02) loadProgressShown = Math.min(target, 0.02);
+
+        // Dim the map behind the card (panel-local, sidebar stays readable).
+        canvas.fill(mapLeft, mapTop, mapRight, mapBottom, 0x59000000);
+        int w = Math.min(Math.round(360 * uiScale), mapRight - mapLeft - Math.round(24 * uiScale));
+        int h = Math.round(168 * uiScale);
+        int x = mapLeft + Math.max(0, (mapRight - mapLeft - w) / 2);
+        int y = mapTop + Math.max(0, (mapBottom - mapTop - h) / 2);
+        canvas.fill(x + 3, y + 3, x + w + 3, y + h + 3, 0x66000000);
+        new UiPanel(x, y, w, h).render(canvas, clientFont(), false);
+        int pad = Math.round(14 * uiScale);
+        long nowMs = System.currentTimeMillis();
+        // Bobbing bell mark + animated ellipsis.
+        int icon = Math.max(16, Math.round(22 * uiScale));
+        int bob = (int) Math.round(Math.sin(nowMs / 280.0) * 2 * uiScale);
+        UiIcons.drawBell(canvas, x + pad, y + pad + bob, icon, UiTheme.ACCENT_DARK);
+        int dots = (int) ((nowMs / 400) % 4);
+        String title = "Loading" + ".".repeat(dots);
+        canvas.textScaled(clientFont(), title, x + pad + icon + Math.round(8 * uiScale), y + pad + 2,
+                UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
+        canvas.textScaled(clientFont(), "Preparing your village map",
+                x + pad + icon + Math.round(8 * uiScale), y + pad + Math.round(12 * uiScale),
+                UiTheme.TEXT_MUTED, false, sidebarTextScale);
+        // Stage rows with drawn status squares (filled = done, outline = pending).
+        String[] stages = {
+                hasData ? "Village data received" : "Waiting for village data…",
+                "Terrain " + (coverage >= 0.98 ? "(ready)" : Math.round(coverage * 100) + "%"),
+                settled ? "Village confirmed" : "Confirming village…"
+        };
+        boolean[] done = {hasData, coverage >= 0.98, settled};
+        int sy = y + Math.round(48 * uiScale);
+        for (int i = 0; i < stages.length; i++) {
+            int box = Math.max(7, Math.round(9 * uiScale));
+            if (done[i]) canvas.fill(x + pad, sy, x + pad + box, sy + box, UiTheme.ACCENT_DARK);
+            else canvas.outline(x + pad, sy, x + pad + box, sy + box, UiTheme.PANEL_BORDER_DARK);
+            canvas.textScaled(clientFont(), stages[i], x + pad + box + Math.round(8 * uiScale), sy - 1,
+                    done[i] ? UiTheme.TEXT_ON_PANEL : UiTheme.TEXT_MUTED, false, sidebarTextScale);
+            sy += Math.round(20 * uiScale);
+        }
+        // Progress bar (monotonic): inset track + brass fill.
+        int barW = w - pad * 2;
+        int barY = y + h - Math.round(26 * uiScale);
+        canvas.fill(x + pad, barY, x + pad + barW, barY + Math.round(8 * uiScale), UiTheme.INSET_FILL);
+        canvas.outline(x + pad, barY, x + pad + barW, barY + Math.round(8 * uiScale), UiTheme.PANEL_BORDER_DARK);
+        int fillW = (int) Math.round(barW * Math.max(0.0, Math.min(1.0, loadProgressShown)));
+        if (fillW > 0) canvas.fill(x + pad + 1, barY + 1, x + pad + fillW - 1, barY + Math.round(8 * uiScale) - 1, UiTheme.ACCENT_DARK);
     }
 
     /** One-line transient feedback (the flash pill), 1.6s default. */

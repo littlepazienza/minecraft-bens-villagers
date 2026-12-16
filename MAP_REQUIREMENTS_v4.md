@@ -550,3 +550,12 @@ client-local names file.
   measured loaded terrain => center may stray
   `loadedRadius - lensRPx/zoom` blocks from anchor. At min zoom that is ~0
   (lens fills the data); at 12x it frees nearly the whole loaded disc.
+- **Unified loading experience (2026-12-15, user):** opening the map had three
+  unrelated stalls with two ad-hoc indicators (nameplate "Loading…" + bottom
+  terrain chip). Now ONE centered parchment loading card over a dimmed map:
+  bobbing bell mark, animated ellipsis, staged checklist (village data /
+  terrain % / identity confirmation with drawn status squares), and a
+  MONOTONIC progress bar (weighted 15/45/40, never retreats when the settle
+  signature resets). Bottom chip removed. `ClientMapData.settleProgress()`
+  exposes the settle window fraction; nameplate still never shows a guessed
+  name. 97 tests.

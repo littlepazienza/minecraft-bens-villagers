@@ -73,4 +73,12 @@ class ServerMapGathererTest {
         assertFalse(MapScreen.insideLens(100, 50, 620, 450, 360 + 190, 250, 10));
         assertTrue(MapScreen.insideLens(100, 50, 620, 450, 360 + 180, 250, 10));
     }
+
+    @Test
+    void settleProgressStartsAtZeroWithNoData() {
+        // Loading card (2026-12-15): no villages -> no progress, never NaN.
+        var data = new ClientMapData();
+        org.junit.jupiter.api.Assertions.assertEquals(0.0, data.settleProgress(), 0.001);
+        org.junit.jupiter.api.Assertions.assertEquals(0, data.villageCount());
+    }
 }

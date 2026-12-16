@@ -141,6 +141,21 @@ public class ClientMapData {
                 && System.currentTimeMillis() - villageSignatureFirstSeenMs >= SETTLE_MIN_WINDOW_MS;
     }
 
+    /** Number of computed villages in the latest payload (loading UX). */
+    public int villageCount() { return villages.size(); }
+
+    /** 0..1 settle progress for the loading card: fraction of the minimum
+     *  stability window elapsed under the current signature (capped at 0.5
+     *  until a stable rebuild has been seen). 1.0 when settled. */
+    public double settleProgress() {
+        if (isVillageIdentitySettled()) return 1.0;
+        if (villages.isEmpty() || villageSignatureFirstSeenMs <= 0) return 0.0;
+        double frac = (System.currentTimeMillis() - villageSignatureFirstSeenMs)
+                / (double) SETTLE_MIN_WINDOW_MS;
+        frac = Math.max(0.0, Math.min(1.0, frac));
+        return stableVillageBuilds >= SETTLE_MIN_STABLE_BUILDS ? frac : frac * 0.5;
+    }
+
     /** Consecutive syncs with an identical village signature required to settle. */
     public static final int SETTLE_MIN_STABLE_BUILDS = 1;
     /** Minimum wall-clock window the same signature must persist before settling. */
