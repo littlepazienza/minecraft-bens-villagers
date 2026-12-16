@@ -137,3 +137,28 @@ Panels/buttons render from Minecraft's own textures (cartography_table.png
 sheet; widget/button sprite nine-slice) via MapCanvas.blitSub — same material
 as every crafting-family GUI. Layout constants are GUI pixels; the player's
 MC GUI Scale setting sizes the entire HUD exactly like container screens.
+
+## 13. Headless layout harness (2026-12-15)
+
+Alignment is verified without launching the game. Vanilla ground truth was
+read from the 26.3 named jar bytecode: `AbstractContainerScreen` window =
+176x166; `RecipeBookComponent` panel = 177 wide, 166 tall (clamped to window
+height, `widthTooNarrow` squeeze when the viewport is too small).
+
+Layout arithmetic lives in pure classes consumed by the renderer:
+`MapLayout` (window/lens/sidebar/dock rects) and `SidebarLayout`
+(brand/tabs/search/list/status/legend vertical stack). Tests:
+`MapLayoutTest` (viewport sweeps at GUI scales 1-6 + extremes, invariants,
+golden-rect snapshots), `SidebarLayoutTest` (density/no-overlap stress),
+`UiListRowGeometryTest` (two-line stack geometry). Run: `./gradlew test`.
+
+Bugs this harness found on its first day: 1px composite spill past the
+right screen edge; lens inset lagging one frame behind uiScale; dock
+close-button escaping a clamped dock; STATUS block reserved 20px but drew
+42px so it never rendered; row meta-line overlapping the name line at
+minimum card height. All fixed + locked by regression tests.
+
+Rules going forward: any new chrome geometry goes through MapLayout /
+SidebarLayout (never raw arithmetic in render code); text glyphs never
+scale with fit (only the Large Text factor); row heights derive from
+glyph math; if a golden rect moves, update it deliberately.

@@ -159,6 +159,52 @@ class MapLayoutTest {
         }
     }
 
+    /**
+     * Golden-rect snapshots for canonical viewports. If a future change
+     * moves ANY rect, this fails with the exact diff — intentional
+     * geometry changes must update these numbers deliberately.
+     * Format per case: screenWxH open -> win(x,y,w,h) lens(x,y,w,h) side(x,y,w,h)
+     */
+    @Test
+    void goldenRectsCanonicalViewports() {
+        // 1920x1080 GUI1: full 1:1 vanilla sizing, composite 176+15+177=368.
+        MapLayout.Computed a = MapLayout.compute(1920, 1080, true);
+        assertRect(a.window(), 776, 457, 176, 166);
+        assertRect(a.lens(), 783, 464, 162, 152);
+        assertRect(a.sidebar(), 967, 457, 177, 166);
+        assertEquals(368, a.spanW());
+        assertEquals(288, MapLayout.dockWidth(a));
+        assertEquals(816, MapLayout.dockX(a)); // 776 + (368-288)/2
+        assertEquals(557, MapLayout.dockY(a)); // 457+166-60-6
+        // 640x360 (720p GUI2-ish): composite 368 centered in 640x360.
+        MapLayout.Computed b = MapLayout.compute(640, 360, true);
+        assertRect(b.window(), 136, 97, 176, 166);
+        assertRect(b.lens(), 143, 104, 162, 152);
+        assertRect(b.sidebar(), 327, 97, 177, 166);
+        // 427x240 (1080p GUI5): uiScale = 427/368 = 1.1603 clamped to 1.
+        MapLayout.Computed c5 = MapLayout.compute(427, 240, true);
+        assertRect(c5.window(), 29, 37, 176, 166);
+        assertRect(c5.sidebar(), 220, 37, 177, 166);
+        // 320x240 minimum GUI-scaled: fit-shrink to 320/368 = 0.8696.
+        MapLayout.Computed d = MapLayout.compute(320, 240, true);
+        assertEquals(0.8696f, d.uiScale(), 0.001f);
+        assertEquals(153, d.window().w());   // round(176*.8696)
+        assertEquals(144, d.window().h());   // round(166*.8696)
+        assertEquals(154, d.sidebar().w());  // round(177*.8696)
+        assertTrue(d.sidebar().right() <= 320, "320px composite fits");
+        // Sidebar closed at 1920: window alone centered.
+        MapLayout.Computed e = MapLayout.compute(1920, 1080, false);
+        assertRect(e.window(), 872, 457, 176, 166);
+        assertEquals(166, MapLayout.dockWidth(e)); // span-clamped to 176-10 when sidebar closed
+    }
+
+    private static void assertRect(MapLayout.Rect r, int x, int y, int w, int h) {
+        assertEquals(x, r.x(), "rect x");
+        assertEquals(y, r.y(), "rect y");
+        assertEquals(w, r.w(), "rect w");
+        assertEquals(h, r.h(), "rect h");
+    }
+
     @Test
     void uiScaleIsOneUnlessCompositeOverflowsWidth() {
         // Wide enough for the full 176+15+177 composite -> vanilla 1:1 sizing.
