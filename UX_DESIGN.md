@@ -162,3 +162,28 @@ Rules going forward: any new chrome geometry goes through MapLayout /
 SidebarLayout (never raw arithmetic in render code); text glyphs never
 scale with fit (only the Large Text factor); row heights derive from
 glyph math; if a golden rect moves, update it deliberately.
+
+## 14. Show, don't tell (vanilla interaction model, 2026-12-15)
+
+Vanilla container UIs never explain themselves: the result slot lights up
+when the recipe matches, clicking a recipe fills the grid (ghost preview),
+invalid states are simply dimmed, and tooltips carry names on hover.
+Chrome followed vanilla first (sprites, sizing); this section makes the
+*interaction* follow too. Instructions become affordances:
+
+- **Placement/move** = a ghost disc at the cursor (`PlacementGhost`):
+  accent when the spot is inside the current village, danger when refused,
+  chord-clipped to the lens. Replaces the "click map to place · Esc
+  cancels" hint bar and the arming flash.
+- **Delete confirm** = the danger button pulses; no "Sure?" text.
+- **Search clear** = creative-inventory ✕ appears only when the filter is
+  non-empty; no "Esc clears" caption.
+- **Selection dock** = name + facts only; eyebrow labels ("VILLAGER
+  SELECTED") and "click again to clear" captions removed.
+- **Armed buttons stay lit** (highlighted sprite) while their mode is on.
+- **Loading card** = bell, stage squares, bar. No prose subtitle.
+
+Still text by design (not instructions): outcome flashes ("Area created" —
+feedback, not guidance), hover tooltips naming things (vanilla pattern),
+the opt-in Hints setting (default OFF), settings labels. If a future
+feature needs explaining in a sentence, find the affordance instead.

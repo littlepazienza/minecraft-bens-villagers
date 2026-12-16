@@ -124,6 +124,7 @@ public class MapScreen extends Screen {
     // Exact search-box bounds recorded during render (click focus uses these —
     // a hand-computed Y band missed the box after header/tab offsets stacked up).
     private int searchBoxX = -1, searchBoxY = -1, searchBoxW = 0, searchBoxH = 0;
+    private int searchClearX = -1, searchClearY = -1, searchClearW = 0, searchClearH = 0;
     /** Sidebar visibility (crafting-guide style toggle, HUD overhaul 2026-12-15). */
     private boolean sidebarOpen = ModSettings.get().sidebarOpen();
     /** Vanilla window frame rect (anvil-model layout), set during layout. */
@@ -544,6 +545,7 @@ public class MapScreen extends Screen {
                 selectedVillagerIndex, selectedPoiIndex, selectedRegionIndex,
                 !blitted, true);
         renderHoverTooltip(canvas, data, mapLeft, mapTop, mapRight, mapBottom);
+        renderPlacementGhost(canvas, data, mapLeft, mapTop, mapRight, mapBottom);
         // Furniture LAST among map layers (user 2026-12-15: nameplate/scale bar
         // were UNDER the baked terrain blit — invisible). Above terrain+glass.
         renderMapFurniture(canvas, mapLeft, mapTop, mapRight, mapBottom);
@@ -638,16 +640,8 @@ public class MapScreen extends Screen {
                 canvas.text(clientFont(), hints[i], hx, hy + i * 11, UiTheme.TEXT_ON_BUTTON, false);
             }
         }
-        // Region move hint: "click the map to move the armed region's center here."
-        if (placingNewArea || (editingRegionId != null && nowMs < editRegionHintUntil)) {
-            String hint = placingNewArea ? "click map to place new area · Esc cancels"
-                    : "click map to move region center";
-            int fw = clientFont().width(hint);
-            int fx = uiLeft + (uiRight - uiLeft - fw) / 2;
-            int fy = uiBottom - Math.round(10 * uiScale);
-            canvas.fill(fx - 5, fy - 3, fx + fw + 5, fy + 10, 0xCC000000);
-            canvas.text(clientFont(), hint, fx, fy, 0xFFFFD447, false);
-        }
+        // Placement affordance is the ghost disc at the cursor (vanilla
+        // style: show, don't tell) — the old text hint bar lived here.
     }
 
     // ---- Terrain rendering (adaptive granularity for perf) ----
@@ -1339,8 +1333,21 @@ public class MapScreen extends Screen {
         }
         if (searchFocused) {
             canvas.outline(sidebarX + 5, sy - 1, sidebarX + 6 + searchW + 1, sy + searchH + 1, UiTheme.ACCENT_DARK);
-            sidebarText(canvas, "Esc clears", sidebarX + 10, sy + searchH + Math.max(1, Math.round(2 * uiScale)),
-                    UiTheme.TEXT_MUTED, false);
+        }
+        // Clear affordance (creative-inventory search box pattern): ✕ appears
+        // only when there's something to clear; clicking it clears + unfocuses.
+        searchClearX = sidebarX + 6 + searchW - Math.max(12, Math.round(14 * uiScale));
+        searchClearY = sy + (searchH - Math.max(10, Math.round(12 * uiScale))) / 2;
+        searchClearW = Math.max(12, Math.round(14 * uiScale));
+        searchClearH = Math.max(10, Math.round(12 * uiScale));
+        if (!searchFilter.isEmpty()) {
+            boolean clearHover = hoverMouseX >= searchClearX && hoverMouseX < searchClearX + searchClearW
+                    && hoverMouseY >= searchClearY && hoverMouseY < searchClearY + searchClearH;
+            int g = Math.min(searchClearW, searchClearH) - 3;
+            UiIcons.drawClose(canvas, searchClearX + (searchClearW - g) / 2,
+                    searchClearY + (searchClearH - g) / 2, g,
+                    clearHover ? UiTheme.DANGER : UiTheme.TEXT_MUTED);
+            if (clearHover) drawHoverTip("Clear filter");
         }
         sy += searchH + 8;
 
@@ -1559,8 +1566,8 @@ public class MapScreen extends Screen {
         boolean addHover = hoverMouseX >= addBtnX && hoverMouseX < addBtnX + addBtnW
                 && hoverMouseY >= addBtnY && hoverMouseY < addBtnY + btnH;
         new VanillaButton(addBtnX, addBtnY, addBtnW, btnH,
-                placingNewArea ? "Click the map to place… (Esc cancels)" : "+ New area here")
-                .render(canvas, clientFont(), addHover);
+                "+ New area here")
+                .render(canvas, clientFont(), addHover || placingNewArea);
         listButtons.add(new PoiButton(addBtnX, addBtnY, addBtnX + addBtnW, addBtnY + btnH, -30000, null));
         sy += btnH + btnGap;
         int rendered = 0;
@@ -2298,6 +2305,65 @@ public class MapScreen extends Screen {
         }
     }
 
+    /**
+     * Placement ghost (vanilla affordance, replaces the old text hint bar):
+     * while placement/move is armed, a translucent disc previewing the
+     * region's footprint follows the cursor — accent when the spot is
+     * legal (inside the current village), danger when it is not. The disc
+     * is chord-clipped to the lens so it never leaves the telescope.
+     */
+    private void renderPlacementGhost(MapCanvas canvas, ClientMapData data,
+                                      int mapLeft, int mapTop, int mapRight, int mapBottom) {
+        if (namingMode) return;
+        boolean placing = placingNewArea;
+        RegionView moveView = null;
+        if (!placing && editingRegionId != null) {
+            forView:
+            for (RegionView rv : regionsView) {
+                if (rv.region().id().equals(editingRegionId)) { moveView = rv; break forView; }
+            }
+        }
+        if (!placing && moveView == null) return;
+        if (hoverMouseX < mapLeft || hoverMouseX >= mapRight
+                || hoverMouseY < mapTop || hoverMouseY >= mapBottom) return;
+        double worldRadius = placing ? RegionRecord.DEFAULT_RADIUS
+                : moveView.region().radius();
+        double wx = centerX + (hoverMouseX - uiCx) / zoom;
+        double wz = centerZ + (hoverMouseY - uiCy) / zoom;
+        ClientMapData.Village curV = currentVillage(data);
+        boolean ok = PlacementGhost.canPlace(wx, wz,
+                curV != null ? curV.cx() : 0, curV != null ? curV.cz() : 0,
+                curV != null ? curV.radius() : 0, curV != null);
+        int discR = PlacementGhost.discRadiusPx(worldRadius, zoom);
+        int lensCx = (mapLeft + mapRight) / 2, lensCy = (mapTop + mapBottom) / 2;
+        int lensR = Math.min(mapRight - mapLeft, mapBottom - mapTop) / 2 - 6;
+        int fill = ok ? 0x38FFD447 : 0x38FF5040;   // translucent accent / danger
+        int ring = ok ? UiTheme.ACCENT : 0xFFFF6A5E;
+        // Translucent disc, scanline-clipped to BOTH disc and lens chords.
+        int y0 = Math.max(mapTop, hoverMouseY - discR), y1 = Math.min(mapBottom - 1, hoverMouseY + discR);
+        for (int y = y0; y <= y1; y++) {
+            int dy = y - hoverMouseY;
+            int discHalf = (int) Math.floor(Math.sqrt(Math.max(0, discR * discR - dy * dy)));
+            int lensHalf = PlacementGhost.chordHalfWidth(lensCx, lensCy, lensR, y);
+            int half = Math.min(discHalf, lensHalf);
+            if (half <= 0) continue;
+            canvas.fill(hoverMouseX - half, y, hoverMouseX + half + 1, y + 1, fill);
+        }
+        // Dashed ring: short arc ticks (drawCircleOutline caps at 48 segments
+        // and reads as dots at large radii — ticks stay honest at any size).
+        int tick = Math.max(3, discR / 24);
+        for (int a = 0; a < 360; a += 18) {
+            double rad = Math.toRadians(a);
+            int px = hoverMouseX + (int) Math.round(Math.cos(rad) * discR);
+            int py = hoverMouseY + (int) Math.round(Math.sin(rad) * discR);
+            if (!insideLens(mapLeft, mapTop, mapRight, mapBottom, px, py, 0)) continue;
+            canvas.fill(px - 1, py - 1, px + 2, py + 2, ring);
+        }
+        // Center dot so the exact click point is unambiguous.
+        canvas.fill(hoverMouseX - 1, hoverMouseY - 1, hoverMouseX + 2, hoverMouseY + 2,
+                ok ? UiTheme.TEXT_ON_PANEL : 0xFFFFE8E0);
+    }
+
     /** Hover tooltip: name of the nearest in-scope POI/villager under the cursor
      *  (screen-space), so mid-zoom exploration identifies things before clicking.
      *  Scope-filtered like everything else. */
@@ -2384,7 +2450,7 @@ public class MapScreen extends Screen {
         // Dim the map behind the card (panel-local, sidebar stays readable).
         canvas.fill(mapLeft, mapTop, mapRight, mapBottom, 0x59000000);
         int w = Math.min(Math.round(360 * uiScale), mapRight - mapLeft - Math.round(24 * uiScale));
-        int h = Math.round(168 * uiScale);
+        int h = Math.round(148 * uiScale);
         int x = mapLeft + Math.max(0, (mapRight - mapLeft - w) / 2);
         int y = mapTop + Math.max(0, (mapBottom - mapTop - h) / 2);
         canvas.fill(x + 3, y + 3, x + w + 3, y + h + 3, 0x66000000);
@@ -2399,9 +2465,7 @@ public class MapScreen extends Screen {
         String title = "Loading" + ".".repeat(dots);
         canvas.textScaled(clientFont(), title, x + pad + icon + Math.round(8 * uiScale), y + pad + 2,
                 UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
-        canvas.textScaled(clientFont(), "Preparing your village map",
-                x + pad + icon + Math.round(8 * uiScale), y + pad + Math.round(12 * uiScale),
-                UiTheme.TEXT_MUTED, false, sidebarTextScale);
+        // (No prose subtitle — the stage squares + bar carry the state.)
         // Stage rows with drawn status squares (filled = done, outline = pending).
         String[] stages = {
                 hasData ? "Village data received" : "Waiting for village data…",
@@ -2448,12 +2512,11 @@ public class MapScreen extends Screen {
 
         if (selectedVillagerIndex >= 0) {
             MapPayload.VillagerRecord v = data.villagers.get(selectedVillagerIndex);
-            canvas.textScaled(clientFont(), "VILLAGER SELECTED", x + 6, y + Math.round(6 * uiScale), UiTheme.ACCENT_DARK, false, sidebarTextScale);
             // LIVE name while editing (buffer), else committed name.
             String vilName = (namingMode && namingTargetKind == 2 && namingVillagerUuid != null
                     && namingVillagerUuid.equals(v.uuid()))
                     ? nameBuffer : data.villagerName(v);
-            canvas.textScaled(clientFont(), vilName, x + 6, y + Math.round(16 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
+            canvas.textScaled(clientFont(), vilName, x + 6, y + Math.round(10 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
             String prof = data.villagerName(v);
             if (prof == null || prof.isEmpty()) prof = v.profession();
             // Villagers always have a HOME memory in MC, so bedX() is never null — check
@@ -2462,8 +2525,7 @@ public class MapScreen extends Screen {
             boolean hasJob = villagerHasClaimedPoi(data, v, "job");
             String bedStr = hasBed ? prof + "'s bed" : "no bed";
             String jobStr = hasJob ? prof + "'s jobsite" : "no jobsite";
-            canvas.textScaled(clientFont(), bedStr + "   " + jobStr, x + 6, y + Math.round(28 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
-            canvas.textScaled(clientFont(), "click again to clear", x + 6, y + Math.round(38 * uiScale), UiTheme.TEXT_MUTED, false, sidebarTextScale);
+            canvas.textScaled(clientFont(), bedStr + "   " + jobStr, x + 6, y + Math.round(24 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
             // Rename button: right side of the dock, vertically centered.
             int bw = popupBtnW(), bh = popupBtnH();
             int bx = x + w - bw - Math.round(8 * uiScale), by = y + (h - bh) / 2;
@@ -2479,11 +2541,9 @@ public class MapScreen extends Screen {
             UUID ckey = c.region().id();
             String gname = (namingMode && namingTargetKind == 3 && namingRegionId != null
                     && namingRegionId.equals(ckey)) ? nameBuffer : data.regionName(ckey, c.region().name());
-            canvas.textScaled(clientFont(), "GROUP SELECTED", x + 6, y + Math.round(6 * uiScale), UiTheme.ACCENT_DARK, false, sidebarTextScale);
-            canvas.textScaled(clientFont(), gname, x + 6, y + Math.round(16 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
+            canvas.textScaled(clientFont(), gname, x + 6, y + Math.round(10 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
             canvas.textScaled(clientFont(), c.size() + " POI · " + c.beds() + "b " + c.jobs() + "j " + c.bells() + "bell",
-                    x + 6, y + Math.round(28 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
-            canvas.textScaled(clientFont(), "click again to clear", x + 6, y + Math.round(38 * uiScale), UiTheme.TEXT_MUTED, false, sidebarTextScale);
+                    x + 6, y + Math.round(24 * uiScale), UiTheme.TEXT_ON_PANEL, false, sidebarTextScale);
             // Dock button row (bottom-right, left-to-right): Rename · Move · Delete.
             int bw = popupBtnW(), bh = popupBtnH();
             int gap = Math.round(4 * uiScale);
@@ -2494,17 +2554,21 @@ public class MapScreen extends Screen {
             int dbX0 = rightEdge - bw;
             boolean dbHover = hoverMouseX >= dbX0 && hoverMouseX < dbX0 + bw
                     && hoverMouseY >= rowY && hoverMouseY < rowY + bh;
-            new VanillaButton(dbX0, rowY, bw, bh, deleteArmed ? "Sure?" : "", true)
-                    .render(canvas, clientFont(), dbHover);
-            if (!deleteArmed) UiIcons.drawClose(canvas, dbX0 + (bw - 12) / 2, rowY + (bh - 12) / 2, 12, 0xFFFFE8E0);
-            if (dbHover) drawHoverTip(deleteArmed ? "Click again to delete group" : "Delete group");
+            // Armed = the button itself pulses danger (hovered face blinking
+            // via the render clock); no "Sure?" text babysitting.
+            boolean deletePulse = deleteArmed && (System.currentTimeMillis() / 350) % 2 == 0;
+            new VanillaButton(dbX0, rowY, bw, bh, "", true)
+                    .render(canvas, clientFont(), dbHover || deletePulse);
+            UiIcons.drawClose(canvas, dbX0 + (bw - 12) / 2, rowY + (bh - 12) / 2, 12, 0xFFFFE8E0);
+            if (dbHover) drawHoverTip(deleteArmed ? "Delete group — click again" : "Delete group");
             dbX = dbX0; this.dbY = rowY; dbW = bw; dbH = bh;
             int mbX0 = dbX0 - gap - bw;
             boolean mbHover = hoverMouseX >= mbX0 && hoverMouseX < mbX0 + bw
                     && hoverMouseY >= rowY && hoverMouseY < rowY + bh;
-            new VanillaButton(mbX0, rowY, bw, bh, "").render(canvas, clientFont(), mbHover);
+            new VanillaButton(mbX0, rowY, bw, bh, "").render(canvas, clientFont(),
+                    mbHover || editingRegionId != null);
             UiIcons.drawMove(canvas, mbX0 + (bw - 12) / 2, rowY + (bh - 12) / 2, 12, UiTheme.TEXT_ON_BUTTON);
-            if (mbHover) drawHoverTip("Move group (then click map)");
+            if (mbHover) drawHoverTip("Move group");
             mbX = mbX0; this.mbY = rowY; mbW = bw; mbH = bh;
             int bx = mbX0 - gap - bw;
             rbX = bx; rbY = rowY; rbW = bw; rbH = bh;
@@ -3269,6 +3333,14 @@ public class MapScreen extends Screen {
                     return true;
                 }
             }
+            // Search clear ✕ (creative-inventory pattern): clears + unfocuses.
+            if (!searchFilter.isEmpty() && searchClearX >= 0
+                    && mouseX >= searchClearX && mouseX < searchClearX + searchClearW
+                    && mouseY >= searchClearY && mouseY < searchClearY + searchClearH) {
+                searchFilter = "";
+                searchFocused = false;
+                return true;
+            }
             // Search box: click to focus (typing handled in keyPressed via keycode).
             // Bounds come from last frame's render — exact at every uiScale.
             if (searchBoxX >= 0 && mouseX >= searchBoxX && mouseX < searchBoxX + searchBoxW
@@ -3283,8 +3355,7 @@ public class MapScreen extends Screen {
                         // "Place new area" mode: the next map click chooses the
                         // center (instead of silently using the current pan center,
                         // which users rarely notice). Esc cancels; scope still gates.
-                        placingNewArea = true;
-                        flash("Click the map to place the new area");
+                        placingNewArea = true; // ghost disc at cursor = the affordance
                         Log.d("[WorldMap][mouse] placement armed for new area");
                         return true;
                     }
