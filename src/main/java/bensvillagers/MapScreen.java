@@ -68,6 +68,11 @@ public class MapScreen extends Screen {
 
     // View state (camera model: matches HTML)
     private double centerX = 0, centerZ = 0;
+    /** Lowest zoom: at this scale the lens diameter (2*lensR px) spans at most
+     *  ~380 blocks — every pixel inside the glass has terrain (user requirement
+     *  2026-12-15: telescope always 100% terrain-filled; lower zooms ran out
+     *  of rendered cells near the rim). */
+    private static final double MIN_ZOOM = 0.5;
     private double zoom = 1.4; // HTML default zoom
     private boolean initialized = false;
     private int selectedPoiIndex = -1;
@@ -429,6 +434,21 @@ public class MapScreen extends Screen {
         // gray background on the edges.
         // Village scope first: terrain overlays and sidebar both filter by it.
         refreshVillageScope(BensVillagersMod.CLIENT_DATA);
+        // Map-pane frame: same parchment family as the sidebar panel, aligned
+        // to the same top/bottom rows (uiTop/uiBottom == sidebar rows by design).
+        {
+            int fx = mapLeft - Math.round(3 * uiScale), fy = mapTop - Math.round(3 * uiScale);
+            int fw = (mapRight - mapLeft) + Math.round(6 * uiScale), fh = (mapBottom - mapTop) + Math.round(6 * uiScale);
+            canvas.fill(fx, fy, fx + fw, fy + fh, UiTheme.panelFillSolid());
+            canvas.outline(fx, fy, fx + fw, fy + fh, UiTheme.panelBorder());
+            canvas.outline(fx + 1, fy + 1, fx + fw - 1, fy + fh - 1, UiTheme.panelBorderDark());
+            // Corner rivets.
+            int rv = Math.max(2, Math.round(3 * uiScale));
+            drawFilledCircle(canvas, fx + 4, fy + 4, rv, UiTheme.PANEL_BORDER_DARK);
+            drawFilledCircle(canvas, fx + fw - 5, fy + 4, rv, UiTheme.PANEL_BORDER_DARK);
+            drawFilledCircle(canvas, fx + 4, fy + fh - 5, rv, UiTheme.PANEL_BORDER_DARK);
+            drawFilledCircle(canvas, fx + fw - 5, fy + fh - 5, rv, UiTheme.PANEL_BORDER_DARK);
+        }
         canvas.fill(mapLeft, mapTop, mapRight, mapBottom, 0xFF17120E); // telescope barrel darkness
         renderTerrain(canvas, mapLeft, mapTop, mapRight, mapBottom, wx, wz, scale, client);
 
@@ -739,6 +759,26 @@ public class MapScreen extends Screen {
                     }
                     sx0 = Math.max(sx0, mapLeft); sz0 = Math.max(sz0, mapTop);
                     sx1 = Math.min(sx1, mapRight); sz1 = Math.min(sz1, mapBottom);
+                    // Chord-clip to the lens: at this row's vertical center, the
+                    // glass spans [lensCx-half, lensCx+half]; clip the cell run
+                    // so terrain fills the glass edge-to-edge (the old center
+                    // test left gray slivers at the rim).
+                    {
+                        int rowCy = (sz0 + sz1) / 2;
+                        double dyv = rowCy - lensCy;
+                        double half = Math.sqrt(Math.max(0.0, (double) lensR * lensR - dyv * dyv));
+                        int lx2 = (int) Math.floor(lensCx - half), rx2 = (int) Math.ceil(lensCx + half);
+                        int csx0 = Math.max(sx0, lx2), csx1 = Math.min(sx1, rx2);
+                        if (csx1 <= csx0) {
+                            if (inRun) {
+                                terrainRun(runSx0, runSz0, runSx1, runSz1, runColor);
+                                rectsRendered++;
+                                inRun = false;
+                            }
+                            continue;
+                        }
+                        sx0 = csx0; sx1 = csx1;
+                    }
                     if (!inRun || color.intValue() != runColor || sx0 != runSx1 || sz0 != runSz0 || sz1 != runSz1) {
                         if (inRun) {
                             terrainRun(runSx0, runSz0, runSx1, runSz1, runColor);
@@ -1440,6 +1480,18 @@ public class MapScreen extends Screen {
      *  the shapes into the terrain texture; when the texture path is unavailable it is
      *  the real canvas (drawn per-frame). When {@code text} is true the labels are
      *  drawn per-frame (text can't be baked without the font atlas). */
+    /** Telescope containment (user 2026-12-15): true when the point (with margin)
+     *  lies inside the circular lens. Map elements must not render outside the
+     *  glass — a telescope shows only what is in the field of view. */
+    static boolean insideLens(int mapLeft, int mapTop, int mapRight, int mapBottom,
+                                      int x, int y, int margin) {
+        int cx = (mapLeft + mapRight) / 2, cy = (mapTop + mapBottom) / 2;
+        int r = Math.min(mapRight - mapLeft, mapBottom - mapTop) / 2 - 6 - margin;
+        if (r < 0) return false;
+        double dx = x - cx, dy = y - cy;
+        return dx * dx + dy * dy <= (double) r * r;
+    }
+
     private void drawMapOverlays(MapCanvas canvas, ClientMapData data, List<RegionView> regionsView,
                                  ToDoubleFunction<Double> wx, ToDoubleFunction<Double> wz,
                                  double scale, int mapLeft, int mapTop, int mapRight, int mapBottom,
@@ -1463,7 +1515,9 @@ public class MapScreen extends Screen {
             if (scopeVil != null) {
                 int tx = apply(wx, scopeVil.cx()), ty = apply(wz, scopeVil.cz());
                 int tr = Math.max(4, (int) Math.round(scopeVil.radius() * scale));
-                drawFilledCircle(canvas, tx, ty, tr, 0x14EAD9B8);
+                if (insideLens(mapLeft, mapTop, mapRight, mapBottom, tx, ty, tr)) {
+                    drawFilledCircle(canvas, tx, ty, tr, 0x14EAD9B8);
+                }
                 // Dashed boundary: short arc segments with gaps.
                 int segs = 48;
                 for (int i = 0; i < segs; i += 2) {
@@ -1473,6 +1527,7 @@ public class MapScreen extends Screen {
                         double a = a0 + (a1 - a0) * st / steps;
                         int dxp = tx + (int) Math.round(Math.cos(a) * tr);
                         int dyp = ty + (int) Math.round(Math.sin(a) * tr);
+                        if (!insideLens(mapLeft, mapTop, mapRight, mapBottom, dxp, dyp, 2)) continue;
                         canvas.fill(dxp - 1, dyp - 1, dxp + 2, dyp + 2, 0xD9C9A86A);
                     }
                 }
@@ -1484,6 +1539,8 @@ public class MapScreen extends Screen {
                 if (!poiInScope(link.a()) || !poiInScope(link.b())) continue;
                 int ax = apply(wx, link.a().x()), ay = apply(wz, link.a().z());
                 int bx = apply(wx, link.b().x()), by = apply(wz, link.b().z());
+                if (!insideLens(mapLeft, mapTop, mapRight, mapBottom, ax, ay, 2)
+                        || !insideLens(mapLeft, mapTop, mapRight, mapBottom, bx, by, 2)) continue;
                 if (Math.min(ax, bx) < mapLeft - 50 || Math.max(ax, bx) > mapRight + 50) continue;
                 if (Math.min(ay, by) < mapTop - 50 || Math.max(ay, by) > mapBottom + 50) continue;
                 int color = link.dist() <= 32 ? 0xFF7CFC5A : 0xFFffd447;
@@ -1499,7 +1556,7 @@ public class MapScreen extends Screen {
                     if (!m.type().startsWith("bell")) continue;
                     int sx = apply(wx, m.x()), sy = apply(wz, m.z());
                     int r = (int) (48 * scale);
-                    if (sx < -r - 20 || sx > mapRight + r + 20 || sy < -r - 20 || sy > mapBottom + r + 20) continue;
+                    if (!insideLens(mapLeft, mapTop, mapRight, mapBottom, sx, sy, r)) continue;
                     drawRing(canvas, sx, sy, r, 0xD0FFD447);
                 }
             }
@@ -1517,7 +1574,7 @@ public class MapScreen extends Screen {
             for (RegionView cl : regionsView) {
                 for (MapPayload.PoiRecord m : cl.members) {
                     int sx = apply(wx, m.x()), sy = apply(wz, m.z());
-                    if (sx < mapLeft - 20 || sx > mapRight + 20 || sy < mapTop - 20 || sy > mapBottom + 20) continue;
+                    if (!insideLens(mapLeft, mapTop, mapRight, mapBottom, sx, sy, 4)) continue;
                     int dotR = 3;
                     if (geometry) {
                         int mcol = poiColor(m);
@@ -1550,7 +1607,7 @@ public class MapScreen extends Screen {
         if (!villageAgg && !focusMode && zoom <= ZOOM_LABELS && text && ModSettings.get().groupLabels()) {
             for (RegionView cl : regionsView) {
                 int sx = apply(wx, cl.region().centerX()), sy = apply(wz, cl.region().centerZ());
-                if (sx < mapLeft - 80 || sx > mapRight + 80 || sy < mapTop - 80 || sy > mapBottom + 80) continue;
+                if (!insideLens(mapLeft, mapTop, mapRight, mapBottom, sx, sy, 12)) continue;
                 String label = data.regionName(cl.region().id(), cl.region().name());
                 if (label == null || label.isEmpty()) continue;
                 Font gf = clientFont();
@@ -1583,7 +1640,7 @@ public class MapScreen extends Screen {
                 if (scope.hasVillage()
                         && !villagersToShow(data).contains(v)) continue;
                 int sx = apply(wx, v.x()), sy = apply(wz, v.z());
-                if (sx < mapLeft - 10 || sx > mapRight + 10 || sy < mapTop - 10 || sy > mapBottom + 10) continue;
+                if (!insideLens(mapLeft, mapTop, mapRight, mapBottom, sx, sy, 4)) continue;
                 boolean isMax = v == maxVil;
                 boolean isSelected = vi == selV;
                 int vcolor = villagerColor(isSelected, isMax);
@@ -1674,14 +1731,18 @@ public class MapScreen extends Screen {
             if (selP >= 0 && selP < data.uniquePois.size()) {
                 var p = data.uniquePois.get(selP);
                 int sx = apply(wx, p.x()), sy = apply(wz, p.z());
-                drawRing(canvas, sx, sy, 6, 0xFFFFFFFF);
-                drawRing(canvas, sx, sy, pulse, 0x88FFFFFF);
+                if (insideLens(mapLeft, mapTop, mapRight, mapBottom, sx, sy, pulse)) {
+                    drawRing(canvas, sx, sy, 6, 0xFFFFFFFF);
+                    drawRing(canvas, sx, sy, pulse, 0x88FFFFFF);
+                }
             }
             if (selV >= 0 && selV < data.villagers.size()) {
                 var v = data.villagers.get(selV);
                 int sx = apply(wx, v.x()), sy = apply(wz, v.z());
-                drawRing(canvas, sx, sy, 6, 0xFFFFFF00);
-                drawRing(canvas, sx, sy, pulse, 0x88FFFF00);
+                if (insideLens(mapLeft, mapTop, mapRight, mapBottom, sx, sy, pulse)) {
+                    drawRing(canvas, sx, sy, 6, 0xFFFFFF00);
+                    drawRing(canvas, sx, sy, pulse, 0x88FFFF00);
+                }
             }
         }
 
@@ -1715,7 +1776,7 @@ public class MapScreen extends Screen {
         for (int vi = 0; vi < data.villages.size(); vi++) {
             ClientMapData.Village v = data.villages.get(vi);
             int sx = apply(wx, v.cx()), sy = apply(wz, v.cz());
-            if (sx < mapLeft - 60 || sx > mapRight + 60 || sy < mapTop - 60 || sy > mapBottom + 60) continue;
+            if (!insideLens(mapLeft, mapTop, mapRight, mapBottom, sx, sy, 10)) continue;
             int r = 2;
             if (geometry) {
                 int col = villageColor(v.beds(), v.jobs(), v.bells());
@@ -2483,7 +2544,7 @@ public class MapScreen extends Screen {
                 && mouseY >= uiTop && mouseY < uiBottom) {
             double delta = scrollY > 0 ? 1.15 : (1.0 / 1.15);
             double oldZoom = zoom;
-            zoom = Math.max(0.25, Math.min(12.0, zoom * delta));
+            zoom = Math.max(MIN_ZOOM, Math.min(12.0, zoom * delta));
             int cx = uiCx;
             int cy = uiCy;
             double beforeX = centerX + (mouseX - cx) / oldZoom;

@@ -59,4 +59,18 @@ class ServerMapGathererTest {
         org.junit.jupiter.api.Assertions.assertFalse(MapScreen.matchesSearch(null, "x"));
         org.junit.jupiter.api.Assertions.assertTrue(MapScreen.matchesSearch(null, ""));
     }
+
+    @Test
+    void lensContainmentIsCircularWithMargin() {
+        // Telescope rule (2026-12-15): elements render only inside the glass.
+        // Panel 100..620 x 50..450 -> center (360,250), lensR = 400/2-6 = 194.
+        assertTrue(MapScreen.insideLens(100, 50, 620, 450, 360, 250, 0));
+        assertTrue(MapScreen.insideLens(100, 50, 620, 450, 360 + 190, 250, 0));
+        assertFalse(MapScreen.insideLens(100, 50, 620, 450, 360 + 200, 250, 0));
+        // Corner of the panel rect is OUTSIDE the circle even though inside the rect.
+        assertFalse(MapScreen.insideLens(100, 50, 620, 450, 610, 60, 0));
+        // Margin shrinks the usable radius (ring must fit entirely).
+        assertFalse(MapScreen.insideLens(100, 50, 620, 450, 360 + 190, 250, 10));
+        assertTrue(MapScreen.insideLens(100, 50, 620, 450, 360 + 180, 250, 10));
+    }
 }

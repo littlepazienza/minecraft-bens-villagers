@@ -499,3 +499,12 @@ client-local names file.
   de-conflicted from buttons (short hints, tighter lines); scale bar lifts
   above the dock while a selection is open. Icons are procedural rect-drawn
   glyphs in vanilla style — NOT Minecraft assets (documented honestly).
+- **Telescope integrity (2026-12-15, user):** the lens is now honest —
+  (1) terrain chord-clipped per row so glass is 100% terrain edge-to-edge
+  (old center-test left rim slivers); (2) MIN_ZOOM 0.25→0.5 so the lens
+  diameter is always coverable by rendered cells (lower zooms ran out);
+  (3) ALL map elements lens-gated via `insideLens` (links need both ends,
+  bell rings must fit whole, dots/labels/dashes/selection rings clipped) —
+  nothing renders outside the glass; (4) map pane gets the parchment
+  frame + corner rivets matching the sidebar panel, top/bottom aligned by
+  shared uiTop/uiBottom. 96 tests (lens geometry unit-tested).
