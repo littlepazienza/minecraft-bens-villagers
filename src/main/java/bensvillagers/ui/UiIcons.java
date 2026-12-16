@@ -50,4 +50,36 @@ public final class UiIcons {
             c.fill(hx, hy, hx + 3 * u, hy + 2 * u + 1, color);
         }
     }
+
+    /** Pencil (rename): diagonal body + tip + eraser cap. */
+    public static void drawPencil(MapCanvas c, int x, int y, int size, int color) {
+        int u = Math.max(1, size / 8);
+        for (int i = 0; i < 4; i++) {
+            int bx = x + 1 + i * 2 * u, by = y + size - 2 - 3 * u - i * 2 * u;
+            c.fill(bx, by, bx + 3 * u, by + 3 * u + 1, color);
+        }
+        c.fill(x + size - 3 * u - 1, y + 1, x + size - 1, y + 1 + 2 * u, color); // eraser
+    }
+
+    /** Move (recenter): center block with four direction ticks. */
+    public static void drawMove(MapCanvas c, int x, int y, int size, int color) {
+        int cx = x + size / 2, cy = y + size / 2, u = Math.max(1, size / 8);
+        c.fill(cx - u, cy - u, cx + u + 1, cy + u + 1, color);
+        c.fill(cx - 1, y, cx + 2, cy - u, color);
+        c.fill(cx - 1, cy + u + 1, cx + 2, y + size, color);
+        c.fill(x, cy - 1, cx - u, cy + 2, color);
+        c.fill(cx + u + 1, cy - 1, x + size, cy + 2, color);
+    }
+
+    /** Close/delete X: two diagonals plotted as stepped rects. */
+    public static void drawClose(MapCanvas c, int x, int y, int size, int color) {
+        int u = Math.max(1, size / 8);
+        int steps = Math.max(3, size / (2 * u));
+        for (int i = 0; i < steps; i++) {
+            int px = x + i * (size - u) / steps, py = y + i * (size - u) / steps;
+            c.fill(px, py, px + 2 * u, py + 2 * u, color);
+            int px2 = x + size - u - i * (size - u) / steps;
+            c.fill(px2, py, px2 + 2 * u, py + 2 * u, color);
+        }
+    }
 }

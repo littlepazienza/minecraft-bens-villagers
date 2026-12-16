@@ -326,6 +326,7 @@ public class MapScreen extends Screen {
 
     /** Full render, decoupled from Minecraft's concrete GuiGraphicsExtractor so it can run headlessly. */
     private void render(MapCanvas canvas, int width, int height, float tickDelta) {
+        this.canvas2 = canvas;
         Minecraft client = Minecraft.getInstance();
         labelRects.clear(); // reset per-frame label occupancy for overlap avoidance
         double px = client.player.getX();
@@ -378,7 +379,10 @@ public class MapScreen extends Screen {
         uiSidebarBottom = winTop + Math.round(SIDEBAR_H * uiScale);
         // Window frame geometry for the frame render below.
         winX = winLeft; winY = winTop; winWpx = winW; winHpx = winH;
-        sidebarTextScale = Math.max(0.7f, uiScale * sidebarFontScale) * ModSettings.get().textScaleFactor();
+        // Vanilla rule: glyphs NEVER scale with layout. sidebarTextScale is
+        // only the player's Large Text preference (1.0 or 1.3); boxes measure
+        // text with this same factor so nothing overflows at any GUI scale.
+        sidebarTextScale = ModSettings.get().textScaleFactor();
         // Map panel bounds (scaled).
         int mapLeft = uiLeft;
         int mapTop = uiTop;
@@ -1301,7 +1305,7 @@ public class MapScreen extends Screen {
         // (consolidated 2026-12-14 per user: one village card, one place).
 
         // ---- Tabs ----
-        int tabH = Math.max(8, Math.round(14 * uiScale));
+        int tabH = Math.max(11, Math.round(14 * uiScale));
         int tabGap = Math.max(2, Math.round(4 * uiScale));
         int tabW = (sidebarW - 12 - tabGap) / 2;
         String[] tabLabels = {"Areas", "Villagers"};
@@ -1317,7 +1321,7 @@ public class MapScreen extends Screen {
         sy += tabH + tabGap + Math.max(2, Math.round(6 * uiScale));
 
         // ---- Search ----
-        int searchH = Math.max(8, Math.round(14 * uiScale));
+        int searchH = Math.max(11, Math.round(14 * uiScale));
         int searchOff = Math.max(2, Math.round(4 * uiScale));
         boolean searchHover = hoverMouseX >= sidebarX + 6 && hoverMouseX < sidebarX + 6 + sidebarW - 12
                 && hoverMouseY >= sy && hoverMouseY < sy + searchH;
@@ -1432,7 +1436,7 @@ public class MapScreen extends Screen {
         // Legend toggle chip (same affordance as Settings): click to hide/show.
         {
             String lt2 = ModSettings.get().legend() ? "hide" : "show";
-            int lw3 = clientFont().width(lt2);
+            int lw3 = textW(lt2);
             legendBtnW = lw3 + Math.round(10 * uiScale);
             legendBtnH = Math.max(9, Math.round(12 * uiScale));
             legendBtnX = sidebarX + sidebarW - legendBtnW - 4;
@@ -1485,6 +1489,11 @@ public class MapScreen extends Screen {
     // Sidebar text multiplier on top of uiScale — keeps entries compact on small windows.
     private static final float sidebarFontScale = 1.0f; // vanilla text size; only the largeText setting scales above 1
 
+    /** Scaled text width — the ONLY way widths are measured for layout. */
+    private static int textW(String s) {
+        return Math.round(clientFont().width(s) * sidebarTextScale);
+    }
+
     private static void sidebarText(MapCanvas canvas, String text, int x, int y, int color, boolean shadow) {
         canvas.textScaled(clientFont(), text, x, y, color, shadow, sidebarTextScale);
     }
@@ -1522,7 +1531,7 @@ public class MapScreen extends Screen {
         int sy = syStart;
         // Row heights scale with uiScale so the same number of entries fit regardless
         // of display size (the sidebar box itself is scaled by uiScale).
-        int btnH = Math.max(8, Math.round(14 * uiScale));
+        int btnH = Math.max(11, Math.round(14 * uiScale));
         int btnGap = Math.max(1, Math.round(2 * uiScale));
         int textOff1 = Math.max(2, Math.round(4 * uiScale));
         int textOff2 = Math.max(6, Math.round(11 * uiScale));
@@ -1568,7 +1577,7 @@ public class MapScreen extends Screen {
             String name = data.regionName(ckey, c.region().name());
             if (name == null || name.isEmpty()) name = "Group " + (ci + 1);
             String meta = " · " + c.size() + " POI · " + c.beds() + "b " + c.jobs() + "j " + c.bells() + "bell";
-            int w = Math.min(btnMaxW, 6 + clientFont().width(name + meta) + 6);
+            int w = Math.min(btnMaxW, 6 + textW(name + meta) + 6);
             int bx = sidebarX + 6;
             int by = sy;
             boolean hover = hoveredButton == ci;
@@ -1604,7 +1613,7 @@ public class MapScreen extends Screen {
                                     List<MapPayload.VillagerRecord> villagersToShow) {
         int sy = syStart;
         // Card height scales with uiScale so the same number of entries fit on any display.
-        int cardH = Math.max(14, Math.round(26 * uiScale));
+        int cardH = Math.max(20, Math.round(26 * uiScale));
         int cardGap = Math.max(2, Math.round(4 * uiScale));
         int textOff1 = Math.max(2, Math.round(5 * uiScale));
         int textOff2 = Math.max(8, Math.round(15 * uiScale));
@@ -1623,7 +1632,7 @@ public class MapScreen extends Screen {
             String name = data.villagerName(v);
             if (name == null || name.isEmpty()) name = v.profession();
             name = name.substring(0, Math.min(14, name.length()));
-            int lineW = clientFont().width(name) + 4;
+            int lineW = textW(name) + 4;
             // Villagers always have a HOME memory in MC, so bedX() is never null — check
             // for an actual claimed BED/JOB POI instead so "no bed"/"no jobsite" shows correctly.
             boolean hasBed = villagerHasClaimedPoi(data, v, "bed");
@@ -1637,7 +1646,7 @@ public class MapScreen extends Screen {
             // the full card width — keeps the box close to the text size.
             String text1 = name + " (L" + v.level() + ")";
             String text2 = bedStr + " " + jobStr;
-            int contentW = Math.max(clientFont().width(text1), clientFont().width(text2)) + 10;
+            int contentW = Math.max(textW(text1), textW(text2)) + 10;
             int hoverW = Math.min(cardW, contentW);
             boolean hover = !selected && hoverMouseX >= bx && hoverMouseX < bx + hoverW
                     && hoverMouseY >= by && hoverMouseY < by + cardH;
@@ -2152,8 +2161,8 @@ public class MapScreen extends Screen {
     // ---- Selection popup: center-bottom, above the zoom/x,y pane ----
     // Neutral gray theme (no yellow) so it stands apart from map details.
     /** Popup dimensions (base pixels, scaled by uiScale at render time). */
-    private static final int POPUP_W = 288, POPUP_H = 52; // GUI px dock (window+sidebar span)
-    private static final int POPUP_BTN_W = 52, POPUP_BTN_H = 20; // vanilla button height
+    private static final int POPUP_W = 288, POPUP_H = 60; // GUI px dock (window+sidebar span)
+    private static final int POPUP_BTN_W = 24, POPUP_BTN_H = 20; // icon buttons (tooltips name them)
 
     /** Screen-space rect of the popup this frame (center-bottom, above the bottom pane). */
     /** Dock width: preferred 360*scale, never wider than the map panel minus margins. */
@@ -2180,8 +2189,20 @@ public class MapScreen extends Screen {
     }
     private int popupBtnX() { return popupX() + Math.round(POPUP_W * uiScale) - Math.round(POPUP_BTN_W * uiScale) - Math.round(8 * uiScale); }
     private int popupBtnY() { return popupY() + Math.round(8 * uiScale); }
-    private int popupBtnW() { return Math.round(POPUP_BTN_W * uiScale); }
+    private int popupBtnW() { return Math.max(18, Math.round(POPUP_BTN_W * uiScale)); }
     private int popupBtnH() { return Math.round(POPUP_BTN_H * uiScale); }
+
+    /** Small parchment tooltip chip at the cursor (icon-button labels). */
+    private void drawHoverTip(String text) {
+        int tw = textW(text);
+        int tx = Math.min(hoverMouseX + 10, screenW - tw - 12);
+        int ty = Math.max(2, hoverMouseY - 18);
+        canvas2.fill(tx - 4, ty - 3, tx + tw + 6, ty + 11, 0xE8EAD9B8);
+        canvas2.outline(tx - 4, ty - 3, tx + tw + 6, ty + 11, UiTheme.PANEL_BORDER);
+        canvas2.text(clientFont(), text, tx, ty, UiTheme.TEXT_ON_PANEL, false);
+    }
+
+    private MapCanvas canvas2;
 
     /** Map furniture (redesign): village nameplate + compass top-left, scale bar
      *  bottom-left. Axis labels hug the bottom/left INSIDE edges, so furniture
@@ -2201,7 +2222,7 @@ public class MapScreen extends Screen {
                     : "settling village identity…";
             if (namingMode && namingTargetKind == 1 && settled && namingVillageId == cur.id()) vname = nameBuffer;
             int editW = settled ? Math.max(26, Math.round(40 * uiScale)) : 0;
-            int tw = Math.max(clientFont().width(vname), clientFont().width(sub));
+            int tw = Math.max(textW(vname), textW(sub));
             int pw = tw + Math.round(28 * uiScale) + editW + Math.round(14 * uiScale);
             int ph = Math.round(30 * uiScale);
             int px = mapLeft + pad, py = mapTop + pad;
@@ -2221,7 +2242,9 @@ public class MapScreen extends Screen {
                 int ey = py + (ph - eh) / 2;
                 boolean veHover = hoverMouseX >= ex && hoverMouseX < ex + editW
                         && hoverMouseY >= ey && hoverMouseY < ey + eh;
-                new VanillaButton(ex, ey, editW, eh, "Edit").render(canvas, clientFont(), veHover);
+                new VanillaButton(ex, ey, editW, eh, "").render(canvas, clientFont(), veHover);
+                UiIcons.drawPencil(canvas, ex + (editW - 12) / 2, ey + (eh - 12) / 2, 12, UiTheme.TEXT_ON_BUTTON);
+                if (veHover) drawHoverTip("Rename village");
                 veX = ex; veY = ey; veW = editW; veH = eh;
                 veVillageIdx = data.villages.indexOf(cur);
                 vilEditVisible = true;
@@ -2453,7 +2476,9 @@ public class MapScreen extends Screen {
             rbX = bx; rbY = by; rbW = bw; rbH = bh; // store for hit-test / hover
             boolean rbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
                     && hoverMouseY >= by && hoverMouseY < by + bh;
-            new VanillaButton(bx, by, bw, bh, "Rename").render(canvas, clientFont(), rbHover);
+            new VanillaButton(bx, by, bw, bh, "").render(canvas, clientFont(), rbHover);
+            UiIcons.drawPencil(canvas, bx + (bw - 12) / 2, by + (bh - 12) / 2, 12, UiTheme.TEXT_ON_BUTTON);
+            if (rbHover) drawHoverTip("Rename villager");
             renameBtnVisible = true; renameBtnKind = 2; renameBtnIndex = selectedVillagerIndex;
         } else if (selectedRegionIndex >= 0) {
             RegionView c = regionsView.get(selectedRegionIndex);
@@ -2475,19 +2500,25 @@ public class MapScreen extends Screen {
             int dbX0 = rightEdge - bw;
             boolean dbHover = hoverMouseX >= dbX0 && hoverMouseX < dbX0 + bw
                     && hoverMouseY >= rowY && hoverMouseY < rowY + bh;
-            new VanillaButton(dbX0, rowY, bw, bh, deleteArmed ? "Sure?" : "Delete", true)
+            new VanillaButton(dbX0, rowY, bw, bh, deleteArmed ? "Sure?" : "", true)
                     .render(canvas, clientFont(), dbHover);
+            if (!deleteArmed) UiIcons.drawClose(canvas, dbX0 + (bw - 12) / 2, rowY + (bh - 12) / 2, 12, 0xFFFFE8E0);
+            if (dbHover) drawHoverTip(deleteArmed ? "Click again to delete group" : "Delete group");
             dbX = dbX0; this.dbY = rowY; dbW = bw; dbH = bh;
             int mbX0 = dbX0 - gap - bw;
             boolean mbHover = hoverMouseX >= mbX0 && hoverMouseX < mbX0 + bw
                     && hoverMouseY >= rowY && hoverMouseY < rowY + bh;
-            new VanillaButton(mbX0, rowY, bw, bh, "Move").render(canvas, clientFont(), mbHover);
+            new VanillaButton(mbX0, rowY, bw, bh, "").render(canvas, clientFont(), mbHover);
+            UiIcons.drawMove(canvas, mbX0 + (bw - 12) / 2, rowY + (bh - 12) / 2, 12, UiTheme.TEXT_ON_BUTTON);
+            if (mbHover) drawHoverTip("Move group (then click map)");
             mbX = mbX0; this.mbY = rowY; mbW = bw; mbH = bh;
             int bx = mbX0 - gap - bw;
             rbX = bx; rbY = rowY; rbW = bw; rbH = bh;
             boolean rbHover = hoverMouseX >= bx && hoverMouseX < bx + bw
                     && hoverMouseY >= rowY && hoverMouseY < rowY + bh;
-            new VanillaButton(bx, rowY, bw, bh, "Rename").render(canvas, clientFont(), rbHover);
+            new VanillaButton(bx, rowY, bw, bh, "").render(canvas, clientFont(), rbHover);
+            UiIcons.drawPencil(canvas, bx + (bw - 12) / 2, rowY + (bh - 12) / 2, 12, UiTheme.TEXT_ON_BUTTON);
+            if (rbHover) drawHoverTip("Rename group");
             renameBtnVisible = true; renameBtnKind = 3; renameBtnIndex = selectedRegionIndex;
         } else if (selectedPoiIndex >= 0) {
             MapPayload.PoiRecord p = data.uniquePois.get(selectedPoiIndex);
