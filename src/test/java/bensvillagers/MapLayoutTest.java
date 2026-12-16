@@ -173,9 +173,9 @@ class MapLayoutTest {
         assertRect(a.lens(), 783, 464, 162, 152);
         assertRect(a.sidebar(), 967, 457, 177, 166);
         assertEquals(368, a.spanW());
-        assertEquals(288, MapLayout.dockWidth(a));
-        assertEquals(816, MapLayout.dockX(a)); // 776 + (368-288)/2
-        assertEquals(557, MapLayout.dockY(a)); // 457+166-60-6
+        assertEquals(232, MapLayout.dockWidth(a)); // slimmed dock (was 288)
+        assertEquals(844, MapLayout.dockX(a)); // 776 + (368-232)/2
+        assertEquals(577, MapLayout.dockY(a)); // 457+166-40-6
         // 640x360 (720p GUI2-ish): composite 368 centered in 640x360.
         MapLayout.Computed b = MapLayout.compute(640, 360, true);
         assertRect(b.window(), 136, 97, 176, 166);

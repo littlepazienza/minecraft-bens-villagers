@@ -27,16 +27,16 @@ class SidebarLayoutTest {
     @Test
     void fullSizeSidebarMatchesVanilla166() {
         SidebarLayout.Computed c = at(1.0f, 166, true);
-        assertEquals(16, c.brandH());
+        assertEquals(13, c.brandH()); // slimmed brand band (was 16)
         assertEquals(14, c.tabH());
         assertEquals(14, c.searchH());
         assertEquals(8, c.legendLineH());
-        assertEquals(3, c.legendVisibleLines());
-        // listTop = brand16 + tab14 + gap4 + 6 + search14 + 8 + 4
-        assertEquals(66, c.listTop());
-        assertTrue(c.listHeight() >= 30, "usable list at full size: " + c.listHeight());
+        assertEquals(2, c.legendVisibleLines()); // yields one line to the list (adaptive)
+        // listTop = brand13 + tab14 + gap4 + 3 + search14 + 4
+        assertEquals(52, c.listTop());
+        assertTrue(c.listHeight() >= 52, "4+ rows at full size (density pass): " + c.listHeight());
         assertTrue(c.statusVisible(), "status fits at full size");
-        assertEquals(166 - c.legendTitleH() - 3 * c.legendLineH() - 6, c.legendTop(),
+        assertEquals(166 - c.legendTitleH() - 2 * c.legendLineH() - 6, c.legendTop(),
                 "legend pinned to panel bottom");
         // Blocks stack without overlap: list -> status -> legend.
         assertTrue(c.listTop() + c.listHeight() <= c.legendTop(), "list above legend");
@@ -93,8 +93,8 @@ class SidebarLayoutTest {
         SidebarLayout.Computed shown = SidebarLayout.compute(177, h, 1.0f, h, MEASURE, true, "hide", false);
         SidebarLayout.Computed hidden = SidebarLayout.compute(177, h, 1.0f, h, MEASURE, false, "show", false);
         assertEquals(0, hidden.legendVisibleLines());
-        assertTrue(hidden.listHeight() > shown.listHeight(),
-                "hiding legend gives the list room: shown=" + shown.listHeight()
+        assertTrue(hidden.listHeight() >= shown.listHeight(),
+                "hiding legend never shrinks the list: shown=" + shown.listHeight()
                         + " hidden=" + hidden.listHeight());
         assertTrue(hidden.legendTop() > shown.legendTop(),
                 "hidden legend reserves only its title row");

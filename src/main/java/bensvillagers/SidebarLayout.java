@@ -59,9 +59,17 @@ public final class SidebarLayout {
     public static Computed compute(int sidebarWpx, int sidebarHpx, float uiScale, int shortScreenHpx,
                                    TextMeasure measure, boolean legendShown,
                                    String legendToggleLabel, boolean deadEndLine) {
-        int brandH = Math.max(8, Math.round(16 * uiScale));
-        int settingsBtnW = Math.max(18, Math.round(22 * uiScale));
-        int settingsBtnH = Math.max(10, Math.round(14 * uiScale));
+        return compute(sidebarWpx, sidebarHpx, uiScale, shortScreenHpx, measure,
+                legendShown, legendToggleLabel, deadEndLine, 13);
+    }
+
+    /** As above, with the caller's list row pitch (row height + gap, GUI px). */
+    public static Computed compute(int sidebarWpx, int sidebarHpx, float uiScale, int shortScreenHpx,
+                                   TextMeasure measure, boolean legendShown,
+                                   String legendToggleLabel, boolean deadEndLine, int rowPitchPx) {
+        int brandH = Math.max(11, Math.round(13 * uiScale));
+        int settingsBtnW = Math.max(16, Math.round(18 * uiScale));
+        int settingsBtnH = Math.max(11, Math.round(13 * uiScale));
 
         int tabH = Math.max(11, Math.round(14 * uiScale));
         int tabGap = Math.max(2, Math.round(4 * uiScale));
@@ -72,9 +80,14 @@ public final class SidebarLayout {
         int legendTitleH = Math.max(8, Math.round(10 * uiScale));
         int legendVisibleLines = legendShown ? Math.min(LEGEND_ENTRIES, 3) : 0;
         int legendTotal = legendTitleH + legendVisibleLines * legendLineH + Math.round(6 * uiScale);
+        // Adaptive legend reserve (2026-12-15 density pass): enlarge the
+        // list until it can show 5 rows; the legend yields lines 3->1,
+        // then collapses to its title chip (entries scroll on hover).
+        // Computed after listTop below via legendTotalA; placeholder here.
+        int legendTotalA = legendTotal;
 
         int statusLineH = Math.max(6, Math.round(8 * uiScale));
-        int chipH = Math.max(10, Math.round(14 * uiScale));
+        int chipH = Math.max(10, Math.round(12 * uiScale));
         // TRUE drawn height (title line + chip row + pad [+ dead-ends line]).
         // The pre-extraction code reserved 20px but drew 42px, so the status
         // block's own visibility guard silently suppressed it at 166px.
@@ -82,11 +95,26 @@ public final class SidebarLayout {
                 + (deadEndLine ? statusLineH : 0);
 
         int effectiveH = Math.min(sidebarHpx, shortScreenHpx);
-        int legendTop = effectiveH - legendTotal;
-        int listTop = brandH + tabH + tabGap + Math.max(2, Math.round(6 * uiScale))
-                + searchH + 8 + 4;
+        int listTop = brandH + tabH + tabGap + Math.max(1, Math.round(3 * uiScale))
+                + searchH + Math.max(3, Math.round(4 * uiScale));
+        int wantList = Math.max(4 * rowPitchPx, Math.round(30 * uiScale));
+        // Adaptive: keep shrinking the legend reserve until the list fits
+        // wantList rows (or the legend is down to its title row).
+        while (legendVisibleLines > 1
+                && listTop + wantList + statusTotal + Math.round(4 * uiScale)
+                        > effectiveH - legendTotalA) {
+            legendVisibleLines--;
+            legendTotalA = legendTitleH + legendVisibleLines * legendLineH + Math.round(6 * uiScale);
+        }
+        if (legendShown && legendVisibleLines <= 1
+                && listTop + wantList + statusTotal + Math.round(4 * uiScale)
+                        > effectiveH - legendTotalA) {
+            legendVisibleLines = 0; // title chip only; entries via hover/scroll
+            legendTotalA = legendTitleH + Math.round(6 * uiScale);
+        }
+        int legendTop = effectiveH - legendTotalA;
         int listBottom = Math.max(listTop + Math.round(30 * uiScale),
-                legendTop - statusTotal - Math.round(8 * uiScale));
+                legendTop - statusTotal - Math.round(4 * uiScale));
         // Hard clamp: the list can never run into the legend zone, even on
         // absurdly short viewports where the old max() pushed it past.
         listBottom = Math.min(listBottom, legendTop);

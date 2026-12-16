@@ -187,3 +187,29 @@ Still text by design (not instructions): outcome flashes ("Area created" —
 feedback, not guidance), hover tooltips naming things (vanilla pattern),
 the opt-in Hints setting (default OFF), settings labels. If a future
 feature needs explaining in a sentence, find the affordance instead.
+
+## 15. Slim chrome / density pass (2026-12-15)
+
+User feedback: buttons bulky at every GUI scale, delete reused the close
+glyph, dock ~half the screen, nameplate ~a quarter, list showed ~3
+entries. Fixes, with the honest math: at vanilla glyph size a 166px
+window yields ~57px of list after chrome, so density comes from
+single-line rows + chrome reclaim, not smaller text and not extra
+screens (vanilla has none either — the recipe book scrolls).
+
+- **SlimIconButton**: 18px slot-style tiles (14px floor, hitPad +3),
+  glyph ~70% fill, active = accent underline. Replaces 24x20 icon
+  VanillaButtons in dock/nameplate; gear is a bare cog; sidebar toggle
+  is a bare chevron tab.
+- **Trash glyph** distinct from close X (delete destroys, close dismisses).
+- **Dock** 288x60 -> 232x40, single text line, inline meta.
+- **Nameplate** two lines -> one line (name + muted counts, slim pencil).
+- **Rows**: villagers two-line 26px cards -> single-line ~15px
+  (name + inline meta, ellipsized); areas 14px rows. SidebarLayout
+  reclaims: 13px brand band, title-less one-line status, adaptive
+  legend (3->2->1 lines, floors at 1 so entries stay reachable).
+  Full-size window now shows 4+ entries (was ~3 with two-line cards).
+- **Terrain smear bug**: cached terrain rects are screen-space; a
+  sidebar toggle slid the lens but nothing forced a rebuild, so the
+  bake smeared terrain outside the telescope. `terrainGeometryChanged`
+  predicate joins the refresh decision (regression-tested).

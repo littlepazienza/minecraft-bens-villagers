@@ -27,9 +27,14 @@ public final class MapLayout {
     public static final int GAP = 15;        // window -> sidebar gap (GUI px)
     public static final int CONTENT_INSET = 7; // window padding around the lens
 
-    /** Selection dock design size (GUI px), clamped to the composite span. */
-    public static final int DOCK_W = 288;
-    public static final int DOCK_H = 60;
+    /**
+     * Selection dock design size (GUI px), clamped to the composite span.
+     * Slimmed 288x60 -> 232x40 (2026-12-15): the old dock covered ~half
+     * the GUI screen height; content is now a single text line + a row
+     * of slim 18px icon buttons, so 40px tall suffices.
+     */
+    public static final int DOCK_W = 232;
+    public static final int DOCK_H = 40;
 
     private MapLayout() {
     }

@@ -71,7 +71,29 @@ public final class UiIcons {
         c.fill(cx + u + 1, cy - 1, x + size, cy + 2, color);
     }
 
-    /** Close/delete X: two diagonals plotted as stepped rects. */
+    /**
+     * Trash/delete: lid bar + handle, tapered bin with vertical ribs.
+     * Distinct from {@link #drawClose} — delete destroys data, close
+     * dismisses chrome; reusing one glyph for both read as a bug.
+     */
+    public static void drawTrash(MapCanvas c, int x, int y, int size, int color) {
+        int u = Math.max(1, size / 10);
+        c.fill(x + 1, y + size / 5, x + size - 1, y + size / 5 + 2 * u, color);       // lid
+        c.fill(x + size / 2 - 2 * u, y, x + size / 2 + 2 * u, y + size / 5, color);   // handle
+        int top = y + size / 5 + 3 * u, bot = y + size;
+        int inset = Math.max(1, size / 8);
+        int bw = Math.max(1, size - 2 * inset);
+        // Open rib bin (rim + 3 bars + bottom): reads as a trash can at
+        // 12px without a solid block, and works in any single ink color.
+        c.fill(x + inset, bot - u, x + inset + bw, bot, color);                      // bottom
+        for (int i = 0; i < 3; i++) {
+            int rx = x + inset + i * (bw - u) / 2;
+            c.fill(rx, top, rx + u, bot - u, color);                                 // rib bars
+        }
+        c.fill(x + inset + bw - u, top, x + inset + bw, bot - u, color);             // right wall
+    }
+
+    /** Close (dismiss chrome): two diagonals plotted as stepped rects. */
     public static void drawClose(MapCanvas c, int x, int y, int size, int color) {
         int u = Math.max(1, size / 8);
         int steps = Math.max(3, size / (2 * u));
