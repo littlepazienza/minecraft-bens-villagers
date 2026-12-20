@@ -38,7 +38,8 @@ class TerrainRenderTest {
         HeadlessCanvas canvas = new HeadlessCanvas(64, 64);
         for (int cz = 0; cz < 64 / cellSz; cz++) {
             for (int cx = 0; cx < 64 / cellSz; cx++) {
-                Integer color = MapScreen.readCellColor(world, cx, cz, cellSz);
+                Integer color = TerrainMap.readTopBlockColor(world,
+                        cx * cellSz + cellSz / 2, cz * cellSz + cellSz / 2);
                 if (color == null) color = 0xFF333333;
                 canvas.fill(cx * cellSz, cz * cellSz, (cx + 1) * cellSz, (cz + 1) * cellSz, color);
             }

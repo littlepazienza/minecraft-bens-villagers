@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketSender;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -19,6 +20,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.storage.LevelResource;
 
 /**
  * Server side of the Bens Villagers mod.
@@ -75,6 +77,14 @@ public class BensVillagersServer implements ModInitializer {
         } catch (Throwable t) {
             Log.d("[WorldMap] creative tab registration skipped: " + t);
         }
+
+        // In singleplayer this object outlives the world, so nothing may carry over to the next one.
+        ServerLifecycleEvents.SERVER_STARTED.register(this::ensureNames);
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            names = null;
+            biomeNameCache.clear();
+            openMapPlayers.clear();
+        });
 
         ServerPlayConnectionEvents.JOIN.register(
                 (ServerGamePacketListenerImpl handler, PacketSender sender, MinecraftServer server) -> {
@@ -204,6 +214,10 @@ public class BensVillagersServer implements ModInitializer {
                 switch (payload.kind()) {
                     case 5 -> ok = names.removeRegion(payload.id()); // delete a group/area
                     default -> { // 1-4 rename/recenter/resize/full-edit, 6 add/create
+                        if (existing == null && payload.kind() != 6) {
+                            ok = false; // someone else deleted it meanwhile; don't bring it back
+                            break;
+                        }
                         RegionRecord updated = new RegionRecord(
                                 payload.id(),
                                 payload.name() == null || payload.name().isEmpty()
@@ -261,7 +275,8 @@ public class BensVillagersServer implements ModInitializer {
 
     private void ensureNames(MinecraftServer server) {
         if (names == null) {
-            names = new VillageStore(server.getServerDirectory().resolve("worldmap_names.properties"));
+            names = VillageStore.forWorld(server.getWorldPath(LevelResource.ROOT).normalize(),
+                    server.getServerDirectory(), server.overworld().getGameTime() == 0);
         }
     }
 

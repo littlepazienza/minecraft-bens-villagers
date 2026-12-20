@@ -157,7 +157,7 @@ public class ServerMapGatherer {
         // Regions are durable, UUID-keyed groupings maintained by the server.
         // Each POI is assigned to the nearest region center within range; POIs
         // farther than REGION_ASSIGN_RANGE from every region spawn a new region
-        // with a fresh UUID. Regions are never auto-removed or auto-moved — only
+        // with a fresh UUID, except where a player deleted or moved one away. Regions are never auto-removed or auto-moved — only
         // edited by a user (rename / recenter / resize) — so group identity is
         // stable across POI churn and server restarts.
         List<RegionRecord> regions = new ArrayList<>(names.allRegions());
@@ -172,7 +172,7 @@ public class ServerMapGatherer {
                     nearest = reg;
                 }
             }
-            if (nearest == null) {
+            if (nearest == null && !names.isCleared(p.x(), p.z(), REGION_ASSIGN_RANGE)) {
                 UUID id = UUID.randomUUID();
                 RegionRecord reg = new RegionRecord(
                         id, RegionRecord.defaultName(nextAreaNum++), p.x(), p.z(),

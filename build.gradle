@@ -53,3 +53,21 @@ tasks.withType(Test).configureEach {
     useJUnitPlatform()
     failOnNoDiscoveredTests = false
 }
+
+// Dev client used by dev-client.py (never affects the shipped jar): opens in a small
+// window without taking focus, loads the copied test world, and accepts hot code swaps
+// from this computer only.
+if (project.hasProperty('hotswap')) {
+    loom {
+        runs {
+            client {
+                vmArgs '-Xmx3g', '-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:5005'
+                // Loom remaps dependencies to 'named'; 26.3 is unobfuscated so the loader assumes 'official'.
+                vmArg '-Dfabric.runtimeMappingNamespace=named'
+                programArgs '--username', 'DevTester', '--width', '1280', '--height', '720', '--quickPlaySingleplayer', 'UITest'
+                environmentVariable 'SDL_WINDOW_ACTIVATE_WHEN_SHOWN', '0'
+                environmentVariable 'SDL_WINDOW_ACTIVATE_WHEN_RAISED', '0'
+            }
+        }
+    }
+}

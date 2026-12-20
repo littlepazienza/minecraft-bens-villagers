@@ -21,6 +21,7 @@ import java.util.UUID;
  */
 public record RegionEditPayload(UUID id, int kind, String name, double centerX, double centerZ, double radius)
         implements CustomPacketPayload {
+    static final int RENAME = 1, MOVE = 2, DELETE = 5, CREATE = 6;
 
     public static final CustomPacketPayload.Type<RegionEditPayload> TYPE =
             new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(BensVillagersMod.MOD_ID, "region_edit"));

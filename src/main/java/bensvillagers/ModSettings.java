@@ -30,6 +30,7 @@ public final class ModSettings {
     private boolean largeText = false;
     private boolean legend = true;
     private boolean sidebarOpen = true;
+    private boolean panelOpen = false;
 
     private static final ModSettings INSTANCE = new ModSettings();
 
@@ -43,6 +44,8 @@ public final class ModSettings {
     public boolean largeText() { return largeText; }
     public boolean legend() { return legend; }
     public boolean sidebarOpen() { return sidebarOpen; }
+    /** Whether the Town Map window's side panel was left open. */
+    public boolean panelOpen() { return panelOpen; }
 
     /** Text-scale multiplier for sidebar/popup text (large-text accessibility). */
     public float textScaleFactor() { return largeText ? 1.3f : 1.0f; }
@@ -66,6 +69,7 @@ public final class ModSettings {
             case "largeText": largeText = !largeText; v = largeText; break;
             case "legend": legend = !legend; v = legend; break;
             case "sidebarOpen": sidebarOpen = !sidebarOpen; v = sidebarOpen; break;
+            case "panelOpen": panelOpen = !panelOpen; v = panelOpen; break;
             default: return false;
         }
         save();
@@ -81,6 +85,7 @@ public final class ModSettings {
             case "largeText" -> largeText;
             case "legend" -> legend;
             case "sidebarOpen" -> sidebarOpen;
+            case "panelOpen" -> panelOpen;
             default -> false;
         };
     }
@@ -102,6 +107,7 @@ public final class ModSettings {
         largeText = parseBool(props.getProperty("largeText"), largeText);
         legend = parseBool(props.getProperty("legend"), legend);
         sidebarOpen = parseBool(props.getProperty("sidebarOpen"), sidebarOpen);
+        panelOpen = parseBool(props.getProperty("panelOpen"), panelOpen);
         return true;
     }
 
@@ -117,6 +123,7 @@ public final class ModSettings {
             props.setProperty("largeText", Boolean.toString(largeText));
             props.setProperty("legend", Boolean.toString(legend));
             props.setProperty("sidebarOpen", Boolean.toString(sidebarOpen));
+            props.setProperty("panelOpen", Boolean.toString(panelOpen));
             try (OutputStream out = Files.newOutputStream(FILE)) {
                 props.store(out, "bens-villagers client settings (hand-editable)");
             }

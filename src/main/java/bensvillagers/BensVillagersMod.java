@@ -13,8 +13,8 @@ import net.minecraft.client.Minecraft;
  * (cursor visible, scroll to zoom, drag to pan, click to select a POI). The server
  * streams map data to the client over the custom MapPayload packet.
  *
- * <p>The M keybinding is intentionally NOT registered — the Town Map block
- * is the only way to open the map (town-building vision: map-for-sale via
+ * <p>The M key is a dev/test hotkey that opens the map at the player position; the Town Map block
+ * is the player-facing way to open it (town-building vision: map-for-sale via
  * villager profession). See the class javadoc.
  *
  * <p>Name edits are committed through {@link #sendPendingRename}, which keeps the
@@ -50,6 +50,10 @@ public class BensVillagersMod implements ClientModInitializer {
         // server simply ignores the unknown channel instead of us dying on
         // its legacy payloads — our decoder is tolerant either way).
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            CLIENT_DATA.reset();
+            NameSync.PENDING_NAMES.clear();
+            NameSync.PENDING_REGIONS.clear();
+            mapOpen = false;
             try {
                 sender.sendPacket(new ModHelloPayload(MapPayload.FORMAT_VERSION));
                 Log.event("[compat] sent hello formatVersion=" + MapPayload.FORMAT_VERSION);
@@ -78,29 +82,7 @@ public class BensVillagersMod implements ClientModInitializer {
             context.client().submit(() -> {
                 Log.event("[mapflow] client: OpenMapPayload received -> opening MapScreen at block "
                         + payload.blockX() + "," + payload.blockY() + "," + payload.blockZ());
-                // Anchor this map session to the clicked block: the current village is
-                // pinned to the village containing/nearest it and never changes with
-                // scrolling, panning, or payload rebuilds (requirement).
-                // Efficiency: re-clicking the SAME block keeps the latched,
-                // already-settled identity — instant reopen, no forced
-                // Loading. A different block (or first open) resets normally.
-                boolean sameBlock = CLIENT_DATA.hasOpenAnchor
-                        && CLIENT_DATA.openAnchorX == payload.blockX()
-                        && CLIENT_DATA.openAnchorZ == payload.blockZ();
-                CLIENT_DATA.openAnchorX = payload.blockX();
-                CLIENT_DATA.openAnchorZ = payload.blockZ();
-                CLIENT_DATA.hasOpenAnchor = true;
-                if (!sameBlock) {
-                    CLIENT_DATA.pinnedVillageUuid = null;
-                    CLIENT_DATA.pinnedRegionUuid = null;
-                    CLIENT_DATA.anchorLatched = false;
-                }
-                CLIENT_DATA.resetVillageIdentitySettle();
-                context.client().setScreenAndShow(new MapScreen());
-                BensVillagersMod.mapOpen = true;
-                // Tell the server this player wants map data streamed to them.
-                ClientPlayNetworking.send(new MapViewPayload(true));
-                Log.event("[mapflow] client: MapViewPayload(true) sent to server — map data requested");
+                openMapAt(context.client(), payload.blockX(), payload.blockZ());
             });
         });
 
@@ -146,6 +128,64 @@ public class BensVillagersMod implements ClientModInitializer {
                 Log.event("[region] ack id=" + payload.id() + " ok=" + payload.ok());
             });
         });
+
+        // Dev/test hotkey: M opens the map anchored at the player's position, so the UI
+        // can be inspected without walking to a Town Map block. Polled on client tick
+        // (edge-triggered) only while no screen is open, so it never fires mid-typing.
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            // Tracks the physical key even while a screen is open, so the press that
+            // closes the map cannot immediately reopen it.
+            boolean down = com.mojang.blaze3d.platform.InputConstants.isKeyDown(
+                    com.mojang.blaze3d.platform.InputConstants.KEY_M);
+            if (down && !mKeyWasDown && client.gui.screen() == null && client.player != null) {
+                Log.event("[mapflow] client: M hotkey -> opening MapScreen at player position");
+                openMapAt(client, client.player.getBlockX(), client.player.getBlockZ());
+            }
+            mKeyWasDown = down;
+            stopStreamingWhenClosed(client);
+            DevControl.tick(client);
+        });
+    }
+
+    private static boolean mKeyWasDown = false;
+
+    /** Once neither Town Map screen is open, tell the server to stop sending map data. */
+    private static void stopStreamingWhenClosed(Minecraft client) {
+        if (!mapOpen || client.gui.screen() instanceof TownMapScreen
+                || client.gui.screen() instanceof MapScreen) return;
+        mapOpen = false;
+        if (client.player == null || !ClientPlayNetworking.canSend(MapViewPayload.TYPE)) return;
+        ClientPlayNetworking.send(new MapViewPayload(false));
+        Log.event("[mapflow] client: MapViewPayload(false) sent to server, map closed");
+    }
+
+    /**
+     * Opens the map anchored at a block position. Used by the Town Map block
+     * ({@link OpenMapPayload}) and the M dev hotkey.
+     */
+    static void openMapAt(Minecraft client, int blockX, int blockZ) {
+        // Anchor this map session to the given block: the current village is
+        // pinned to the village containing/nearest it and never changes with
+        // scrolling, panning, or payload rebuilds (requirement).
+        // Efficiency: re-opening at the SAME block keeps the latched,
+        // already-settled identity — instant reopen, no forced Loading.
+        boolean sameBlock = CLIENT_DATA.hasOpenAnchor
+                && CLIENT_DATA.openAnchorX == blockX
+                && CLIENT_DATA.openAnchorZ == blockZ;
+        CLIENT_DATA.openAnchorX = blockX;
+        CLIENT_DATA.openAnchorZ = blockZ;
+        CLIENT_DATA.hasOpenAnchor = true;
+        if (!sameBlock) {
+            CLIENT_DATA.pinnedVillageUuid = null;
+            CLIENT_DATA.pinnedRegionUuid = null;
+            CLIENT_DATA.anchorLatched = false;
+        }
+        CLIENT_DATA.resetVillageIdentitySettle();
+        client.setScreenAndShow(new TownMapScreen(client.player));
+        mapOpen = true;
+        // Tell the server this player wants map data streamed to them.
+        ClientPlayNetworking.send(new MapViewPayload(true));
+        Log.event("[mapflow] client: MapViewPayload(true) sent to server — map data requested");
     }
 
     /**

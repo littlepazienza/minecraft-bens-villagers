@@ -12,13 +12,15 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * Server-side persistence of village / villager / region names and region
  * definitions.
  *
- * <p>Stored per-world in {@code worldmap_names.properties} next to the world save
+ * <p>Stored per-world in {@code worldmap_names.properties} inside the world's folder
  * as the single source of truth for named map entities:
  * <pre>
  *   village.&lt;id&gt;=...                          (legacy UI rename, keyed by computed int id)
@@ -26,6 +28,7 @@ import java.util.UUID;
  *                                                COMPUTED, never persisted — see below)
  *   villager.&lt;uuid&gt;=...
  *   region.&lt;uuid&gt;.name|cx|cz|radius=...
+ *   cleared.&lt;n&gt;=x,z                          (where a player deleted or moved away an area)
  * </pre>
  * The file is plain text and hand-editable: rename, move (cx/cz), or resize
  * (radius) a region/village by editing its lines, then restart (or reload) the
@@ -51,6 +54,10 @@ public class VillageStore {
     private final Map<UUID, String> villagerNames = new HashMap<>();
     /** Region id -> region definition (center + radius + name). */
     private final Map<UUID, RegionRecord> regions = new HashMap<>();
+    /** Centers players deleted or moved an area away from; none is made there automatically again. */
+    private final Set<Center> cleared = new LinkedHashSet<>();
+
+    private record Center(double x, double z) {}
     /**
      * Transient computed-village int id -> durable VillageRecord UUID, refreshed
      * by ServerMapGatherer on every build. Lets a UI rename update BOTH name
@@ -101,6 +108,37 @@ public class VillageStore {
     private boolean loaded = false;
     /** True when the file existed but could not be read: saves are refused. */
     private boolean loadFailed = false;
+
+    static final String FILE_NAME = "worldmap_names.properties";
+
+    /**
+     * The store for one world. Older builds kept a single file for all worlds in the game
+     * folder; a world that existed then starts with a copy of it, and the old file is left
+     * alone. A brand-new world starts empty.
+     */
+    static VillageStore forWorld(Path worldDir, Path gameDir, boolean newWorld) {
+        VillageStore store = new VillageStore(worldDir.resolve(FILE_NAME));
+        if (Files.exists(store.path) || Files.exists(store.backupPath())) return store;
+        VillageStore shared = new VillageStore(gameDir.resolve(FILE_NAME));
+        Path source = Files.isRegularFile(shared.path) ? shared.path : shared.backupPath();
+        Path tmp = store.path.resolveSibling(FILE_NAME + ".tmp-" + UUID.randomUUID());
+        try {
+            if (newWorld) {
+                // Having a file of its own keeps this world from copying the old one later.
+                Files.writeString(store.path, "# bens-villagers custom village/villager/group names (server)\n");
+            } else if (Files.isRegularFile(source)) {
+                Files.copy(source, tmp);
+                Files.move(tmp, store.path); // only a complete copy counts as done
+                Log.event("VillageStore -> copied names shared by all worlds from " + source + " to " + store.path);
+            }
+            return store;
+        } catch (IOException e) {
+            Log.eventError("VillageStore -> could not set up " + store.path, e);
+            try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
+            // Keep using the old file this time, so no names go missing; the next start tries again.
+            return newWorld ? store : shared;
+        }
+    }
 
     public VillageStore(Path path) {
         this.path = path;
@@ -381,17 +419,30 @@ public class VillageStore {
             Log.eventError("VillageStore.setRegion REJECTED invalid record: " + region, null);
             return false;
         }
+        RegionRecord old = regions.get(region.id());
+        if (old != null && (old.centerX() != region.centerX() || old.centerZ() != region.centerZ())) {
+            cleared.add(new Center(old.centerX(), old.centerZ()));
+        }
         regions.put(region.id(), new RegionRecord(region.id(),
                 sanitize(region.name()) == null ? "Area" : sanitize(region.name()),
                 region.centerX(), region.centerZ(), region.radius()));
         return save();
     }
 
-    /** Remove a region. Returns true if persisted. */
+    /** Remove a region. Returns true if it is gone, also when it already was (a repeated request). */
     public synchronized boolean removeRegion(UUID id) {
         load();
-        boolean had = regions.remove(id) != null;
-        return had && save();
+        RegionRecord old = regions.remove(id);
+        if (old == null) return true;
+        cleared.add(new Center(old.centerX(), old.centerZ()));
+        return save();
+    }
+
+    /** True where a player deleted or moved away an area within this many blocks. */
+    synchronized boolean isCleared(double x, double z, double range) {
+        load();
+        for (Center c : cleared) if (Math.hypot(x - c.x(), z - c.z()) <= range) return true;
+        return false;
     }
 
     /* ---------- persistence (single file owner) ---------- */
@@ -502,6 +553,12 @@ public class VillageStore {
                             default -> { /* unknown field: ignore line */ }
                         }
                     }
+                    else if (key.startsWith("cleared.")) {
+                        String[] xz = value.split(",");
+                        Double x = parseFinite(xz[0]), z = xz.length == 2 ? parseFinite(xz[1]) : null;
+                        if (x == null || z == null) skippedLines++;
+                        else cleared.add(new Center(x, z));
+                    }
                     // Unknown top-level keys are ignored (forward/backward compat).
                 } catch (IllegalArgumentException bad) {
                     skippedLines++;
@@ -611,6 +668,8 @@ public class VillageStore {
                     w.write("region." + id + ".radius=" + reg.radius() + "\n");
                     r++;
                 }
+                int n = 0;
+                for (Center c : cleared) w.write("cleared." + n++ + "=" + c.x() + "," + c.z() + "\n");
                 w.flush();
             }
             // Keep the previous good file as .bak, then atomically replace. A crash

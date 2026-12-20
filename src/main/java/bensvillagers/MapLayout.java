@@ -78,9 +78,10 @@ public final class MapLayout {
         int sidebarX = compositeX + winW + gapPx;
 
         Rect window = new Rect(windowX, winY, winW, winH);
-        // Tab strip: narrow vertical strip on the left edge of the window frame.
+        // Tab strip: narrow vertical strip sticking OUT from the LEFT EDGE of the
+        // right panel (book-tab / sticky-note style), not inside it.
         int tabStripWpx = sidebarOpen ? Math.round(TAB_STRIP_W * uiScale) : 0;
-        Rect tabStrip = new Rect(window.x, window.y, tabStripWpx, Math.round(PANEL_H * uiScale));
+        Rect tabStrip = new Rect(sidebarX - tabStripWpx, winY, tabStripWpx, Math.round(PANEL_H * uiScale));
         Rect sidebar = new Rect(sidebarX, winY, sidebarWpx, Math.round(PANEL_H * uiScale));
 
         int inset = Math.round(CONTENT_INSET * uiScale);

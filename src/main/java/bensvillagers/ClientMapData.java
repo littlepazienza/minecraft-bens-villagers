@@ -1,10 +1,5 @@
 package bensvillagers;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -14,7 +9,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import net.fabricmc.loader.api.FabricLoader;
 
 /**
  * Client-side cached copy of the world map data received from the server.
@@ -180,7 +174,6 @@ public class ClientMapData {
         }
     }
 
-    private boolean namesLoaded = false;
     // True once a full POI-structure build has been performed; after that, payloads that
     // only move villagers can take the cheap fast path.
     private boolean structureInitialized = false;
@@ -188,6 +181,21 @@ public class ClientMapData {
     public int totalBeds = 0;
     public int totalJobs = 0;
     public int totalBells = 0;
+
+    /** Forgets the previous world. Called on joining one; the server then sends all its names. */
+    void reset() {
+        clear();
+        structureInitialized = false;
+        villageNames.clear();
+        villagerNames.clear();
+        regionNames.clear();
+        villageRecordUuidById.clear();
+        hasOpenAnchor = false;
+        pinnedVillageUuid = null;
+        pinnedRegionUuid = null;
+        anchorLatched = false;
+        resetVillageIdentitySettle();
+    }
 
     public void clear() {
         villagers.clear();
@@ -229,6 +237,26 @@ public class ClientMapData {
         });
         incoming.forEach((id, name) -> {
             if (!NameSync.isPendingVillage(id)) villageNames.put(String.valueOf(id), name);
+        });
+    }
+
+    /** The server's areas, with this player's not yet confirmed edits on top. */
+    private void applyRegions(MapPayload payload) {
+        regionRecords.clear();
+        regionNames.clear();
+        payload.regionRecords().forEach((id, record) -> {
+            regionRecords.put(id, record);
+            regionNames.put(id, record.name());
+        });
+        NameSync.PENDING_REGIONS.forEach((id, pending) -> {
+            RegionEditPayload edit = pending.regionPayload();
+            if (edit.kind() == RegionEditPayload.DELETE) {
+                regionRecords.remove(id);
+                regionNames.remove(id);
+            } else {
+                regionRecords.put(id, new RegionRecord(id, edit.name(), edit.centerX(), edit.centerZ(), edit.radius()));
+                regionNames.put(id, edit.name());
+            }
         });
     }
 
@@ -282,10 +310,7 @@ public class ClientMapData {
             payload.villagerNames().forEach((uuid, name) -> {
                 if (!NameSync.isPendingVillager(uuid)) villagerNames.put(uuid, name);
             });
-            payload.regionRecords().forEach((id, record) -> {
-                if (!NameSync.isPendingRegion(id)) regionNames.put(id, record.name());
-            });
-            payload.regionRecords().forEach(regionRecords::put);
+            applyRegions(payload);
             payload.villageRecords().forEach((id, rec) -> villageRecords.put(id, rec));
             for (var vr : payload.villages()) {
                 if (vr.recordUuid() != null) villageRecordUuidById.put(vr.id(), vr.recordUuid());
@@ -347,10 +372,7 @@ public class ClientMapData {
         payload.villagerNames().forEach((uuid, name) -> {
             if (!NameSync.isPendingVillager(uuid)) villagerNames.put(uuid, name);
         });
-        payload.regionRecords().forEach((id, record) -> {
-            if (!NameSync.isPendingRegion(id)) regionNames.put(id, record.name());
-        });
-        payload.regionRecords().forEach(regionRecords::put);
+        applyRegions(payload);
         payload.villageRecords().forEach((id, rec) -> villageRecords.put(id, rec));
         updateVillageSettleState();
     }
@@ -432,8 +454,6 @@ public class ClientMapData {
 
         // ---- Assign villagers to villages ----
         assignVillagers();
-
-        if (!namesLoaded) { loadNames(); namesLoaded = true; }
 
         Log.d("[WorldMap][villages] numGroups=" + numGroups + " villages=" + villages.size()
                 + " pois=" + uniquePois.size()
@@ -672,76 +692,14 @@ public class ClientMapData {
         return v.profession() + " (L" + v.level() + ")";
     }
 
-    /** Persist custom names to a properties file in the fabric config dir. */
-    private Path namesPath() {
-        try {
-            return FabricLoader.getInstance().getConfigDir()
-                    .resolve("bens-villagers")
-                    .resolve("names.properties");
-        } catch (Throwable t) {
-            return null; // FabricLoader unavailable (e.g. unit tests) — names just won't persist
-        }
-    }
-
-    public void loadNames() {
-        Path path = namesPath();
-        if (path == null) return;
-        try {
-            if (!Files.isRegularFile(path)) return;
-            try (BufferedReader r = Files.newBufferedReader(path)) {
-                String line;
-                while ((line = r.readLine()) != null) {
-                    line = line.trim();
-                    if (line.isEmpty() || line.startsWith("#")) continue;
-                    int eq = line.indexOf('=');
-                    if (eq < 0) continue;
-                    String key = line.substring(0, eq);
-                    String value = line.substring(eq + 1);
-                    if (key.startsWith("village.")) villageNames.put(key.substring(8), value);
-                    else if (key.startsWith("villager.")) villagerNames.put(UUID.fromString(key.substring(9)), value);
-                    else if (key.startsWith("region.")) {
-                        // key = region.<uuid>.name | .cx | .cz | .radius
-                        String rest = key.substring(7);
-                        int dot = rest.indexOf('.');
-                        if (dot < 0) continue;
-                        String uuidStr = rest.substring(0, dot);
-                        String field = rest.substring(dot + 1);
-                        try {
-                            UUID id = UUID.fromString(uuidStr);
-                            if (field.equals("name")) regionNames.put(id, value);
-                        } catch (IllegalArgumentException ignored) {}
-                    }
-                }
-            }
-        } catch (IOException | IllegalArgumentException ignored) {
-            // Best-effort; names just default.
-        }
-    }
-
-    public void saveNames() {
-        Path path = namesPath();
-        if (path == null) return;
-        try {
-            Files.createDirectories(path.getParent());
-            try (BufferedWriter w = Files.newBufferedWriter(path)) {
-                w.write("# bens-villagers custom village/villager/cluster names\n");
-                for (var e : villageNames.entrySet()) w.write("village." + e.getKey() + "=" + e.getValue() + "\n");
-                for (var e : villagerNames.entrySet()) w.write("villager." + e.getKey() + "=" + e.getValue() + "\n");
-                for (var e : regionNames.entrySet()) w.write("region." + e.getKey() + ".name=" + e.getValue() + "\n");
-            }
-        } catch (IOException ignored) {}
-    }
-
     public void setVillageName(int id, String name) {
         if (name == null || name.isEmpty()) villageNames.remove(String.valueOf(id));
         else villageNames.put(String.valueOf(id), name);
-        saveNames();
     }
 
     public void setVillagerName(UUID uuid, String name) {
         if (name == null || name.isEmpty()) villagerNames.remove(uuid);
         else villagerNames.put(uuid, name);
-        saveNames();
     }
 
     /** Resolved display name for a region/group (client custom override, else server-default name). */
@@ -761,6 +719,5 @@ public class ClientMapData {
     public void setRegionName(UUID id, String name) {
         if (name == null || name.isEmpty()) regionNames.remove(id);
         else regionNames.put(id, name);
-        saveNames();
     }
 }
