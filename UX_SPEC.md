@@ -118,6 +118,10 @@ screen edge, and not hanging off the pane. Vanilla reference points:
 
 Exact pixels are [Q1].
 
+**Deed slots** (only at the block, not with M) [built 12-20 from `VILLAGE_STORIES.md`]: a book slot at
+(24,48) with a ghost book icon, the crafting table's arrow at (52,49), and a result slot at (86,48).
+A book and quill in gives a blank deed book, which only reads the registrar's record.
+
 **Interactions**
 
 - Side-panel button: toggles S2. Vanilla button click sound.
@@ -177,6 +181,8 @@ while the panel is open.
 
 - Click a tab: selects it and lists its entries.
 - Type in search: filters the current tab live. [U 12-14 23:21Z]
+- Click a villager with a book in the slot: writes their name in the deed book instead of opening the map. [built 12-20]
+- Villagers without a bed come first and use the red `slot_uncraftable` square. [built 12-20]
 - Click an entry: opens the map centered on it, with the spyglass sound [builder's choice; confirm].
 - Click the side-panel button again: closes the panel and re-centers the pane.
 - Open or closed is remembered for next time. [U 12-16 02:13Z]
@@ -220,14 +226,16 @@ the world here, so that has no visible effect. [D]
 - The lens is always 100% filled with terrain at every zoom and pan. No gray gaps.
   [U 12-16 01:18Z, 01:34Z, 01:42Z]
 - Nothing is drawn outside the lens. [U 12-16 01:18Z]
-- The view starts at, and panning is limited around, the **village center**, not the block.
-  [U 12-16 01:51Z]
+- The view starts at the **village center**, not the block. [U 12-16 01:51Z]
+- Panning reaches all the terrain the game has loaded around the player. If the village is larger than
+  the lens zoomed all the way out, panning still reaches its edges. [U 12-20]
 - The pan limit adapts to zoom: any part of the village visible zoomed out can be reached zoomed in.
   [U 12-16 01:48Z]
 - Terrain loads fully on the first open, including multiplayer. [U 12-16 01:47Z] Waiting shows a
   loading state [U 12-16 01:47Z, 01:50Z]; its look in the scope is [Q6].
 - Nearby villages appear only as a central dot and a name; their groups and POIs are hidden and
-  locked. [U 12-13 14:01Z, 14:13Z] The current village's group names do show. [U 12-14 23:21Z]
+  locked. [U 12-13 14:01Z, 14:13Z] The current village's group names do show [U 12-14 23:21Z],
+  except zoomed out, where it is only a dot and its name at every GUI scale. [U 12-20]
 - No edit buttons, rename box or selection popup with actions. [U 12-16 23:32Z]
 - No compass, block scale, zoom readout, coordinates or list. [U 12-19, Q5]
 - "New area" is the first row of the areas tab. It opens the map with a ring the size of an area;
@@ -336,7 +344,8 @@ interaction. Items that depend on an open question are left out on purpose.
 - [ ] **UX-S3-10** (play) At maximum zoom every part of the village can be reached.
 - [ ] **UX-S3-11** (play) In multiplayer, the first open loads fully without reopening.
 - [ ] **UX-S3-12** (shot) Nearby villages show only a dot and a name.
-- [ ] **UX-S3-13** (shot) The current village's group names are visible.
+- [ ] **UX-S3-13** (shot) The current village's group names are visible zoomed in, and only the village name
+  is visible zoomed all the way out.
 - [ ] **UX-S3-14** (play) Clicking on the map never opens an editing popup.
 - [ ] **UX-S3-15** (play) ESC returns to the default pane; a second ESC returns to the world.
 

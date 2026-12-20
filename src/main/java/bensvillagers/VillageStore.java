@@ -28,6 +28,9 @@ import java.util.UUID;
  *                                                COMPUTED, never persisted — see below)
  *   villager.&lt;uuid&gt;=...
  *   region.&lt;uuid&gt;.name|cx|cz|radius=...
+ *   deed.&lt;n&gt;=x,y,z,BED|JOB,villager-uuid or -,name
+ *   registrar.&lt;villager-uuid&gt;=x,y,z of their Town Map,name
+ *   resident.&lt;villager-uuid&gt;=x,y,z,marks,day last seen,name (see {@link Resident})
  *   cleared.&lt;n&gt;=x,z                          (where a player deleted or moved away an area)
  * </pre>
  * The file is plain text and hand-editable: rename, move (cx/cz), or resize
@@ -58,6 +61,10 @@ public class VillageStore {
     private final Set<Center> cleared = new LinkedHashSet<>();
 
     private record Center(double x, double z) {}
+    /** Beds and workstations kept for someone. At most one per place, and per villager and kind. */
+    private final List<Deed> deeds = new ArrayList<>();
+    private final List<Registrar> registrars = new ArrayList<>();
+    private final Map<UUID, Resident> residents = new HashMap<>();
     /**
      * Transient computed-village int id -> durable VillageRecord UUID, refreshed
      * by ServerMapGatherer on every build. Lets a UI rename update BOTH name
@@ -445,6 +452,100 @@ public class VillageStore {
         return false;
     }
 
+    /* ---------- deeds ---------- */
+
+    synchronized List<Deed> allDeeds() {
+        load();
+        return List.copyOf(deeds);
+    }
+
+    synchronized Deed deedAt(int x, int y, int z) {
+        load();
+        for (Deed d : deeds) if (d.isAt(x, y, z)) return d;
+        return null;
+    }
+
+    synchronized Deed deedOf(UUID owner, Deed.Kind kind) {
+        load();
+        for (Deed d : deeds) if (d.kind() == kind && owner.equals(d.owner())) return d;
+        return null;
+    }
+
+    /** Adds a deed in place of any at the same spot and of {@code replaced} (may be null). True if persisted. */
+    synchronized boolean setDeed(Deed deed, Deed replaced) {
+        load();
+        List<Deed> before = List.copyOf(deeds);
+        deeds.removeIf(d -> d.equals(replaced) || d.isAt(deed.x(), deed.y(), deed.z()));
+        deeds.add(deed);
+        return saveDeedsOr(before);
+    }
+
+    synchronized boolean removeDeed(Deed deed) {
+        load();
+        List<Deed> before = List.copyOf(deeds);
+        return deeds.remove(deed) && saveDeedsOr(before);
+    }
+
+    /** On a failed save nothing changes, so the game and the file agree. */
+    private boolean saveDeedsOr(List<Deed> before) {
+        if (save()) return true;
+        deeds.clear();
+        deeds.addAll(before);
+        return false;
+    }
+
+    /* ---------- registrars ---------- */
+
+    synchronized List<Registrar> allRegistrars() {
+        load();
+        return List.copyOf(registrars);
+    }
+
+    /** Adds a registrar in place of an older entry for them or for their Town Map. */
+    synchronized void setRegistrar(Registrar registrar) {
+        load();
+        if (registrars.contains(registrar)) return;
+        registrars.removeIf(r -> r.villager().equals(registrar.villager())
+                || r.isAt(registrar.x(), registrar.y(), registrar.z()));
+        registrars.add(registrar);
+        save();
+        Log.event("REGISTRAR " + registrar.name() + " at " + registrar.write());
+    }
+
+    synchronized boolean removeRegistrar(UUID villager) {
+        load();
+        if (!registrars.removeIf(r -> r.villager().equals(villager))) return false;
+        save();
+        return true;
+    }
+
+    /* ---------- residents: kept in memory, as they change all the time ---------- */
+
+    synchronized List<Resident> allResidents() {
+        load();
+        return List.copyOf(residents.values());
+    }
+
+    synchronized Resident resident(UUID id) {
+        load();
+        return residents.get(id);
+    }
+
+    synchronized void putResident(Resident resident) {
+        load();
+        residents.put(resident.id(), resident);
+    }
+
+    synchronized void removeResident(UUID id) {
+        load();
+        residents.remove(id);
+    }
+
+    synchronized void saveResidents() {
+        load();
+        save();
+    }
+
     /* ---------- persistence (single file owner) ---------- */
 
     private Path backupPath() {
@@ -559,6 +660,14 @@ public class VillageStore {
                         if (x == null || z == null) skippedLines++;
                         else cleared.add(new Center(x, z));
                     }
+                    else if (key.startsWith("deed.")) deeds.add(Deed.parse(value));
+                    else if (key.startsWith("registrar.")) {
+                        registrars.add(Registrar.parse(UUID.fromString(key.substring(10)), value));
+                    }
+                    else if (key.startsWith("resident.")) {
+                        UUID id = UUID.fromString(key.substring(9));
+                        residents.put(id, Resident.parse(id, value));
+                    }
                     // Unknown top-level keys are ignored (forward/backward compat).
                 } catch (IllegalArgumentException bad) {
                     skippedLines++;
@@ -670,6 +779,14 @@ public class VillageStore {
                 }
                 int n = 0;
                 for (Center c : cleared) w.write("cleared." + n++ + "=" + c.x() + "," + c.z() + "\n");
+                n = 0;
+                for (Deed d : deeds) w.write("deed." + n++ + "=" + sanitize(d.write()) + "\n");
+                for (Registrar g : registrars) {
+                    w.write("registrar." + g.villager() + "=" + sanitize(g.write()) + "\n");
+                }
+                for (Resident resident : residents.values()) {
+                    w.write("resident." + resident.id() + "=" + sanitize(resident.write()) + "\n");
+                }
                 w.flush();
             }
             // Keep the previous good file as .bak, then atomically replace. A crash

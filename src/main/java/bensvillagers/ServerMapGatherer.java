@@ -92,7 +92,11 @@ public class ServerMapGatherer {
         world.getEntities(EntityTypeTest.forClass(Villager.class), e -> true, villagers);
 
         List<MapPayload.VillagerRecord> records = new ArrayList<>();
+        Map<UUID, String> nameTags = new HashMap<>();
         for (Villager villager : villagers) {
+            if (villager.getCustomName() != null) {
+                nameTags.put(villager.getUUID(), villager.getCustomName().getString());
+            }
             VillagerData vd = villager.getVillagerData();
             Brain<Villager> brain = villager.getBrain();
 
@@ -187,23 +191,18 @@ public class ServerMapGatherer {
 
         // ---- Server-computed villages + names ----
         List<VillageComputer.Village> vills = VillageComputer.compute(pois, records, /*claimedOnly=*/ true);
-        Map<Integer, String> villageNames = new HashMap<>();
         Map<UUID, String> villagerNames = new HashMap<>();
         Map<UUID, Integer> villagerVillage = new HashMap<>();
         List<MapPayload.VillageRecord> villageRecords = new ArrayList<>();
         for (var v : vills) {
-            String custom = names.villageName(v.id());
             // Biome default name is computed once per village id (the cache lives on
             // the server) instead of re-reading world biomes every sync.
             String defaultName = biomeNameCache.computeIfAbsent(v.id(), k -> biomeDefaultName(v.cx(), v.cz()));
-            // Only CUSTOM names go in the int-keyed map. Biome defaults already travel
-            // in VillageRecord.defaultName; shipping them here too polluted the client's
-            // persistent names file with default names masquerading as user renames.
-            if (custom != null && !custom.isEmpty()) villageNames.put(v.id(), custom);
             // VillageRecord summary is BUILT AFTER lineage resolution (below),
             // which assigns the authoritative record UUID per computed village.
             for (var vil : v.villagers()) {
                 String vn = names.villagerName(vil.uuid());
+                if (vn == null) vn = nameTags.get(vil.uuid());
                 villagerNames.put(vil.uuid(), vn == null ? vil.profession() + " (L" + vil.level() + ")" : vn);
                 villagerVillage.put(vil.uuid(), v.id());
             }
@@ -229,10 +228,56 @@ public class ServerMapGatherer {
         // Geometry is only the bootstrap fallback (first sighting after a
         // restart, or a genuinely new village area) — and a NEW durable record
         // is only created for a village with NO lineage at all.
+        List<VillageRecord> resolvedRecords = resolveVillages(vills, villageSetSettled(vills));
+        // Ship durable + transient-fragment records so clients resolve identity
+        // the same way the server does (fragments carry the parent name).
+        Map<UUID, VillageRecord> villageRecordMap = new HashMap<>();
+        for (var rec : names.allVillagesAndFragments()) {
+            villageRecordMap.put(rec.id(), rec);
+        }
+
+        // Build per-village summaries NOW, with the authoritative record UUID
+        // from lineage resolution (clients must not re-derive identity geometrically).
+        for (int i = 0; i < vills.size(); i++) {
+            var v = vills.get(i);
+            String defaultName = biomeNameCache.computeIfAbsent(v.id(), k -> biomeDefaultName(v.cx(), v.cz()));
+            villageRecords.add(new MapPayload.VillageRecord(
+                    v.id(), v.cx(), v.cz(), v.radius(), v.beds(), v.jobs(), v.bells(),
+                    v.pois().size(), v.villagers().size(), defaultName, resolvedRecords.get(i).id()));
+        }
+
+        return new MapPayload(records, pois, villageRecords, customNames(vills, resolvedRecords), villagerNames, villagerVillage,
+                Map.<String, String>of(), regionRecords, villageRecordMap);
+    }
+
+    /**
+     * Names players gave, by computed id; biome defaults travel in VillageRecord.defaultName instead.
+     * An id only stands for a village's position, so a name stored under it may have been given to
+     * another village that was once centered there. The matched record's name is the right one,
+     * unless that is still an automatic name waiting to be replaced.
+     */
+    Map<Integer, String> customNames(List<VillageComputer.Village> vills, List<VillageRecord> records) {
+        Map<Integer, String> out = new HashMap<>();
+        for (int i = 0; i < vills.size(); i++) {
+            String stored = names.villageName(vills.get(i).id());
+            if (stored == null || stored.isEmpty()) continue;
+            VillageRecord record = records.get(i);
+            boolean waiting = !names.isTransientVillage(record.id()) && isAutoVillageName(record.name());
+            out.put(vills.get(i).id(), waiting ? stored : record.name());
+        }
+        return out;
+    }
+
+    /**
+     * Matches every computed village to its record, handling splits and merges as described in
+     * {@link #buildPayload}. Returns the records in the order of the villages.
+     *
+     * @param settled whether the set of villages has been stable; until then nothing is saved or deleted
+     */
+    List<VillageRecord> resolveVillages(List<VillageComputer.Village> vills, boolean settled) {
         List<VillageRecord> storedVillages = new ArrayList<>(names.allVillages());
         List<VillageRecord> matchSnapshot = new ArrayList<>(names.allVillagesAndFragments());
         int nextVillageNum = storedVillages.size() + 1;
-        boolean settled = villageSetSettled(vills);
 
         // Pass 1: resolve each computed village to a record UUID.
         // votes: computed village index -> (record UUID -> POI votes)
@@ -504,26 +549,7 @@ public class ServerMapGatherer {
             // Link computed id -> durable record so UI renames update both stores.
             names.linkComputedVillage(vil.id(), nearest.id());
         }
-
-        // Ship durable + transient-fragment records so clients resolve identity
-        // the same way the server does (fragments carry the parent name).
-        Map<UUID, VillageRecord> villageRecordMap = new HashMap<>();
-        for (var rec : names.allVillagesAndFragments()) {
-            villageRecordMap.put(rec.id(), rec);
-        }
-
-        // Build per-village summaries NOW, with the authoritative record UUID
-        // from lineage resolution (clients must not re-derive identity geometrically).
-        for (int i = 0; i < vills.size(); i++) {
-            var v = vills.get(i);
-            String defaultName = biomeNameCache.computeIfAbsent(v.id(), k -> biomeDefaultName(v.cx(), v.cz()));
-            villageRecords.add(new MapPayload.VillageRecord(
-                    v.id(), v.cx(), v.cz(), v.radius(), v.beds(), v.jobs(), v.bells(),
-                    v.pois().size(), v.villagers().size(), defaultName, resolvedRecords.get(i).id()));
-        }
-
-        return new MapPayload(records, pois, villageRecords, villageNames, villagerNames, villagerVillage,
-                Map.<String, String>of(), regionRecords, villageRecordMap);
+        return resolvedRecords;
     }
 
     /**

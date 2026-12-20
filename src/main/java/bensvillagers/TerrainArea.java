@@ -1,42 +1,45 @@
 package bensvillagers;
 
-/** A rectangle of blocks; max edges are exclusive. */
-record TerrainArea(int minX, int minZ, int maxX, int maxZ) {
+/**
+ * The round piece of the world the map can show. The game loads chunks in a circle around the
+ * player, so a circle reaches further than any square that fits in it.
+ *
+ * @param widest most blocks from the middle of the lens to its side when zoomed all the way out
+ */
+record TerrainArea(double centerX, double centerZ, double radius, double widest) {
     /** Whether a chunk can be shown. */
     interface ChunkTest {
         boolean test(int chunkX, int chunkZ);
     }
 
-    int width() {
-        return maxX - minX;
-    }
-
-    int height() {
-        return maxZ - minZ;
-    }
-
     /**
-     * The area around a chunk where every chunk is available: grows one row of chunks at a
-     * time on each side for as long as the new row has no gaps. Null if the chunk itself isn't.
+     * The largest circle around a chunk's middle without a missing chunk in it, or null if that
+     * chunk itself is missing.
+     *
+     * @param maxChunks chunks further away than this on either axis count as missing
+     * @param needed how far from the middle the village reaches. If the lens can't show that much
+     *               at once, zooming out stops early enough to still pan there.
      */
-    static TerrainArea around(int chunkX, int chunkZ, int maxChunks, ChunkTest available) {
+    static TerrainArea around(int chunkX, int chunkZ, int maxChunks, double needed, ChunkTest available) {
         if (!available.test(chunkX, chunkZ)) return null;
-        int x0 = chunkX, x1 = chunkX, z0 = chunkZ, z1 = chunkZ;
-        boolean grew = true;
-        while (grew) {
-            grew = false;
-            if (x0 > chunkX - maxChunks && all(x0 - 1, x0 - 1, z0, z1, available)) { x0--; grew = true; }
-            if (x1 < chunkX + maxChunks - 1 && all(x1 + 1, x1 + 1, z0, z1, available)) { x1++; grew = true; }
-            if (z0 > chunkZ - maxChunks && all(x0, x1, z0 - 1, z0 - 1, available)) { z0--; grew = true; }
-            if (z1 < chunkZ + maxChunks - 1 && all(x0, x1, z1 + 1, z1 + 1, available)) { z1++; grew = true; }
+        double radius = Double.MAX_VALUE;
+        for (int dx = -maxChunks - 1; dx <= maxChunks + 1; dx++) {
+            for (int dz = -maxChunks - 1; dz <= maxChunks + 1; dz++) {
+                boolean inReach = Math.abs(dx) <= maxChunks && Math.abs(dz) <= maxChunks;
+                if (inReach && available.test(chunkX + dx, chunkZ + dz)) continue;
+                radius = Math.min(radius, Math.hypot(toNearSide(dx), toNearSide(dz)));
+            }
         }
-        return new TerrainArea(x0 * 16, z0 * 16, (x1 + 1) * 16, (z1 + 1) * 16);
+        // The lens is square: half as wide as this, its corners touch the circle.
+        double widest = radius / Math.sqrt(2);
+        if (needed > widest) {
+            widest = Math.max(radius / 2, Math.sqrt(Math.max(0, radius * radius - needed * needed)));
+        }
+        return new TerrainArea(chunkX * 16 + 8, chunkZ * 16 + 8, radius, widest);
     }
 
-    private static boolean all(int x0, int x1, int z0, int z1, ChunkTest available) {
-        for (int x = x0; x <= x1; x++) {
-            for (int z = z0; z <= z1; z++) if (!available.test(x, z)) return false;
-        }
-        return true;
+    /** Blocks from the middle of a chunk to the near side of one this many chunks away. */
+    private static int toNearSide(int chunks) {
+        return chunks == 0 ? 0 : Math.abs(chunks) * 16 - 8;
     }
 }

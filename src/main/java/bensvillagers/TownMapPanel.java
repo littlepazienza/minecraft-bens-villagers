@@ -32,7 +32,11 @@ import net.minecraft.world.item.crafting.RecipeBookCategory;
  */
 final class TownMapPanel {
     /** One thing the list can show. */
-    record Entry(UUID id, Kind kind, String name) {}
+    record Entry(UUID id, Kind kind, String name, boolean homeless) {
+        Entry(UUID id, Kind kind, String name) {
+            this(id, kind, name, false);
+        }
+    }
 
     enum Kind { AREA, VILLAGER, NEW_AREA }
 
@@ -41,6 +45,8 @@ final class TownMapPanel {
 
     private static final Identifier BOOK = Identifier.withDefaultNamespace("textures/gui/recipe_book.png");
     private static final Identifier SQUARE = Identifier.withDefaultNamespace("recipe_book/slot_craftable");
+    /** The red square of a recipe you lack the items for: a villager without a bed. */
+    private static final Identifier RED_SQUARE = Identifier.withDefaultNamespace("recipe_book/slot_uncraftable");
     private static final WidgetSprites FORWARD = new WidgetSprites(
             Identifier.withDefaultNamespace("recipe_book/page_forward"),
             Identifier.withDefaultNamespace("recipe_book/page_forward_highlighted"));
@@ -195,7 +201,7 @@ final class TownMapPanel {
 
         @Override
         protected void extractWidgetRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float partialTick) {
-            ctx.blitSprite(RenderPipelines.GUI_TEXTURED, SQUARE, getX(), getY(), height, height);
+            ctx.blitSprite(RenderPipelines.GUI_TEXTURED, entry.homeless() ? RED_SQUARE : SQUARE, getX(), getY(), height, height);
             if (entry.kind() == Kind.NEW_AREA) {
                 // A plus sign with the shadow that item counts have.
                 plus(ctx, getX() + 13, getY() + 13, 0xFF3F3F3F);

@@ -11,7 +11,9 @@ class TownMapPaneTest {
     private static final Rect TITLE = new Rect(TownMapPane.TITLE_X, TownMapPane.TITLE_Y, TownMapPane.TITLE_MAX_W, 9);
     private static final Rect INVENTORY_LABEL = new Rect(8, 72, 160, 9);
     private static final List<Rect> PARTS = List.of(TITLE, TownMapPane.NAME_FIELD,
-            TownMapPane.MAP_BUTTON, TownMapPane.BOOK_BUTTON, INVENTORY_LABEL);
+            TownMapPane.MAP_BUTTON, TownMapPane.BOOK_BUTTON, INVENTORY_LABEL,
+            new Rect(TownMapPane.INPUT_X - 1, TownMapPane.SLOTS_Y - 1, 18, 18), TownMapPane.ARROW,
+            new Rect(TownMapPane.RESULT_X - 1, TownMapPane.SLOTS_Y - 1, 18, 18));
 
     @Test
     void everythingSitsInsideTheWindowAboveTheInventory() {
@@ -41,8 +43,14 @@ class TownMapPaneTest {
     @Test
     void onlyInventoryAndHotbarSlotsShow() {
         // Vanilla InventoryMenu: armor 8-62, crafting 18-36, offhand 62, inventory 84-120, hotbar 142.
-        for (int y : new int[] {8, 18, 26, 28, 36, 44, 62}) assertFalse(TownMapPane.showsSlotAt(y));
-        for (int y : new int[] {84, 102, 120, 142}) assertTrue(TownMapPane.showsSlotAt(y));
+        for (int y : new int[] {8, 18, 26, 28, 36, 44, 62}) assertFalse(TownMapPane.showsSlotAt(y, false));
+        for (int y : new int[] {84, 102, 120, 142}) assertTrue(TownMapPane.showsSlotAt(y, false));
+    }
+
+    @Test
+    void theBlocksOwnSlotsShowOnlyAtTheBlock() {
+        assertTrue(TownMapPane.showsSlotAt(TownMapPane.SLOTS_Y, true));
+        assertFalse(TownMapPane.showsSlotAt(TownMapPane.SLOTS_Y, false));
     }
 
     @Test

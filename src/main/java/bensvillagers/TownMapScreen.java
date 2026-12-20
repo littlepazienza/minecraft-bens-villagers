@@ -2,6 +2,7 @@ package bensvillagers;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
@@ -15,7 +16,7 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 
 /**
@@ -23,11 +24,15 @@ import net.minecraft.world.inventory.Slot;
  * an anvil-style rename field (for a villager or area after looking at one on the map), the player's inventory, and the map and list buttons.
  * The list button opens {@link TownMapPanel} on the left, like the crafting table's recipe book.
  *
- * <p>It shows the player's own inventory menu, so slots behave and sync exactly as in
- * vanilla, but only the main inventory and hotbar slots are drawn and clickable.
+ * <p>At a block it shows {@link TownMapMenu}, whose slots make a deed book and write in it. Away from one
+ * (the M key) it shows the player's own inventory menu, of which only the main inventory and
+ * hotbar slots are drawn and clickable.
  */
-public class TownMapScreen extends AbstractContainerScreen<InventoryMenu> {
+public class TownMapScreen extends AbstractContainerScreen<AbstractContainerMenu> {
     private static final Identifier LOOM = Identifier.withDefaultNamespace("textures/gui/container/loom.png");
+    private static final Identifier CRAFTING =
+            Identifier.withDefaultNamespace("textures/gui/container/crafting_table.png");
+    private static final Identifier SLOT = Identifier.withDefaultNamespace("container/slot");
     private static final Identifier FIELD = Identifier.withDefaultNamespace("container/anvil/text_field");
     private static final Identifier FIELD_DISABLED =
             Identifier.withDefaultNamespace("container/anvil/text_field_disabled");
@@ -59,7 +64,11 @@ public class TownMapScreen extends AbstractContainerScreen<InventoryMenu> {
 
     /** @param renaming the villager or area to rename, or null for the village */
     TownMapScreen(Player player, TownMapPanel.Entry renaming) {
-        super(player.inventoryMenu, player.getInventory(), Component.translatable("block.bens-villagers.town_map"),
+        this(player, player.containerMenu instanceof TownMapMenu atBlock ? atBlock : player.inventoryMenu, renaming);
+    }
+
+    TownMapScreen(Player player, AbstractContainerMenu menu, TownMapPanel.Entry renaming) {
+        super(menu, player.getInventory(), Component.translatable("block.bens-villagers.town_map"),
                 TownMapPane.WIDTH, TownMapPane.HEIGHT);
         this.renaming = renaming;
         selectName = renaming != null;
@@ -78,7 +87,7 @@ public class TownMapScreen extends AbstractContainerScreen<InventoryMenu> {
         boolean searching = panel != null && panel.search().isFocused();
         panel = null;
         if (panelOpen) {
-            panel = new TownMapPanel(font, TownMapPane.panelLeft(width), topPos, this::openMapAt);
+            panel = new TownMapPanel(font, TownMapPane.panelLeft(width), topPos, this::pick);
             panel.widgets().forEach(this::addRenderableWidget);
             panel.search().setValue(searched);
             if (searching) setFocused(panel.search());
@@ -120,6 +129,20 @@ public class TownMapScreen extends AbstractContainerScreen<InventoryMenu> {
     @Override
     protected void setInitialFocus() {
         if (getFocused() == null) super.setInitialFocus();
+    }
+
+    /** Picking an entry looks at it on the map or, with a book in the slot, writes their name in it. */
+    private void pick(TownMapPanel.Entry entry) {
+        if (entry.kind() != TownMapPanel.Kind.VILLAGER
+                || !(menu instanceof TownMapMenu atBlock) || !atBlock.hasBook()) {
+            openMapAt(entry);
+            return;
+        }
+        boolean again = renaming != null && renaming.id().equals(entry.id());
+        renaming = again ? null : entry;
+        setFocused(null);
+        syncName();
+        if (panelCoversWindow()) togglePanel();
     }
 
     private void openMap() {
@@ -219,6 +242,14 @@ public class TownMapScreen extends AbstractContainerScreen<InventoryMenu> {
         MapLayout.Rect field = TownMapPane.NAME_FIELD;
         ctx.blitSprite(RenderPipelines.GUI_TEXTURED, currentName == null ? FIELD_DISABLED : FIELD,
                 leftPos + field.x(), topPos + field.y(), field.w(), field.h());
+        if (!(menu instanceof TownMapMenu)) return;
+        for (int x : new int[] {TownMapPane.INPUT_X, TownMapPane.RESULT_X}) {
+            ctx.blitSprite(RenderPipelines.GUI_TEXTURED, SLOT,
+                    leftPos + x - 1, topPos + TownMapPane.SLOTS_Y - 1, 18, 18);
+        }
+        MapLayout.Rect arrow = TownMapPane.ARROW;
+        ctx.blit(RenderPipelines.GUI_TEXTURED, CRAFTING, leftPos + arrow.x(), topPos + arrow.y(), 90f, 35f,
+                arrow.w(), arrow.h(), 256, 256);
     }
 
     private void blitLoom(GuiGraphicsExtractor ctx, int y, int height, int textureY, int textureHeight) {
@@ -241,14 +272,18 @@ public class TownMapScreen extends AbstractContainerScreen<InventoryMenu> {
     protected void extractSlots(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
         if (panelCoversWindow()) return;
         for (Slot slot : menu.slots) {
-            if (TownMapPane.showsSlotAt(slot.y) && slot.isActive()) extractSlot(ctx, slot, mouseX, mouseY);
+            if (showsSlotAt(slot.y) && slot.isActive()) extractSlot(ctx, slot, mouseX, mouseY);
         }
+    }
+
+    private boolean showsSlotAt(int y) {
+        return TownMapPane.showsSlotAt(y, menu instanceof TownMapMenu);
     }
 
     /** Vanilla finds the slot under the mouse through this, so hidden slots can't be clicked either. */
     @Override
     protected boolean isHovering(int x, int y, int width, int height, double mouseX, double mouseY) {
-        return !panelCoversWindow() && TownMapPane.showsSlotAt(y)
+        return !panelCoversWindow() && showsSlotAt(y)
                 && super.isHovering(x, y, width, height, mouseX, mouseY);
     }
 

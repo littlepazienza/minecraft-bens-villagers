@@ -4,6 +4,8 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.BookViewScreen;
+import net.minecraft.client.gui.screens.MenuScreens;
 
 /**
  * Client side of the Bens Villagers mod.
@@ -44,6 +46,12 @@ public class BensVillagersMod implements ClientModInitializer {
         }
         // Register custom payload type so the client knows how to decode the server's map data
         MapNetworking.register();
+        MenuScreens.<net.minecraft.world.inventory.AbstractContainerMenu, TownMapScreen>register(ModItems.TOWN_MAP_MENU,
+                (menu, inventory, title) -> new TownMapScreen(inventory.player, menu, null));
+
+        ClientPlayNetworking.registerGlobalReceiver(OpenDeedBookPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> context.client().setScreenAndShow(
+                        new BookViewScreen(new BookViewScreen.BookAccess(payload.pages())))));
 
         // Compat handshake: announce our wire format on every join so a new
         // server knows it may send us current-format payloads (and an old
@@ -154,6 +162,8 @@ public class BensVillagersMod implements ClientModInitializer {
         if (!mapOpen || client.gui.screen() instanceof TownMapScreen
                 || client.gui.screen() instanceof MapScreen) return;
         mapOpen = false;
+        // Leaving from the map skips the window's own closing, which returns the paper.
+        if (client.player != null && client.player.containerMenu instanceof TownMapMenu) client.player.closeContainer();
         if (client.player == null || !ClientPlayNetworking.canSend(MapViewPayload.TYPE)) return;
         ClientPlayNetworking.send(new MapViewPayload(false));
         Log.event("[mapflow] client: MapViewPayload(false) sent to server, map closed");
@@ -181,7 +191,8 @@ public class BensVillagersMod implements ClientModInitializer {
             CLIENT_DATA.anchorLatched = false;
         }
         CLIENT_DATA.resetVillageIdentitySettle();
-        client.setScreenAndShow(new TownMapScreen(client.player));
+        // From the block, the server has already opened the window with its slots.
+        if (!(client.gui.screen() instanceof TownMapScreen)) client.setScreenAndShow(new TownMapScreen(client.player));
         mapOpen = true;
         // Tell the server this player wants map data streamed to them.
         ClientPlayNetworking.send(new MapViewPayload(true));

@@ -7,7 +7,9 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -24,8 +26,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * overlay on the client and returns {@link InteractionResult#SUCCESS} so the held item
  * is never placed on this block.
  *
- * <p>The server side of the interaction sends {@link OpenMapPayload} to the player, which
- * opens {@link MapScreen} on that player's client. This works in singleplayer AND on a
+ * <p>The server opens a {@link TownMapMenu} for the block's slots and sends {@link OpenMapPayload} to the player, which
+ * anchors the window to this block's village. This works in singleplayer AND on a
  * dedicated server. This class references NO client-only GUI classes (MapScreen is only
  * touched through the packet handler in {@link BensVillagersMod}), so it loads safely
  * on a dedicated server.
@@ -71,6 +73,8 @@ public class TownMapBlock extends Block {
                         + sp.getName().getString() + " — not sending map payload");
                 return InteractionResult.SUCCESS;
             }
+            sp.openMenu(new SimpleMenuProvider((id, inventory, p) ->
+                    new TownMapMenu(id, inventory, ContainerLevelAccess.create(level, pos)), getName()));
             // Anchor the map to THIS block: the current village is the one
             // containing/nearest the block, pinned for the whole map session.
             ServerPlayNetworking.send(sp, new OpenMapPayload(pos.getX(), pos.getY(), pos.getZ()));

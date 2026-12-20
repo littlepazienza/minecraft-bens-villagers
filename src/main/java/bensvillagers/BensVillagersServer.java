@@ -8,8 +8,11 @@ import java.util.UUID;
 
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.PacketSender;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -40,6 +43,7 @@ public class BensVillagersServer implements ModInitializer {
 
     private int ticksSinceSync = 0;
     private VillageStore names;
+    private final Deeds deeds = new Deeds(() -> names);
     /** Players who currently have the map overlay open (UUIDs). */
     private final Set<UUID> openMapPlayers = new HashSet<>();
     /** Biome default name per village id — village centers never move, so compute once. */
@@ -70,6 +74,13 @@ public class BensVillagersServer implements ModInitializer {
         // then add it to the Building Blocks creative tab. Wrapped in try/catch so a
         // creative-tab API hiccup can never crash mod initialization.
         ModBlocks.init();
+        ModItems.init();
+        ModVillagers.init();
+        VillagerHooks.init(deeds);
+        UseItemCallback.EVENT.register(deeds::read);
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> deeds.lost(entity));
+        ServerLivingEntityEvents.MOB_CONVERSION.register((before, after, context) -> deeds.lost(before));
+        ServerChunkEvents.CHUNK_LOAD.register(ModVillagers::noteTownMaps);
         try {
             CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.BUILDING_BLOCKS).register(output -> {
                 output.accept(new ItemStack(ModBlocks.TOWN_MAP));
@@ -79,7 +90,10 @@ public class BensVillagersServer implements ModInitializer {
         }
 
         // In singleplayer this object outlives the world, so nothing may carry over to the next one.
+        // Before the world loads, so the first villages planned can have an office.
+        ServerLifecycleEvents.SERVER_STARTING.register(RegistrarOffices::addTo);
         ServerLifecycleEvents.SERVER_STARTED.register(this::ensureNames);
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> deeds.stop(server.overworld()));
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             names = null;
             biomeNameCache.clear();
@@ -249,6 +263,7 @@ public class BensVillagersServer implements ModInitializer {
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             ensureNames(server);
+            if (server.overworld() != null) deeds.tick(server.overworld());
             ticksSinceSync++;
             if (ticksSinceSync >= 40) {
                 ticksSinceSync = 0;

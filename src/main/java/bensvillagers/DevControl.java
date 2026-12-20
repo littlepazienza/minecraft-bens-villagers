@@ -18,9 +18,14 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Development-only remote control: lets a script open the map, click, press keys and
@@ -30,7 +35,8 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
  * {@code open}, {@code inventory}, {@code close}, {@code click x y}, {@code key code [keycode]},
  * {@code type text}, {@code drag x y x y} (or {@code press x y},
  * {@code move x y x y}, {@code release x y}), {@code scroll x y amount},
- * {@code world folder}, {@code newworld folder}, {@code scale n}, {@code window w h}, {@code shot name}.
+ * {@code cmd server-command}, {@code slot n}, {@code sneak on|off}, {@code use x y z} (right-click a block),
+ * {@code shiftclick x y}, {@code world folder}, {@code newworld folder}, {@code scale n}, {@code window w h}, {@code shot name}.
  * Coordinates are GUI-scaled. One command runs every few ticks so each renders first.
  */
 final class DevControl {
@@ -41,7 +47,7 @@ final class DevControl {
     private DevControl() {}
 
     static void tick(Minecraft client) {
-        if (!FabricLoader.getInstance().isDevelopmentEnvironment() || client.player == null) return;
+        if (!FabricLoader.getInstance().isDevelopmentEnvironment() || client.player == null && client.gui.screen() == null) return;
         if (cooldown > 0) { cooldown--; return; }
         try {
             Path file = client.gameDirectory.toPath().resolve("dev-commands.txt");
@@ -82,7 +88,38 @@ final class DevControl {
             case "newworld" -> {
                 client.disconnectWithSavingScreen();
                 client.createWorldOpenFlows().createFreshLevel(a[1], MinecraftServer.DEMO_SETTINGS,
-                        WorldOptions.defaultWithRandomSeed(), WorldPresets::createNormalWorldDimensions, new TitleScreen());
+                        a.length > 2 ? new WorldOptions(Long.parseLong(a[2]), true, false) : WorldOptions.defaultWithRandomSeed(), WorldPresets::createNormalWorldDimensions, new TitleScreen());
+            }
+            case "cmd" -> {
+                MinecraftServer server = client.getSingleplayerServer();
+                String command = String.join(" ", Arrays.copyOfRange(a, 1, a.length));
+                server.execute(() -> server.getCommands().performPrefixedCommand(
+                        server.createCommandSourceStack(), command));
+            }
+            case "survey" -> {
+                MinecraftServer server = client.getSingleplayerServer();
+                int chunkX = client.player.chunkPosition().x(), chunkZ = client.player.chunkPosition().z();
+                server.execute(() -> Log.event("[dev] SURVEY " + RegistrarOffices.survey(server.overworld(), chunkX, chunkZ, Integer.parseInt(a[1]))));
+            }
+            case "seeds" -> {
+                MinecraftServer server = client.getSingleplayerServer();
+                server.execute(() -> Log.event("[dev] SEEDS " + RegistrarOffices.seeds(server.overworld(),
+                        Integer.parseInt(a[1]), Integer.parseInt(a[2]))));
+            }
+            case "slot" -> client.player.getInventory().setSelectedSlot(Integer.parseInt(a[1]));
+            case "sneak" -> client.options.keyShift.setDown(a[1].equals("on"));
+            case "use" -> {
+                BlockPos pos = new BlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]));
+                client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND,
+                        new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false));
+            }
+            // The real use key, at whatever the crosshair is on.
+            case "rightclick" -> net.minecraft.client.KeyMapping.click(client.options.keyUse.getDefaultKey());
+            case "shiftclick" -> {
+                MouseButtonEvent event = new MouseButtonEvent(Double.parseDouble(a[1]), Double.parseDouble(a[2]),
+                        new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 1));
+                screen.mouseClicked(event, false);
+                screen.mouseReleased(event);
             }
             case "close" -> client.setScreenAndShow(null);
             case "click" -> {

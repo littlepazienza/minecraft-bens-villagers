@@ -12,6 +12,8 @@ final class MapView {
     private static final double OPENING_START = 18 / 256.0;
     private static final double OPENING_END = 238 / 256.0;
     private static final double MAX_ZOOM = 8;
+    private static final double FAR_ZOOM = 0.8;
+    private static final double FAR_SHARE = 0.8;
 
     /** The lens opening on screen. */
     int left, top, size;
@@ -37,18 +39,36 @@ final class MapView {
         zoom = size / (2 * blocksToEdge);
     }
 
-    /** Limits zoom and position so the whole lens shows blocks inside the given area. */
+    /** Limits zoom and position so the whole lens, corners included, shows blocks inside the area. */
     void clamp(TerrainArea area) {
-        double minZoom = (double) size / Math.min(area.width(), area.height());
+        double minZoom = size / (2 * area.widest());
         zoom = Math.max(minZoom, Math.min(Math.max(minZoom, MAX_ZOOM), zoom));
-        double half = halfSpan();
-        centerX = clamp(centerX, area.minX() + half, area.maxX() - half);
-        centerZ = clamp(centerZ, area.minZ() + half, area.maxZ() - half);
+        double half = halfSpan(), radius = area.radius();
+        double dx = centerX - area.centerX(), dz = centerZ - area.centerZ();
+        // The lens corner farthest from the middle of the area.
+        double x = Math.abs(dx) + half, z = Math.abs(dz) + half;
+        double distance = Math.hypot(x, z);
+        if (distance <= radius) return;
+        x *= radius / distance;
+        z *= radius / distance;
+        double most = Math.sqrt(Math.max(0, radius * radius - half * half));
+        if (x < half) {
+            x = half;
+            z = most;
+        } else if (z < half) {
+            z = half;
+            x = most;
+        }
+        centerX = area.centerX() + Math.copySign(Math.max(0, x - half), dx);
+        centerZ = area.centerZ() + Math.copySign(Math.max(0, z - half), dz);
     }
 
-    private static double clamp(double value, double min, double max) {
-        // Rounding can put min a hair above max when the lens exactly fills the area.
-        return min > max ? (min + max) / 2 : Math.max(min, Math.min(max, value));
+    /**
+     * Whether the view is so wide that the village is only its name: too few pixels per block to
+     * tell things apart, or nearly zoomed all the way out, whatever the GUI scale.
+     */
+    boolean isFar(TerrainArea area) {
+        return zoom < FAR_ZOOM || halfSpan() >= area.widest() * FAR_SHARE;
     }
 
     void pan(double screenDx, double screenDy) {

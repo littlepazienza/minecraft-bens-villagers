@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "package": "bensvillagers.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "PoolElementStructurePieceAccess",
+    "SetWalkTargetFromBlockMemoryMixin",
+    "SinglePoolElementAccess",
+    "StructurePiecesBuilderMixin",
+    "StructureTemplatePoolAccess",
+    "VillagerMakeLoveMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

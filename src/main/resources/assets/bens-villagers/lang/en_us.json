@@ -1,4 +1,23 @@
 {
   "block.bens-villagers.town_map": "Town Map",
-  "key.bens-villagers.open_map": "Open Map"
+  "key.bens-villagers.open_map": "Open Map",
+  "item.bens-villagers.deed_book": "Deed Book",
+  "item.bens-villagers.deed_book.of": "Deed Book: %s",
+  "entity.bens-villagers.villager.registrar": "Registrar",
+  "deed.bens-villagers.no_registrar": "No registrar keeps the deeds here",
+  "deed.bens-villagers.kept_by": "Kept by %s",
+  "deed.bens-villagers.reserved": "Reserved",
+  "deed.bens-villagers.bed": "Bed",
+  "deed.bens-villagers.workstation": "Workstation",
+  "deed.bens-villagers.place": "%s %s, %s, %s",
+  "item.bens-villagers.deed": "Deed",
+  "deed.bens-villagers.on_its_way": "On its way",
+  "deed.bens-villagers.villagers": "Villagers: %s",
+  "deed.bens-villagers.beds": "Beds: %s",
+  "deed.bens-villagers.homeless": "Without a bed",
+  "deed.bens-villagers.unreached": "Couldn't reach",
+  "deed.bens-villagers.seen_today": "Seen today",
+  "deed.bens-villagers.seen_yesterday": "Seen yesterday",
+  "deed.bens-villagers.seen_days_ago": "Seen %s days ago",
+  "item.bens-villagers.deed.of": "%s's Deed"
 }

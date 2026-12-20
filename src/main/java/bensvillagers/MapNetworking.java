@@ -38,6 +38,9 @@ public class MapNetworking {
         // or could not be stored (ok=false). Drives the client's save/retry logic.
         PayloadTypeRegistry.clientboundPlay().register(RegionEditAckPayload.TYPE, RegionEditAckPayload.CODEC);
 
+        // Server -> client: the player opened a deed book.
+        PayloadTypeRegistry.clientboundPlay().register(OpenDeedBookPayload.TYPE, OpenDeedBookPayload.CODEC);
+
         // Client -> server: format-version handshake on join. Servers use it to
         // withhold MapPayloads from pre-versioning clients instead of letting
         // them disconnect on decode (2026-12-12 compat requirement).

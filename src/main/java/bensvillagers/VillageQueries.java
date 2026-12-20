@@ -12,6 +12,12 @@ final class VillageQueries {
     /** An area and the points of interest inside it. */
     record Area(RegionRecord region, List<MapPayload.PoiRecord> members) {}
 
+    /** Those without a bed first, then by name: the server's own order shifts as villagers move. */
+    static final Comparator<TownMapPanel.Entry> VILLAGER_ORDER =
+            Comparator.comparing(TownMapPanel.Entry::homeless).reversed()
+                    .thenComparing(TownMapPanel.Entry::name, String.CASE_INSENSITIVE_ORDER)
+                    .thenComparing(TownMapPanel.Entry::id);
+
     private VillageQueries() {}
 
     static ClientMapData.Village currentVillage(ClientMapData data) {
@@ -114,12 +120,10 @@ final class VillageQueries {
             for (var v : village.villagers()) {
                 String name = data.villagerName(v);
                 if (matchesSearch(name, filter) || matchesSearch(v.profession(), filter)) {
-                    out.add(new TownMapPanel.Entry(v.uuid(), TownMapPanel.Kind.VILLAGER, name));
+                    out.add(new TownMapPanel.Entry(v.uuid(), TownMapPanel.Kind.VILLAGER, name, v.bedX() == null));
                 }
             }
-            // The server's order shifts as villagers move; keep the list still.
-            out.sort(Comparator.comparing(TownMapPanel.Entry::name, String.CASE_INSENSITIVE_ORDER)
-                    .thenComparing(TownMapPanel.Entry::id));
+            out.sort(VILLAGER_ORDER);
         } else {
             if (filter.isEmpty()) out.add(TownMapPanel.NEW_AREA);
             for (Area area : areas(data, VillageScope.of(village.id(), village.pois()))) {

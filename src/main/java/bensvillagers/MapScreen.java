@@ -39,9 +39,9 @@ public class MapScreen extends Screen {
 
     /** From this many pixels per block, individual villagers are shown. */
     private static final double DETAIL_ZOOM = 3;
-    /** Below this many pixels per block, the village is just a dot and a name. */
-    private static final double FAR_ZOOM = 0.8;
     private static final int BELL_RADIUS = 48;
+    /** Blocks kept in view around the village. */
+    private static final int VILLAGE_MARGIN = 16;
     private static final int PAN_STEP = 24;
     private static final int CLICK_REACH = 7;
     /** Keeps text off the scope's blurred inner rim. */
@@ -160,8 +160,14 @@ public class MapScreen extends Screen {
 
     /** Returns whether there is terrain to show. */
     private boolean updateTerrain() {
-        if (village == null || minecraft.level == null) return false;
-        if (terrain == null) terrain = new TerrainMap(village.cx(), village.cz());
+        if (village == null || minecraft.level == null || minecraft.player == null) return false;
+        if (terrain == null) {
+            var player = minecraft.player;
+            double needed = Math.hypot(village.cx() - player.getX(), village.cz() - player.getZ())
+                    + village.radius() + VILLAGE_MARGIN;
+            terrain = new TerrainMap(player.getX(), player.getZ(), needed,
+                    minecraft.options.getEffectiveRenderDistance());
+        }
         if (terrain.update(minecraft.level) && !moved) frame();
         return terrain.area() != null;
     }
@@ -173,7 +179,7 @@ public class MapScreen extends Screen {
         var region = selectedArea == null ? null : data.regionRecords.get(selectedArea);
         if (villager != null) view.lookAt(villager.x(), villager.z(), 24);
         else if (region != null) view.lookAt(region.centerX(), region.centerZ(), region.radius() + 8);
-        else view.lookAt(village.cx(), village.cz(), village.radius() + 16);
+        else view.lookAt(village.cx(), village.cz(), village.radius() + VILLAGE_MARGIN);
     }
 
     /** Vanilla's scope overlay: its texture, and black out to the edges of the screen. */
@@ -194,7 +200,7 @@ public class MapScreen extends Screen {
             drawFollowed(ctx, data, followed);
             return;
         }
-        boolean far = view.zoom < FAR_ZOOM;
+        boolean far = view.isFar(terrain.area());
         if (!far) {
             drawRing(ctx, village.cx(), village.cz(), village.radius(), 0xC0C9A86A, true);
             drawConnections(ctx, data);
@@ -484,7 +490,7 @@ public class MapScreen extends Screen {
 
     /** The villager whose marker, bed or job site is under the mouse. */
     private UUID villagerAt(double mouseX, double mouseY) {
-        if (view.zoom < FAR_ZOOM) return null;
+        if (view.isFar(terrain.area())) return null;
         UUID best = null;
         double bestDistance = CLICK_REACH;
         for (var v : village.villagers()) {

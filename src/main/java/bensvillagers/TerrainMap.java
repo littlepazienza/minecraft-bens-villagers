@@ -14,35 +14,45 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 
 /**
- * Bird's-eye terrain around a village in vanilla map colors, one texture pixel per block.
+ * Bird's-eye terrain around the player in vanilla map colors, one texture pixel per block.
  * Chunks are read once each, nearest first and a few milliseconds per frame. After that,
  * panning and zooming only move the texture, so drawing costs one quad.
  */
 final class TerrainMap implements AutoCloseable {
     private static final Identifier TEXTURE =
             Identifier.fromNamespaceAndPath(BensVillagersMod.MOD_ID, "town_map_terrain");
-    /** Chunks read in each direction from the center. */
-    private static final int REACH = 16;
-    private static final int SIZE = REACH * 2 * 16;
+    /** Fewest chunks read in each direction from the player, if that many are loaded. */
+    private static final int MIN_REACH = 16;
+    /** The game loads up to two chunks past the render distance, which is 32 at most. */
+    private static final int MAX_REACH = 34;
     private static final long FRAME_BUDGET_NANOS = 5_000_000;
     private static final int BLACK = 0xFF000000;
 
     private record Chunk(int x, int z) {}
 
     private final int centerChunkX, centerChunkZ;
-    private final boolean[] read = new boolean[REACH * 2 * REACH * 2];
+    private final double needed;
+    /** Chunks read in each direction from the player, and the texture's width and height. */
+    private final int reach, size;
+    private final boolean[] read;
     private final List<Chunk> unread = new ArrayList<>();
     private final DynamicTexture texture;
     private TerrainArea area;
 
-    TerrainMap(double centerX, double centerZ) {
+    /** @param needed blocks from the center to the far side of the village */
+    TerrainMap(double centerX, double centerZ, double needed, int renderDistance) {
+        this.needed = needed;
+        int wanted = Math.max(MIN_REACH, (int) Math.ceil(needed * Math.sqrt(2) / 16));
+        reach = Math.min(wanted, Math.min(renderDistance + 2, MAX_REACH));
+        size = (reach * 2 + 1) * 16;
+        read = new boolean[(reach * 2 + 1) * (reach * 2 + 1)];
         centerChunkX = Math.floorDiv((int) Math.floor(centerX), 16);
         centerChunkZ = Math.floorDiv((int) Math.floor(centerZ), 16);
-        for (int x = centerChunkX - REACH; x < centerChunkX + REACH; x++) {
-            for (int z = centerChunkZ - REACH; z < centerChunkZ + REACH; z++) unread.add(new Chunk(x, z));
+        for (int x = centerChunkX - reach; x <= centerChunkX + reach; x++) {
+            for (int z = centerChunkZ - reach; z <= centerChunkZ + reach; z++) unread.add(new Chunk(x, z));
         }
         unread.sort(Comparator.comparingDouble(c -> Math.hypot(c.x() - centerChunkX, c.z() - centerChunkZ)));
-        texture = new DynamicTexture(() -> "Town Map terrain", new NativeImage(SIZE, SIZE, true));
+        texture = new DynamicTexture(() -> "Town Map terrain", new NativeImage(size, size, true));
         Minecraft.getInstance().getTextureManager().register(TEXTURE, texture);
     }
 
@@ -63,15 +73,16 @@ final class TerrainMap implements AutoCloseable {
         texture.upload();
         // Finish everything loaded so far first, so the view doesn't visibly widen meanwhile.
         if (ranOut && !unread.isEmpty()) return false;
-        TerrainArea next = TerrainArea.around(centerChunkX, centerChunkZ, REACH, this::isRead);
+        TerrainArea next = TerrainArea.around(centerChunkX, centerChunkZ, reach, needed, this::isRead);
         if (next == null || next.equals(area)) return false;
         area = next;
-        Log.event("[map] terrain ready: " + area.width() + "x" + area.height() + " blocks");
+        Log.event("[map] terrain ready: " + Math.round(area.radius()) + " blocks around the player, widest view "
+                + Math.round(area.widest() * 2) + " across, village needs " + Math.round(needed));
         return true;
     }
 
     private int index(int chunkX, int chunkZ) {
-        return (chunkX - centerChunkX + REACH) * REACH * 2 + chunkZ - centerChunkZ + REACH;
+        return (chunkX - centerChunkX + reach) * (reach * 2 + 1) + chunkZ - centerChunkZ + reach;
     }
 
     private boolean isRead(int chunkX, int chunkZ) {
@@ -79,11 +90,11 @@ final class TerrainMap implements AutoCloseable {
     }
 
     private int originX() {
-        return (centerChunkX - REACH) * 16;
+        return (centerChunkX - reach) * 16;
     }
 
     private int originZ() {
-        return (centerChunkZ - REACH) * 16;
+        return (centerChunkZ - reach) * 16;
     }
 
     private void readChunk(WorldReader world, Chunk chunk) {
@@ -97,17 +108,17 @@ final class TerrainMap implements AutoCloseable {
         read[index(chunk.x(), chunk.z())] = true;
     }
 
-    /** Blocks that can be shown without gaps, or null until the village's surroundings are read. */
+    /** Blocks that can be shown without gaps, or null until the player's surroundings are read. */
     TerrainArea area() {
         return area;
     }
 
     void draw(GuiGraphicsExtractor ctx, MapView view) {
         double half = view.halfSpan();
-        float u0 = (float) ((view.centerX - half - originX()) / SIZE);
-        float u1 = (float) ((view.centerX + half - originX()) / SIZE);
-        float v0 = (float) ((view.centerZ - half - originZ()) / SIZE);
-        float v1 = (float) ((view.centerZ + half - originZ()) / SIZE);
+        float u0 = (float) ((view.centerX - half - originX()) / size);
+        float u1 = (float) ((view.centerX + half - originX()) / size);
+        float v0 = (float) ((view.centerZ - half - originZ()) / size);
+        float v1 = (float) ((view.centerZ + half - originZ()) / size);
         ctx.blit(TEXTURE, view.left, view.top, view.left + view.size, view.top + view.size, u0, u1, v0, v1);
     }
 

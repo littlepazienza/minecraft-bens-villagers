@@ -21,6 +21,12 @@ final class TownMapPane {
     static final Rect MAP_BUTTON = new Rect(151, 14, 20, 18);
     static final Rect BOOK_BUTTON = new Rect(151, 34, 20, 18);
 
+    /** The block's own slots, under the name field: a book, an arrow, and the deed book. */
+    static final int SLOTS_Y = 48;
+    static final int INPUT_X = 24;
+    static final int RESULT_X = 86;
+    static final Rect ARROW = new Rect(52, 49, 22, 15);
+
     /** First row of the player's inventory; armor, crafting and offhand slots are all above it. */
     static final int INVENTORY_Y = 84;
 
@@ -66,7 +72,8 @@ final class TownMapPane {
 
     private TownMapPane() {}
 
-    static boolean showsSlotAt(int slotY) {
-        return slotY >= INVENTORY_Y;
+    /** @param atBlock false when opened away from a block, where the menu is the player's own inventory */
+    static boolean showsSlotAt(int slotY, boolean atBlock) {
+        return atBlock || slotY >= INVENTORY_Y;
     }
 }
