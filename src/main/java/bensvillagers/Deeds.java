@@ -61,6 +61,7 @@ final class Deeds {
     private final Supplier<VillageStore> store;
     final Census census;
     final Rounds rounds;
+    final Deaths deaths;
     private int ticks;
     /** For each player holding a deed book: whose name is in it, and for how many checks. */
     private final Map<UUID, Holding> holding = new HashMap<>();
@@ -71,6 +72,7 @@ final class Deeds {
         this.store = store;
         this.census = new Census(store);
         this.rounds = new Rounds(store, census, this);
+        this.deaths = new Deaths(store, this);
     }
 
     /** In singleplayer this outlives the world. */
@@ -170,6 +172,7 @@ final class Deeds {
         owners.sort(Comparator.comparing(block -> block.getFirst().getString(), String.CASE_INSENSITIVE_ORDER));
         blocks.addAll(owners);
         if (reserved.size() > 1) blocks.add(reserved);
+        blocks.addAll(deaths.pages());
         return DeedPages.of(blocks);
     }
 
@@ -292,6 +295,7 @@ final class Deeds {
             check(level);
         }
         rounds.tick(level, second);
+        deaths.tick(level);
     }
 
     private void check(ServerLevel level) {

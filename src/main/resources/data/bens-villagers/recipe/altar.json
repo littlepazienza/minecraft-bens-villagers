@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "C": "#minecraft:candles",
+    "A": "minecraft:amethyst_shard",
+    "S": "minecraft:soul_sand"
+  },
+  "pattern": [
+    " C ",
+    "ASA"
+  ],
+  "result": {
+    "id": "bens-villagers:altar"
+  }
+}

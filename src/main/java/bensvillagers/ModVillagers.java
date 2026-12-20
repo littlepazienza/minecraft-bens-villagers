@@ -28,20 +28,31 @@ public final class ModVillagers {
     private static final Identifier ID = Identifier.fromNamespaceAndPath(BensVillagersMod.MOD_ID, "registrar");
     static final ResourceKey<PoiType> WORKPLACE = ResourceKey.create(Registries.POINT_OF_INTEREST_TYPE, ID);
     static final ResourceKey<VillagerProfession> REGISTRAR = ResourceKey.create(Registries.VILLAGER_PROFESSION, ID);
+    private static final Identifier WITCH_DOCTOR_ID = Identifier.fromNamespaceAndPath(BensVillagersMod.MOD_ID, "witch_doctor");
+    static final ResourceKey<PoiType> ALTAR = ResourceKey.create(Registries.POINT_OF_INTEREST_TYPE, WITCH_DOCTOR_ID);
+    /** Brings back the dead, at their altar. */
+    static final ResourceKey<VillagerProfession> WITCH_DOCTOR = ResourceKey.create(Registries.VILLAGER_PROFESSION, WITCH_DOCTOR_ID);
 
     private ModVillagers() {}
 
     /** Must run during mod init, after {@link ModBlocks#init()}. */
     static void init() {
         PoiHelper.register(ID, 1, 1, ModBlocks.TOWN_MAP);
-        Predicate<Holder<PoiType>> workplace = type -> type.is(WORKPLACE);
+        profession(ID, REGISTRAR, WORKPLACE, SoundEvents.VILLAGER_WORK_CARTOGRAPHER);
+        PoiHelper.register(WITCH_DOCTOR_ID, 1, 1, ModBlocks.ALTAR);
+        profession(WITCH_DOCTOR_ID, WITCH_DOCTOR, ALTAR, SoundEvents.VILLAGER_WORK_CLERIC);
+    }
+
+    private static void profession(Identifier id, ResourceKey<VillagerProfession> key, ResourceKey<PoiType> poi,
+            net.minecraft.sounds.SoundEvent sound) {
+        Predicate<Holder<PoiType>> workplace = type -> type.is(poi);
         Int2ObjectMap<ResourceKey<TradeSet>> trades = new Int2ObjectOpenHashMap<>();
         for (int level = 1; level <= 5; level++) {
-            trades.put(level, ResourceKey.create(Registries.TRADE_SET, ID.withSuffix("/level_" + level)));
+            trades.put(level, ResourceKey.create(Registries.TRADE_SET, id.withSuffix("/level_" + level)));
         }
-        Registry.register(BuiltInRegistries.VILLAGER_PROFESSION, REGISTRAR, new VillagerProfession(
-                Component.translatable("entity.bens-villagers.villager.registrar"), workplace, workplace,
-                ImmutableSet.of(), ImmutableSet.of(), SoundEvents.VILLAGER_WORK_CARTOGRAPHER, trades));
+        Registry.register(BuiltInRegistries.VILLAGER_PROFESSION, key, new VillagerProfession(
+                Component.translatable("entity.bens-villagers.villager." + id.getPath()), workplace, workplace,
+                ImmutableSet.of(), ImmutableSet.of(), sound, trades));
     }
 
     /**

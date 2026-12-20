@@ -24,6 +24,33 @@ public final class ModBlocks {
     /** Right-click this block to open the town map overlay. */
     public static final TownMapBlock TOWN_MAP = register();
 
+    /** Where the remains of a villager lie, when the ground isn't sand or gravel. Brushed like suspicious gravel. */
+    public static final Block DISTURBED_EARTH = registerPlain("disturbed_earth", false,
+            key -> new net.minecraft.world.level.block.BrushableBlock(net.minecraft.world.level.block.Blocks.DIRT,
+                    net.minecraft.sounds.SoundEvents.BRUSH_GRAVEL, net.minecraft.sounds.SoundEvents.BRUSH_GRAVEL_COMPLETED,
+                    BlockBehaviour.Properties.of().setId(key).mapColor(net.minecraft.world.level.material.MapColor.DIRT)
+                            .strength(0.25f).sound(net.minecraft.world.level.block.SoundType.GRAVEL)
+                            .pushReaction(net.minecraft.world.level.material.PushReaction.POPPED)));
+
+    /** The witch doctor's workstation. */
+    public static final Block ALTAR = registerPlain("altar", true,
+            key -> new Block(BlockBehaviour.Properties.of().setId(key).mapColor(net.minecraft.world.level.material.MapColor.COLOR_PURPLE)
+                    .strength(2.0f).sound(net.minecraft.world.level.block.SoundType.AMETHYST)
+                    .lightLevel(state -> 7).requiresCorrectToolForDrops()));
+
+    private static Block registerPlain(String name, boolean withItem,
+            java.util.function.Function<ResourceKey<Block>, Block> make) {
+        Identifier id = Identifier.fromNamespaceAndPath(BensVillagersMod.MOD_ID, name);
+        ResourceKey<Block> blockKey = ResourceKey.create(Registries.BLOCK, id);
+        Block block = Registry.register(BuiltInRegistries.BLOCK, blockKey, make.apply(blockKey));
+        if (withItem) {
+            ResourceKey<Item> itemKey = ResourceKey.create(Registries.ITEM, id);
+            Registry.register(BuiltInRegistries.ITEM, itemKey,
+                    new BlockItem(block, new Item.Properties().setId(itemKey).useBlockDescriptionPrefix()));
+        }
+        return block;
+    }
+
     private static TownMapBlock register() {
         ResourceKey<Block> blockKey = ResourceKey.create(Registries.BLOCK, TOWN_MAP_ID);
         TownMapBlock block = new TownMapBlock();
@@ -40,5 +67,7 @@ public final class ModBlocks {
      * eagerly from a ModInitializer during mod init — before datapack/recipe loading —
      * otherwise the item is missing when recipes referencing it are validated.
      */
-    public static void init() {}
+    public static void init() {
+        net.minecraft.world.level.block.entity.BlockEntityTypes.BRUSHABLE_BLOCK.addValidBlock(DISTURBED_EARTH);
+    }
 }

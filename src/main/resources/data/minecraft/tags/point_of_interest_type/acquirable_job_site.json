@@ -1,6 +1,7 @@
 {
   "values": [
-    "bens-villagers:registrar"
+    "bens-villagers:registrar",
+    "bens-villagers:witch_doctor"
   ],
   "replace": false
 }

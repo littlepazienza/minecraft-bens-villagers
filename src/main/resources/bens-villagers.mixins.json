@@ -3,6 +3,8 @@
   "package": "bensvillagers.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "AbstractVillagerMixin",
+    "BrushableBlockEntityAccess",
     "PoolElementStructurePieceAccess",
     "SetWalkTargetFromBlockMemoryMixin",
     "SinglePoolElementAccess",

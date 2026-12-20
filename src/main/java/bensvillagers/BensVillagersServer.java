@@ -78,12 +78,31 @@ public class BensVillagersServer implements ModInitializer {
         ModVillagers.init();
         VillagerHooks.init(deeds);
         UseItemCallback.EVENT.register(deeds::read);
-        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> deeds.lost(entity));
-        ServerLivingEntityEvents.MOB_CONVERSION.register((before, after, context) -> deeds.lost(before));
+        // The death is written down before the deeds are let go, while the bed is still theirs.
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
+            deeds.deaths.died(entity, source);
+            deeds.lost(entity);
+        });
+        ServerLivingEntityEvents.MOB_CONVERSION.register((before, after, context) -> {
+            deeds.deaths.converted(before, after);
+            deeds.lost(before);
+        });
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_UNLOAD.register(
+                (entity, level) -> deeds.deaths.itemRemoved(entity));
+        net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register(
+                (level, player, pos, state, blockEntity) -> {
+                    if (level instanceof net.minecraft.server.level.ServerLevel server) deeds.deaths.blockBroken(server, pos);
+                });
+        net.fabricmc.fabric.api.event.player.UseEntityCallback.EVENT.register((player, level, hand, entity, hit) ->
+                level instanceof net.minecraft.server.level.ServerLevel server
+                        && entity instanceof net.minecraft.world.entity.npc.villager.Villager villager && !player.isSpectator()
+                        ? deeds.deaths.useOnVillager(player, server, hand, villager)
+                        : net.minecraft.world.InteractionResult.PASS);
         ServerChunkEvents.CHUNK_LOAD.register(ModVillagers::noteTownMaps);
         try {
             CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.BUILDING_BLOCKS).register(output -> {
                 output.accept(new ItemStack(ModBlocks.TOWN_MAP));
+                output.accept(new ItemStack(ModBlocks.ALTAR));
             });
         } catch (Throwable t) {
             Log.d("[WorldMap] creative tab registration skipped: " + t);

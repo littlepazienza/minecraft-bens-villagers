@@ -4,7 +4,8 @@ Draft from 2026-12-20. The goals are the user's; the mechanics are proposals.
 Built on 2026-12-20: A1, B1, B2, B4, C1, C2, then the deed book and registrar (E1-E5),
 then the registrar's rounds and the bed limit (F1-F6), then registrar villages (G1-G3).
 The deed book was made read-only the same day, which takes back B1, B2, C1 and C2 for now.
-The rest is not built.
+Then first versions of D1-D11 (deaths, remains, the registrar's map, the witch doctor). The rest is
+not built.
 
 ## The rule
 
@@ -56,7 +57,8 @@ world. No button moves, rehomes or revives a villager.
 
 The registrar doesn't bury anyone: he keeps the record. How a villager died decides what is left of
 them and where, and each cause is its own small puzzle built on what the game already does. A
-witch doctor can bring them back. Not built.
+witch doctor can bring them back. First versions built 2026-12-20; not yet: the dead greyed out in
+the Town Map's list and on its map (D1), and a witch doctor's house in villages (D11).
 
 **The record**
 
@@ -75,11 +77,18 @@ witch doctor can bring them back. Not built.
 **What each cause leaves**
 
 - **D3** Fell, suffocated, starved, hit by an arrow and the like: their **remains**, a block where
-  they died, brushed like suspicious sand to give their **keepsake**. Mined instead, or crushed by
-  a falling block or blown up, the keepsake is lost. The map's X is the spot.
+  they died, brushed like suspicious sand to give their **keepsake**. On sand or gravel it is
+  suspicious sand or gravel; elsewhere it is a new block, disturbed earth, made the same way.
+  - The vanilla rules for suspicious blocks apply: mined instead of brushed, blown up, or left
+    with nothing under it so it falls, the keepsake is lost. Remains last until then, as the
+    suspicious sand in trail ruins does.
+  - The map's X is the spot.
 - **D4** Drowned: the remains settle into the bottom as suspicious sand or gravel. The X marks the
   stretch of water; finding it means diving and searching.
-- **D5** Killed by a zombie: the zombie picks up the keepsake and, holding it, never despawns.
+- **D5** Killed by a zombie: the zombie that did it takes the keepsake in hand and, holding it,
+  never despawns. (Vanilla zombies pick things up only sometimes; this one always does.)
+  - On Hard a zombie always turns the villager instead (D6), and on Normal half the time, so D5
+    is mostly an Easy and Normal story.
   - When it dies the keepsake drops, as anything a mob picked up does. From there it is an item:
     5 minutes on the ground, destroyed by lava, fire and cactus, so where I kill it matters.
   - If nobody picks it up in time, it sinks into the ground as remains where it lay, and the
@@ -88,23 +97,28 @@ witch doctor can bring them back. Not built.
 - **D6** Turned into a zombie villager: not dead. I cure them the vanilla way and they keep their
   deed and their record is closed. If they die as a zombie villager they leave remains as in D3,
   with a **tainted** keepsake that looks it.
-- **D7** Killed in a raid: the pillagers carry the keepsake to their outpost and it is in the
-  chest at the top. The map marks the outpost, as an explorer map does.
+- **D7** Killed in a raid: the raider who did it carries the keepsake, as the zombie does (D5).
+  Win the raid and it drops with that raider; if the raid is lost the raider stays around the
+  village with it. (Changed from the outpost chest: raiders don't come from an outpost, which can
+  be thousands of blocks away.)
 - **D8** Burned in lava: nothing is left. The record says so and the registrar sells no map.
-- **D9** Struck by lightning: vanilla makes them a witch. The record says so, the X marks where,
-  and that witch never despawns, so I am chasing that one witch. The witch doctor can turn them
-  back (D11).
+- **D9** Struck by lightning: vanilla makes them a witch, and vanilla already keeps that witch
+  from despawning. The record says so and the X marks where. To bring them back I get that witch
+  to the witch doctor's altar: a witch won't take a lead, so it means a boat or a minecart, the way
+  players already move villagers, while she throws potions at me.
 - **D10** Killed by a player: remains as in D3, and the record names the player, so everyone can
   read it. The witch doctor won't revive them for that player; someone else must.
 
 **The witch doctor**
 
 - **D11** A new villager with a new workstation: a small altar of things like soul sand, candles and
-  an amethyst shard. Every vanilla block that would fit already has a job.
+  an amethyst shard. Every vanilla block that would fit already has a job. An unemployed villager
+  takes the altar as they take any workstation. Later, a witch doctor's house could generate in
+  swamp villages or beside witch huts.
   - Give them the keepsake and a totem of undying; a tainted keepsake also takes a golden apple,
     the cure's own ingredient. The ritual takes a night. At dawn the villager walks out of the
     witch doctor's house with the same name, job, level and trades.
-  - The witch from D9 is brought back to the witch doctor instead (how: to work out).
+  - The witch from D9, brought to the altar, is turned back the same night for a totem alone.
   - If their bed is still free, the registrar brings them their deed again.
 
 ### The deed book
@@ -181,6 +195,5 @@ witch doctor can bring them back. Not built.
   aside: deeds written with the book (too free), a deed kept in a chest to steal, a deed lying on
   the bed to pick up (both just a hunt for a token).
 
-- How the witch doctor turns a witch back (D9, D11).
-- How long remains last before they are plain ground again.
-- What the remains block, the keepsake, the witch doctor's altar and their house look like.
+- What disturbed earth, the keepsake and the witch doctor's altar look like.
+- What the witch doctor trades besides reviving.

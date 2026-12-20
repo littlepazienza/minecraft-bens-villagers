@@ -18,6 +18,10 @@ public final class VillagerHooks {
     }
 
     /** A child is only born when a bed is left over in the whole village. */
+    public static void traded(net.minecraft.world.item.trading.MerchantOffer offer) {
+        if (deeds != null) deeds.deaths.traded(offer);
+    }
+
     public static boolean mayBeBorn(ServerLevel level, Villager parent) {
         if (deeds == null) return true;
         Settlement village = deeds.census.at(level, parent.getX(), parent.getZ());

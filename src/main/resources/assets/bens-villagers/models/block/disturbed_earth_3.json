@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "bens-villagers:block/disturbed_earth_3"
+  }
+}

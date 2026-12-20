@@ -24,7 +24,21 @@ public final class ModItems {
             new DataComponentType.Builder<UUID>().persistent(UUIDUtil.CODEC)
                     .networkSynchronized(UUIDUtil.STREAM_CODEC).build());
 
+    /** A keepsake of someone who died as a zombie villager. */
+    public static final DataComponentType<Boolean> TAINTED = Registry.register(
+            BuiltInRegistries.DATA_COMPONENT_TYPE, id("tainted"),
+            new DataComponentType.Builder<Boolean>().persistent(com.mojang.serialization.Codec.BOOL)
+                    .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.BOOL).build());
+
+    /** Marks the registrar's map to someone's remains among his trades. */
+    public static final DataComponentType<Boolean> REMAINS_MAP = Registry.register(
+            BuiltInRegistries.DATA_COMPONENT_TYPE, id("remains_map"),
+            new DataComponentType.Builder<Boolean>().persistent(com.mojang.serialization.Codec.BOOL)
+                    .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.BOOL).build());
+
     public static final Item DEED_BOOK = register("deed_book", 1);
+    /** What is left of a villager with a deed, to bring them back at the witch doctor's. */
+    public static final Item KEEPSAKE = register("keepsake", 1);
     /**
      * What a registrar hands over, for show. Worlds from the first version may also hold some, and
      * the game warns of missing content when an item it knew is gone, so this one must stay.
@@ -57,6 +71,15 @@ public final class ModItems {
             book.set(VILLAGER, villager);
             book.set(DataComponents.ITEM_NAME, Component.translatable("item.bens-villagers.deed_book.of", name));
         }
+    }
+
+    static ItemStack keepsake(UUID villager, String name, boolean tainted) {
+        ItemStack stack = new ItemStack(KEEPSAKE);
+        stack.set(VILLAGER, villager);
+        if (tainted) stack.set(TAINTED, true);
+        stack.set(DataComponents.ITEM_NAME, Component.translatable(
+                tainted ? "item.bens-villagers.keepsake.tainted" : "item.bens-villagers.keepsake.of", name));
+        return stack;
     }
 
     private static Identifier id(String path) {

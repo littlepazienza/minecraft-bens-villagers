@@ -31,6 +31,7 @@ import java.util.UUID;
  *   deed.&lt;n&gt;=x,y,z,BED|JOB,villager-uuid or -,name
  *   registrar.&lt;villager-uuid&gt;=x,y,z of their Town Map,name
  *   resident.&lt;villager-uuid&gt;=x,y,z,marks,day last seen,name (see {@link Resident})
+ *   death.&lt;villager-uuid&gt;=see {@link Death}; the villager themself is in bens-villagers-souls/
  *   cleared.&lt;n&gt;=x,z                          (where a player deleted or moved away an area)
  * </pre>
  * The file is plain text and hand-editable: rename, move (cx/cz), or resize
@@ -65,6 +66,7 @@ public class VillageStore {
     private final List<Deed> deeds = new ArrayList<>();
     private final List<Registrar> registrars = new ArrayList<>();
     private final Map<UUID, Resident> residents = new HashMap<>();
+    private final Map<UUID, Death> deaths = new java.util.LinkedHashMap<>();
     /**
      * Transient computed-village int id -> durable VillageRecord UUID, refreshed
      * by ServerMapGatherer on every build. Lets a UI rename update BOTH name
@@ -519,6 +521,37 @@ public class VillageStore {
         return true;
     }
 
+    /* ---------- deaths ---------- */
+
+    synchronized List<Death> allDeaths() {
+        load();
+        return List.copyOf(deaths.values());
+    }
+
+    synchronized Death death(UUID villager) {
+        load();
+        return deaths.get(villager);
+    }
+
+    synchronized Death deathHeldBy(UUID holder) {
+        load();
+        for (Death d : deaths.values()) if (holder.equals(d.holder())) return d;
+        return null;
+    }
+
+    synchronized void setDeath(Death death) {
+        load();
+        if (death.equals(deaths.get(death.villager()))) return;
+        deaths.put(death.villager(), death);
+        save();
+        Log.event("DEATH " + death.write());
+    }
+
+    /** Where dead villagers are kept to be brought back, or null in tests. */
+    Path soulsFolder() {
+        return path == null ? null : path.resolveSibling("bens-villagers-souls");
+    }
+
     /* ---------- residents: kept in memory, as they change all the time ---------- */
 
     synchronized List<Resident> allResidents() {
@@ -664,6 +697,10 @@ public class VillageStore {
                     else if (key.startsWith("registrar.")) {
                         registrars.add(Registrar.parse(UUID.fromString(key.substring(10)), value));
                     }
+                    else if (key.startsWith("death.")) {
+                        UUID id = UUID.fromString(key.substring(6));
+                        deaths.put(id, Death.parse(id, value));
+                    }
                     else if (key.startsWith("resident.")) {
                         UUID id = UUID.fromString(key.substring(9));
                         residents.put(id, Resident.parse(id, value));
@@ -784,6 +821,7 @@ public class VillageStore {
                 for (Registrar g : registrars) {
                     w.write("registrar." + g.villager() + "=" + sanitize(g.write()) + "\n");
                 }
+                for (Death d : deaths.values()) w.write("death." + d.villager() + "=" + sanitize(d.write()) + "\n");
                 for (Resident resident : residents.values()) {
                     w.write("resident." + resident.id() + "=" + sanitize(resident.write()) + "\n");
                 }

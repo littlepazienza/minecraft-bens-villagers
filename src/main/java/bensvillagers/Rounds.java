@@ -397,6 +397,7 @@ final class Rounds {
         }
         if (resident != null) {
             census.remove(resident);
+            deeds.deaths.noticed(dead);
             Log.event("REGISTRAR noticed the death of " + resident.name());
         }
     }
