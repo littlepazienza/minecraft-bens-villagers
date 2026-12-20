@@ -91,7 +91,7 @@ public class BensVillagersServer implements ModInitializer {
                 (entity, level) -> deeds.deaths.itemRemoved(entity));
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register(
                 (level, player, pos, state, blockEntity) -> {
-                    if (level instanceof net.minecraft.server.level.ServerLevel server) deeds.deaths.blockBroken(server, pos);
+                    if (level instanceof net.minecraft.server.level.ServerLevel server) deeds.deaths.blockBroken(server, pos, blockEntity);
                 });
         net.fabricmc.fabric.api.event.player.UseEntityCallback.EVENT.register((player, level, hand, entity, hit) ->
                 level instanceof net.minecraft.server.level.ServerLevel server

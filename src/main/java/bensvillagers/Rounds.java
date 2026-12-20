@@ -32,9 +32,11 @@ import net.minecraft.world.phys.Vec3;
  * and look in on everybody once. They walk from one bed, workstation or bell to the next.
  */
 final class Rounds {
-    /** The round starts this long into the day; before that, only new deeds and homeless villagers count. */
-    private static final int ROUND_START = 3000;
+    /** The round starts with the working day; new deeds and homeless villagers still come first. */
+    private static final int ROUND_START = 2000;
     private static final double MEETING_RANGE = 4, BELL_RANGE = 8;
+    /** Anyone this near and in sight is met on the way, so a big village takes fewer walks. */
+    private static final double GREETING_RANGE = 6;
     /** Passing this near a spot on the way is enough, as some are behind walls. */
     private static final double PASSING_RANGE = 10;
     /** Farther than this a villager may not find a bed alone, so the registrar leads them there. */
@@ -43,7 +45,7 @@ final class Rounds {
     private static final double HOME_DISTANCE = 60;
     private static final double DIRECT_DISTANCE = 32;
     private static final float SPEED = 0.6f;
-    private static final int PATIENCE = 12, MAX_FAILURES = 5, SKIP_TICKS = 24000;
+    private static final int PATIENCE = 12, MAX_FAILURES = 5, SKIP_TICKS = 24000, SHORE_REACH = 10;
 
     private enum Kind { VISIT, BURY, LEAD, RETURN }
 
@@ -57,8 +59,11 @@ final class Rounds {
         final Set<Spot> blocked = new HashSet<>();
         WalkTarget target;
         BlockPos aim;
+        /** In water: the bank they are climbing out at, and banks that didn't work. */
+        BlockPos shore;
+        final Set<BlockPos> badShores = new HashSet<>();
         double closest;
-        int waited, failures;
+        int waited, failures, unreachable;
         long retargetAt;
     }
 
@@ -129,9 +134,10 @@ final class Rounds {
         Settlement village = census.at(level, registrar.x(), registrar.z());
         if (village == null) return;
         if (second) {
-            double range = brain.isActive(Activity.MEET) ? BELL_RANGE : MEETING_RANGE;
+            double range = brain.isActive(Activity.MEET) ? BELL_RANGE : GREETING_RANGE;
             for (Villager other : level.getEntitiesOfClass(Villager.class, villager.getBoundingBox().inflate(range), Villager::isAlive)) {
-                if (!other.isSleeping()) meet(level, village, villager, other);
+                if (!other.isSleeping() && (other == villager || other.distanceTo(villager) <= MEETING_RANGE
+                        || villager.hasLineOfSight(other))) meet(level, village, villager, other);
             }
         }
         Round round = rounds.get(villager.getUUID());
@@ -290,7 +296,17 @@ final class Rounds {
 
         // Straight there from nearby, else by way of the next spot on the road map.
         BlockPos aim = place;
-        if (far(villager, place, DIRECT_DISTANCE)) {
+        if (villager.isInWater() && !villager.blockPosition().closerThan(place, MEETING_RANGE)) {
+            // Out of the water first, on the side they are heading for.
+            if (round.shore == null) round.shore = shoreNear(level, villager, place, round.badShores);
+            if (round.shore != null) aim = round.shore;
+        } else {
+            round.shore = null;
+            round.badShores.clear();
+        }
+        if (round.shore != null && aim == round.shore) {
+            // nothing more to plan until they are ashore
+        } else if (far(villager, place, DIRECT_DISTANCE)) {
             if (round.way == null) {
                 round.way = new ArrayList<>(village.route(villager.getX(), villager.getZ(), place.getX(), place.getZ(), round.blocked));
             }
@@ -305,7 +321,26 @@ final class Rounds {
             round.waited = 0;
             round.retargetAt = 0;
         }
-        if (second && !progresses(villager, round)) {
+        if (second && aim == place && cannotReach(villager, place)) {
+            if (++round.unreachable >= 3) {
+                giveUp(level, villager, goal);
+                return;
+            }
+        } else if (second) round.unreachable = 0;
+        boolean stuck = second && !progresses(villager, round);
+        if (stuck && round.shore != null && aim == round.shore) {
+            // That bank is too steep. Try another; being stuck in a river is no reason to give up on anyone.
+            round.badShores.add(round.shore);
+            round.shore = null;
+            round.waited = 0;
+            round.closest = Double.MAX_VALUE;
+            if (round.badShores.size() >= MAX_FAILURES) {
+                Log.event("REGISTRAR " + deeds.nameOf(villager) + " can't climb out of the water at "
+                        + villager.blockPosition().toShortString());
+                giveUp(level, villager, goal);
+                return;
+            }
+        } else if (stuck) {
             round.failures++;
             round.waited = 0;
             round.closest = Double.MAX_VALUE;
@@ -320,6 +355,17 @@ final class Rounds {
                 return;
             }
         }
+        if (round.shore != null && aim == round.shore) {
+            // Path finding from water often finds nothing: swim straight for the bank and climb out.
+            BlockPos shore = round.shore;
+            villager.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+            villager.getNavigation().stop();
+            villager.getMoveControl().setWantedPosition(shore.getX() + 0.5, shore.getY(), shore.getZ() + 0.5, 1.0);
+            if (Math.hypot(shore.getX() + 0.5 - villager.getX(), shore.getZ() + 0.5 - villager.getZ()) < 2.5
+                    || villager.horizontalCollision) villager.getJumpControl().jump();
+            villager.getLookControl().setLookAt(shore.getX() + 0.5, shore.getY() + 1, shore.getZ() + 0.5);
+            return;
+        }
         // Anything else on their mind would lead them astray. A failed attempt isn't repeated every tick.
         Brain<Villager> brain = villager.getBrain();
         WalkTarget current = brain.getMemory(MemoryModuleType.WALK_TARGET).orElse(null);
@@ -329,6 +375,49 @@ final class Rounds {
             brain.setMemory(MemoryModuleType.WALK_TARGET, round.target);
         }
         brain.eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
+    }
+
+    /**
+     * The nearest dry block to stand on, at most one step above the water, that leads toward
+     * {@code toward}. Null if there is none in reach.
+     */
+    private static BlockPos shoreNear(ServerLevel level, Villager villager, BlockPos toward, Set<BlockPos> bad) {
+        BlockPos at = villager.blockPosition();
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int dx = -SHORE_REACH; dx <= SHORE_REACH; dx++) {
+            for (int dz = -SHORE_REACH; dz <= SHORE_REACH; dz++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    p.set(at.getX() + dx, at.getY() + dy, at.getZ() + dz);
+                    if (bad.contains(p) || !standable(level, p)) continue;
+                    double score = Math.sqrt(p.distSqr(at)) + 0.3 * Math.sqrt(p.distSqr(toward));
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = p.immutable();
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static boolean standable(ServerLevel level, BlockPos pos) {
+        BlockPos below = pos.below();
+        return level.getFluidState(pos).isEmpty() && level.getFluidState(pos.above()).isEmpty()
+                && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
+                && level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty()
+                && level.getBlockState(below).isFaceSturdy(level, below, net.minecraft.core.Direction.UP);
+    }
+
+    /**
+     * The game's own path finder found no way all the way there, e.g. to a bed under a river:
+     * following its best try would only take them to the nearest point, often the water above.
+     */
+    private static boolean cannotReach(Villager villager, BlockPos place) {
+        net.minecraft.world.level.pathfinder.Path path = villager.getNavigation().getPath();
+        return path != null && path.getTarget().closerThan(place, 3) && !path.canReach()
+                && path.getEndNode() != null && path.getEndNode().asBlockPos().distSqr(place) > MEETING_RANGE * MEETING_RANGE;
     }
 
     private static boolean progresses(Villager villager, Round round) {

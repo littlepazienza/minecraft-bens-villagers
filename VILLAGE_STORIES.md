@@ -115,10 +115,12 @@ the Town Map's list and on its map (D1), and a witch doctor's house in villages 
   an amethyst shard. Every vanilla block that would fit already has a job. An unemployed villager
   takes the altar as they take any workstation. Later, a witch doctor's house could generate in
   swamp villages or beside witch huts.
-  - Give them the keepsake and a totem of undying; a tainted keepsake also takes a golden apple,
-    the cure's own ingredient. The ritual takes a night. At dawn the villager walks out of the
-    witch doctor's house with the same name, job, level and trades.
+  - The keepsake and a totem of undying are laid on the altar, where they show, like books in a
+    chiseled bookshelf; a tainted keepsake also takes a golden apple, the cure's own ingredient.
+    With a witch doctor working the altar the ritual takes a night. At dawn the villager walks
+    out at the altar with the same name, job, level and trades.
   - The witch from D9, brought to the altar, is turned back the same night for a totem alone.
+  - Each keepsake shows the villager's trade: a book for a librarian, wheat for a farmer.
   - If their bed is still free, the registrar brings them their deed again.
 
 ### The deed book

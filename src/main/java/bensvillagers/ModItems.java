@@ -73,9 +73,14 @@ public final class ModItems {
         }
     }
 
-    static ItemStack keepsake(UUID villager, String name, boolean tainted) {
+    /** A keepsake that shows the villager's trade, e.g. a book for a librarian ({@code profession} as "minecraft:librarian"). */
+    static ItemStack keepsake(UUID villager, String name, boolean tainted, String profession) {
         ItemStack stack = new ItemStack(KEEPSAKE);
         stack.set(VILLAGER, villager);
+        if (profession != null && !profession.isEmpty()) {
+            stack.set(DataComponents.CUSTOM_MODEL_DATA, new net.minecraft.world.item.component.CustomModelData(
+                    java.util.List.of(), java.util.List.of(), java.util.List.of(profession), java.util.List.of()));
+        }
         if (tainted) stack.set(TAINTED, true);
         stack.set(DataComponents.ITEM_NAME, Component.translatable(
                 tainted ? "item.bens-villagers.keepsake.tainted" : "item.bens-villagers.keepsake.of", name));

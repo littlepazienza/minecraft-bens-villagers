@@ -434,6 +434,21 @@ public class ServerMapGatherer {
                     }
                 }
             }
+            // A new village's POIs point at its provisional record after the first sync, so the
+            // lineage vote finds it before the bootstrap above can promote it. Without this the
+            // village stays provisional for good and gets a new UUID whenever its center moves.
+            if (settled && names.isTransientVillage(resolved.id())) {
+                UUID provisional = resolved.id();
+                if (pendingProvisionals.values().removeIf(r -> r.id().equals(provisional))) {
+                    names.dropTransientVillage(provisional);
+                    names.setVillage(resolved);
+                    storedVillages.add(resolved);
+                    matchSnapshot.add(resolved);
+                    Log.event("VILLAGE created (settled) id=" + resolved.id()
+                            + " name='" + resolved.name() + "' center=" + Math.round(vil.cx())
+                            + "," + Math.round(vil.cz()) + " radius=" + resolved.radius());
+                }
+            }
             claimedRecords.add(resolved.id());
             resolvedRecords.add(resolved);
         }

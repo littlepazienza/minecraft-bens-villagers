@@ -1,6 +1,6 @@
 # 1.0 test night
 
-The mod in your Minecraft is the one to test (installed 17:11). The server upload
+The mod in your Minecraft is the one to test (installed 18:50). The server upload
 folder `dist/server-bundle` has the same mod now. Tick each line or note what went wrong; any
 line that fails, tell me which and what you saw.
 
@@ -52,23 +52,30 @@ amethyst shard, soul sand, amethyst shard. Place it near an unemployed villager:
 **witch doctor** (green robe).
 
 - [ ] A villager with a deed who falls to death leaves **disturbed earth** (or suspicious sand or
-      gravel) where they died. Brushing it gives their **keepsake**; mining it loses it.
+      gravel) where they died, and the chat says how they died. Brushing it gives their
+      **keepsake**, which shows their trade (a book for a librarian, wheat for a farmer). Mining it
+      drops the keepsake too.
 - [ ] After the registrar has been by, the deed book's **Deaths** pages list them: cause, day, and
       what is left where.
 - [ ] Raise the registrar to journeyman: he sells a **Map to <name>'s Remains** for 8 emeralds and a
       map, with an X. With nobody to find it is crossed out.
-- [ ] Hand the witch doctor the keepsake with a **totem of undying** in your inventory. That night
-      the altar smoulders; at dawn they walk out with their name, job, level and trades, and the
-      registrar brings their deed if the bed is free.
+- [ ] Lay the keepsake and a **totem of undying** on the altar (use them on it; empty hand takes
+      the last one back). They show on its top. With a witch doctor working there the altar
+      smoulders; at dawn they walk out at the altar, alive, with their name, job, level and trades,
+      and the registrar brings their deed if the bed is free. (One who never traded comes back
+      jobless and takes a new workstation, as vanilla does.)
 - [ ] Killed by a zombie (Easy): the zombie holds the keepsake in its off hand and drops it when
       killed. Left lying 5 minutes, it sinks into the ground as remains.
 - [ ] Killed by a pillager in a raid: same, with the pillager.
 - [ ] Drowned: remains at the bottom of the water. Burned in lava: nothing; the book says so.
 - [ ] Turned into a zombie villager (Hard): cure them the normal way and they keep their deed. If
-      they die as a zombie villager, the keepsake is **tainted** and also needs a golden apple.
+      they die as a zombie villager, the keepsake is **tainted** and the altar also needs a golden
+      apple.
 - [ ] Struck by lightning: the witch keeps; bring her within a few blocks of the altar (boat or
-      minecart) and hand the witch doctor a totem. At dawn she is the villager again.
-- [ ] A player who killed a villager is refused by the witch doctor; someone else can do it.
+      minecart) and lay a totem on the altar. At dawn she is the villager again.
+- [ ] The altar won't take a keepsake from the player who killed that villager; someone else can.
+- [ ] Re-check from the first test night: in a **new** world the Town Map stays on its own village
+      after beds are broken or placed, and with M in the middle of the village.
 
 ## 7. Multiplayer server
 

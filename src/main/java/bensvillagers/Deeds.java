@@ -259,18 +259,38 @@ final class Deeds {
                 .filter(site -> site.dimension() == level.dimension()).map(GlobalPos::pos).orElse(null);
     }
 
-    /** A villager died or turned into something else. As with a pet, players nearby are told if it was a registrar. */
+    /**
+     * A villager died or turned into something else. As with a pet, players nearby are told
+     * when a registrar is lost, or when a villager the registrar wrote a deed for dies.
+     */
     void lost(LivingEntity entity) {
         if (!(entity instanceof Villager villager) || !(villager.level() instanceof ServerLevel level)
                 || store.get() == null) return;
+        boolean deeded = store.get().deedOf(villager.getUUID(), Deed.Kind.BED) != null
+                || store.get().deedOf(villager.getUUID(), Deed.Kind.JOB) != null;
         loseTownMap(level, villager);
         census.gone(villager.getUUID(), nameOf(villager));
         Registrar registrar = store.get().allRegistrars().stream()
                 .filter(r -> r.villager().equals(villager.getUUID())).findFirst().orElse(null);
-        if (registrar == null || !store.get().removeRegistrar(villager.getUUID())) return;
-        census.vacate(registrar, level.getGameTime());
-        Log.event("REGISTRAR lost: " + nameOf(villager));
+        boolean wasRegistrar = registrar != null && store.get().removeRegistrar(villager.getUUID());
+        if (wasRegistrar) {
+            census.vacate(registrar, level.getGameTime());
+            Log.event("REGISTRAR lost: " + nameOf(villager));
+        }
+        if (wasRegistrar || deeded && villager.isDeadOrDying()) tellNearby(level, villager);
+    }
+
+    private void tellNearby(ServerLevel level, Villager villager) {
         Component message = villager.getCombatTracker().getDeathMessage();
+        // The Town Map's name for them, in place of their profession.
+        String given = store.get().villagerName(villager.getUUID());
+        if (given != null && !given.isEmpty()
+                && message.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t
+                && t.getArgs().length > 0) {
+            Object[] args = t.getArgs().clone();
+            args[0] = Component.literal(given);
+            message = Component.translatable(t.getKey(), args);
+        }
         for (ServerPlayer player : level.players()) {
             if (player.distanceTo(villager) <= Registrar.REACH) player.sendSystemMessage(message);
         }

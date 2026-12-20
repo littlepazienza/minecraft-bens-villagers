@@ -1,6 +1,132 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "bens-villagers:item/keepsake"
+    "type": "minecraft:select",
+    "property": "minecraft:custom_model_data",
+    "index": 0,
+    "cases": [
+      {
+        "when": "minecraft:armorer",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_armorer"
+        }
+      },
+      {
+        "when": "minecraft:butcher",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_butcher"
+        }
+      },
+      {
+        "when": "minecraft:cartographer",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_cartographer"
+        }
+      },
+      {
+        "when": "minecraft:cleric",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_cleric"
+        }
+      },
+      {
+        "when": "minecraft:farmer",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_farmer"
+        }
+      },
+      {
+        "when": "minecraft:fisherman",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_fisherman"
+        }
+      },
+      {
+        "when": "minecraft:fletcher",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_fletcher"
+        }
+      },
+      {
+        "when": "minecraft:leatherworker",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_leatherworker"
+        }
+      },
+      {
+        "when": "minecraft:librarian",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_librarian"
+        }
+      },
+      {
+        "when": "minecraft:mason",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_mason"
+        }
+      },
+      {
+        "when": "minecraft:shepherd",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_shepherd"
+        }
+      },
+      {
+        "when": "minecraft:toolsmith",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_toolsmith"
+        }
+      },
+      {
+        "when": "minecraft:weaponsmith",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_weaponsmith"
+        }
+      },
+      {
+        "when": "minecraft:nitwit",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_nitwit"
+        }
+      },
+      {
+        "when": "minecraft:none",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_none"
+        }
+      },
+      {
+        "when": "bens-villagers:registrar",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_registrar"
+        }
+      },
+      {
+        "when": "bens-villagers:witch_doctor",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake_witch_doctor"
+        }
+      }
+    ],
+    "fallback": {
+      "type": "minecraft:model",
+      "model": "bens-villagers:item/keepsake"
+    }
   }
 }

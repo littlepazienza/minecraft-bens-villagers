@@ -10,7 +10,8 @@
     "SinglePoolElementAccess",
     "StructurePiecesBuilderMixin",
     "StructureTemplatePoolAccess",
-    "VillagerMakeLoveMixin"
+    "VillagerMakeLoveMixin",
+    "WalkNodeEvaluatorMixin"
   ],
   "injectors": {
     "defaultRequire": 1

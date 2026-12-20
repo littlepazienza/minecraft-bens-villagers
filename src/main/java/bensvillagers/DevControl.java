@@ -122,6 +122,8 @@ final class DevControl {
                 screen.mouseReleased(event);
             }
             case "close" -> client.setScreenAndShow(null);
+            case "reload" -> client.reloadResourcePacks();
+            case "break" -> client.gameMode.startDestroyBlock(new net.minecraft.core.BlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])), net.minecraft.core.Direction.UP);
             case "click" -> {
                 if (screen == null) throw new IllegalStateException("no screen open");
                 MouseButtonEvent event = new MouseButtonEvent(Double.parseDouble(a[1]),

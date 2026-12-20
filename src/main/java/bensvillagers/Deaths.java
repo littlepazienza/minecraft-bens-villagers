@@ -180,8 +180,10 @@ final class Deaths {
         store.get().setDeath(death.heldBy(holder.getUUID()).with(Death.State.CARRIED));
     }
 
-    private static ItemStack keepsakeOf(Death death) {
-        return ModItems.keepsake(death.villager(), death.name(), death.tainted());
+    private ItemStack keepsakeOf(Death death) {
+        String profession = soul(death.villager())
+                .map(tag -> tag.getCompoundOrEmpty("VillagerData").getStringOr("profession", "")).orElse("");
+        return ModItems.keepsake(death.villager(), death.name(), death.tainted(), profession);
     }
 
     /**
@@ -262,11 +264,18 @@ final class Deaths {
     }
 
     /** Remains mined instead of brushed are lost, as with suspicious sand. */
-    void blockBroken(ServerLevel level, BlockPos pos) {
+    /** Digging up remains instead of brushing them still turns up the keepsake. */
+    void blockBroken(ServerLevel level, BlockPos pos, net.minecraft.world.level.block.entity.BlockEntity blockEntity) {
         if (store.get() == null) return;
         for (Death death : store.get().allDeaths()) {
             if (death.state() == Death.State.REMAINS && death.x() == pos.getX() && death.y() == pos.getY() && death.z() == pos.getZ()) {
-                store.get().setDeath(death.with(Death.State.GONE));
+                ItemStack keepsake = blockEntity instanceof net.minecraft.world.level.block.entity.BrushableBlockEntity remains
+                        ? remains.getItem() : ItemStack.EMPTY;
+                if (!keepsake.is(ModItems.KEEPSAKE)) keepsake = keepsakeOf(death);
+                ItemEntity item = new ItemEntity(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, keepsake.copy());
+                item.setUnlimitedLifetime();
+                level.addFreshEntity(item);
+                store.get().setDeath(death.with(Death.State.LOOSE));
             }
         }
     }
@@ -305,63 +314,84 @@ final class Deaths {
             offerMap(level, villager);
             return InteractionResult.PASS;
         }
-        if (!villager.getVillagerData().profession().is(ModVillagers.WITCH_DOCTOR)) return InteractionResult.PASS;
-        ItemStack held = player.getMainHandItem();
-        if (held.is(ModItems.KEEPSAKE)) return bringBack(player, level, villager, held);
-        if (held.is(Items.TOTEM_OF_UNDYING)) return turnWitchBack(player, level, villager, held);
         return InteractionResult.PASS;
     }
 
-    private InteractionResult bringBack(Player player, ServerLevel level, Villager doctor, ItemStack keepsake) {
-        Death death = store.get().death(keepsake.get(ModItems.VILLAGER));
-        boolean tainted = Boolean.TRUE.equals(keepsake.get(ModItems.TAINTED));
-        int totem = slotOf(player, Items.TOTEM_OF_UNDYING), apple = slotOf(player, Items.GOLDEN_APPLE);
-        if (death == null || death.state() == Death.State.BACK || death.state() == Death.State.RITUAL
-                || player.getUUID().equals(death.killer()) || totem < 0 || tainted && apple < 0) {
-            refuse(level, doctor);
-            return InteractionResult.SUCCESS;
+    /**
+     * Lays something on an altar. A keepsake is refused if its villager can't be brought back,
+     * or if the one laying it down killed them.
+     */
+    boolean offer(ServerLevel level, BlockPos pos, AltarBlockEntity altar, Player player, ItemStack stack) {
+        if (store.get() == null || ritualAt(pos) != null) return false;
+        if (stack.is(ModItems.KEEPSAKE)) {
+            Death death = store.get().death(stack.get(ModItems.VILLAGER));
+            if (death == null || death.state() == Death.State.BACK || death.state() == Death.State.RITUAL
+                    || player.getUUID().equals(death.killer())) {
+                level.playSound(null, pos, SoundEvents.VILLAGER_NO, SoundSource.NEUTRAL, 1f, 1f);
+                return false;
+            }
         }
-        if (!player.hasInfiniteMaterials()) {
-            keepsake.shrink(1);
-            player.getInventory().getItem(totem).shrink(1);
-            if (tainted) player.getInventory().getItem(apple).shrink(1);
+        if (!altar.put(stack)) return false;
+        level.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 1f, 1f);
+        return true;
+    }
+
+    /** Takes back what was laid down last, unless the ritual has begun. */
+    void takeBack(ServerLevel level, BlockPos pos, AltarBlockEntity altar, Player player) {
+        if (store.get() == null || ritualAt(pos) != null) return;
+        ItemStack taken = altar.takeLast();
+        if (!player.addItem(taken)) net.minecraft.world.Containers.dropItemStack(level, player.getX(), player.getY(), player.getZ(), taken);
+        level.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 1f, 0.7f);
+    }
+
+    /** With everything laid down and a witch doctor working the altar, the ritual begins. */
+    void altarTick(ServerLevel level, BlockPos pos, AltarBlockEntity altar) {
+        if (store.get() == null || altar.totem().isEmpty() || ritualAt(pos) != null) return;
+        Death death = null;
+        if (!altar.keepsake().isEmpty()) {
+            Death owner = store.get().death(altar.keepsake().get(ModItems.VILLAGER));
+            boolean tainted = Boolean.TRUE.equals(altar.keepsake().get(ModItems.TAINTED));
+            if (owner == null || owner.state() == Death.State.BACK || owner.state() == Death.State.RITUAL || tainted && altar.apple().isEmpty()) return;
+            death = owner.heldBy(null);
+        } else {
+            for (Death d : store.get().allDeaths()) {
+                if (d.state() == Death.State.WITCH && level.getEntity(d.holder()) instanceof Witch witch
+                        && witch.blockPosition().closerThan(pos, ALTAR_RANGE)) {
+                    death = d;
+                    break;
+                }
+            }
         }
-        BlockPos altar = altarOf(doctor);
-        store.get().setDeath(death.heldBy(null).ritualOn(Rounds.day(level), altar.getX(), altar.getY(), altar.getZ()));
-        begin(level, doctor, altar);
+        if (death == null) return;
+        Villager doctor = doctorAt(level, pos);
+        if (doctor == null) return;
+        store.get().setDeath(death.ritualOn(Rounds.day(level), pos.getX(), pos.getY(), pos.getZ()));
+        begin(level, doctor, pos);
         Log.event("WITCH DOCTOR begins bringing back " + death.name());
-        return InteractionResult.SUCCESS;
     }
 
-    private InteractionResult turnWitchBack(Player player, ServerLevel level, Villager doctor, ItemStack totem) {
-        BlockPos altar = altarOf(doctor);
-        for (Death death : store.get().allDeaths()) {
-            if (death.state() != Death.State.WITCH || !(level.getEntity(death.holder()) instanceof Witch witch)
-                    || !witch.blockPosition().closerThan(altar, ALTAR_RANGE)) continue;
-            if (player.getUUID().equals(death.killer())) break;
-            if (!player.hasInfiniteMaterials()) totem.shrink(1);
-            store.get().setDeath(death.ritualOn(Rounds.day(level), altar.getX(), altar.getY(), altar.getZ()));
-            begin(level, doctor, altar);
-            Log.event("WITCH DOCTOR begins turning back " + death.name());
-            return InteractionResult.SUCCESS;
+    /** The altar was broken mid-ritual: the keepsake falls where it stood, a witch stays a witch. */
+    void altarRemoved(ServerLevel level, BlockPos pos, AltarBlockEntity altar) {
+        if (store.get() == null) return;
+        Death death = ritualAt(pos);
+        if (death == null) return;
+        boolean witch = death.cause() == Death.Cause.LIGHTNING && death.holder() != null && altar.keepsake().isEmpty();
+        store.get().setDeath(witch ? death.with(Death.State.WITCH) : death.with(Death.State.LOOSE, pos.getX(), pos.getY(), pos.getZ()));
+    }
+
+    private Death ritualAt(BlockPos pos) {
+        for (Death d : store.get().allDeaths()) {
+            if (d.state() == Death.State.RITUAL && d.x() == pos.getX() && d.y() == pos.getY() && d.z() == pos.getZ()) return d;
         }
-        return InteractionResult.PASS; // a totem for something else, or no witch here: trade as usual
+        return null;
     }
 
-    private static BlockPos altarOf(Villager doctor) {
-        return doctor.getBrain().getMemory(MemoryModuleType.JOB_SITE).map(GlobalPos::pos).orElse(doctor.blockPosition());
-    }
-
-    private static int slotOf(Player player, net.minecraft.world.item.Item item) {
-        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-            if (player.getInventory().getItem(i).is(item)) return i;
-        }
-        return player.hasInfiniteMaterials() ? 0 : -1;
-    }
-
-    private static void refuse(ServerLevel level, Villager doctor) {
-        doctor.setUnhappyCounter(40);
-        level.playSound(null, doctor.blockPosition(), SoundEvents.VILLAGER_NO, SoundSource.NEUTRAL, 1f, 1f);
+    /** A witch doctor who works at this altar, if one is about. */
+    private static Villager doctorAt(ServerLevel level, BlockPos altar) {
+        return level.getEntitiesOfClass(Villager.class, new net.minecraft.world.phys.AABB(altar).inflate(64),
+                v -> v.getVillagerData().profession().is(ModVillagers.WITCH_DOCTOR)
+                        && v.getBrain().getMemory(MemoryModuleType.JOB_SITE).map(GlobalPos::pos).filter(altar::equals).isPresent())
+                .stream().findFirst().orElse(null);
     }
 
     private static void begin(ServerLevel level, Villager doctor, BlockPos altar) {
@@ -390,9 +420,11 @@ final class Deaths {
         BlockPos altar = new BlockPos(death.x(), death.y(), death.z());
         if (!level.isLoaded(altar)) return; // waits until someone is near
         BlockPos at = altar.above();
-        if (death.cause() == Death.Cause.LIGHTNING && death.holder() != null) {
+        AltarBlockEntity offerings = level.getBlockEntity(altar) instanceof AltarBlockEntity a ? a : null;
+        if (death.cause() == Death.Cause.LIGHTNING && death.holder() != null && (offerings == null || offerings.keepsake().isEmpty())) {
             if (!(level.getEntity(death.holder()) instanceof Witch witch) || !witch.blockPosition().closerThan(altar, ALTAR_RANGE)) {
                 store.get().setDeath(death.with(Death.State.WITCH)); // she got away; the totem is spent
+                if (offerings != null) offerings.consume(false);
                 return;
             }
             at = witch.blockPosition();
@@ -410,12 +442,19 @@ final class Deaths {
         tag.putShort("DeathTime", (short) 0);
         tag.putShort("Fire", (short) 0);
         tag.putShort("Air", (short) 300);
+        // Whoever died falling would otherwise land again the moment they are back.
+        tag.putDouble("fall_distance", 0);
+        tag.remove("Motion");
+        tag.remove("active_effects");
         villager.load(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), tag));
+        villager.resetFallDistance();
+        villager.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
         if (level.getEntity(villager.getUUID()) != null) villager.setUUID(UUID.randomUUID());
         villager.snapTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, villager.getYRot(), 0);
         villager.setHealth(villager.getMaxHealth());
         villager.clearFire();
         if (!level.addFreshEntity(villager)) return;
+        if (offerings != null) offerings.consume(true);
         level.playSound(null, at, SoundEvents.TOTEM_USE, SoundSource.NEUTRAL, 1f, 1f);
         level.sendParticles(ParticleTypes.TOTEM_OF_UNDYING, villager.getX(), villager.getY() + 1, villager.getZ(), 60, 0.5, 0.8, 0.5, 0.4);
         store.get().setDeath(death.heldBy(null).with(Death.State.BACK));

@@ -34,9 +34,14 @@ public final class ModBlocks {
 
     /** The witch doctor's workstation. */
     public static final Block ALTAR = registerPlain("altar", true,
-            key -> new Block(BlockBehaviour.Properties.of().setId(key).mapColor(net.minecraft.world.level.material.MapColor.COLOR_PURPLE)
+            key -> new AltarBlock(BlockBehaviour.Properties.of().setId(key).mapColor(net.minecraft.world.level.material.MapColor.COLOR_PURPLE)
                     .strength(2.0f).sound(net.minecraft.world.level.block.SoundType.AMETHYST)
                     .lightLevel(state -> 7).requiresCorrectToolForDrops()));
+
+    /** What lies on an altar. */
+    public static final net.minecraft.world.level.block.entity.BlockEntityType<AltarBlockEntity> ALTAR_ENTITY = Registry.register(
+            BuiltInRegistries.BLOCK_ENTITY_TYPE, Identifier.fromNamespaceAndPath(BensVillagersMod.MOD_ID, "altar"),
+            new net.minecraft.world.level.block.entity.BlockEntityType<>(AltarBlockEntity::new, java.util.Set.of(ALTAR)));
 
     private static Block registerPlain(String name, boolean withItem,
             java.util.function.Function<ResourceKey<Block>, Block> make) {

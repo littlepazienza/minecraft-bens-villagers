@@ -22,6 +22,28 @@ public final class VillagerHooks {
         if (deeds != null) deeds.deaths.traded(offer);
     }
 
+    static boolean offerOnAltar(ServerLevel level, BlockPos pos, AltarBlockEntity altar,
+            net.minecraft.world.entity.player.Player player, net.minecraft.world.item.ItemStack stack) {
+        return deeds != null && deeds.deaths.offer(level, pos, altar, player, stack);
+    }
+
+    static void takeFromAltar(ServerLevel level, BlockPos pos, AltarBlockEntity altar, net.minecraft.world.entity.player.Player player) {
+        if (deeds != null) deeds.deaths.takeBack(level, pos, altar, player);
+    }
+
+    static void altarTick(ServerLevel level, BlockPos pos, AltarBlockEntity altar) {
+        if (deeds != null) deeds.deaths.altarTick(level, pos, altar);
+    }
+
+    static void altarRemoved(ServerLevel level, BlockPos pos, AltarBlockEntity altar) {
+        if (deeds != null) deeds.deaths.altarRemoved(level, pos, altar);
+    }
+
+    /** Whether a mob is a registrar, whose rounds take her through everyone's porch. */
+    public static boolean isRegistrar(net.minecraft.world.entity.Mob mob) {
+        return mob instanceof Villager villager && villager.getVillagerData().profession().is(ModVillagers.REGISTRAR);
+    }
+
     public static boolean mayBeBorn(ServerLevel level, Villager parent) {
         if (deeds == null) return true;
         Settlement village = deeds.census.at(level, parent.getX(), parent.getZ());
