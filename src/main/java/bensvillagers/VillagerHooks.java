@@ -39,12 +39,12 @@ public final class VillagerHooks {
         if (deeds != null) deeds.deaths.altarRemoved(level, pos, altar);
     }
 
-    /** Whether a mob is a registrar, whose rounds take her through everyone's porch. */
-    public static boolean isRegistrar(net.minecraft.world.entity.Mob mob) {
-        return mob instanceof Villager villager && villager.getVillagerData().profession().is(ModVillagers.REGISTRAR);
+    /** Dev only: starts the registrar's walking test. */
+    public static String startWalkTest(ServerLevel level, int minutes) {
+        return deeds == null ? "no deeds" : deeds.rounds.startWalkTest(level, minutes);
     }
 
-    public static boolean mayBeBorn(ServerLevel level, Villager parent) {
+        public static boolean mayBeBorn(ServerLevel level, Villager parent) {
         if (deeds == null) return true;
         Settlement village = deeds.census.at(level, parent.getX(), parent.getZ());
         if (village == null) return true;

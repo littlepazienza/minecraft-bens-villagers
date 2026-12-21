@@ -33,29 +33,12 @@ class SettlementTest {
     }
 
     @Test
-    void theRouteNeverNeedsALongWalk() {
-        List<Spot> spots = new ArrayList<>();
-        for (int x = 0; x <= 360; x += 15) spots.add(at(x, (x / 15) % 3 * 10));
-        List<Spot> way = new Settlement(spots).route(2, 1, 358, 1, Set.of());
-        assertEquals(spots.getFirst(), way.getFirst());
-        assertEquals(spots.getLast(), way.getLast());
-        for (int i = 1; i < way.size(); i++) {
-            assertTrue(way.get(i).distance(way.get(i - 1).x(), way.get(i - 1).z()) <= 48);
-        }
-    }
-
-    @Test
-    void theRouteGoesAroundABlockedSpotOrEndsIfItCannot() {
-        Spot a = at(0, 0), direct = at(40, 0), around1 = at(20, 40), around2 = at(60, 40), b = at(80, 0);
-        Settlement village = new Settlement(List.of(a, direct, around1, around2, b));
-        assertEquals(List.of(a, direct, b), village.route(0, 0, 80, 0, Set.of()));
-        assertEquals(List.of(a, around1, around2, b), village.route(0, 0, 80, 0, Set.of(direct)));
-        assertEquals(List.of(), village.route(0, 0, 80, 0, Set.of(direct, around2)));
-    }
-
-    @Test
-    void nothingToWalkByGivesNoRoute() {
-        assertEquals(List.of(), new Settlement(List.of(at(0, 0))).route(0, 0, 9, 9, Set.of(at(0, 0))));
+    void aSpareBedDeepBelowIsNotPartOfTown() {
+        Spot house = new Spot(0, 64, 0, true), spare = new Spot(3, 66, 2, true), cellar = new Spot(5, -7, 5, true);
+        Settlement village = new Settlement(List.of(house, spare, cellar));
+        village.used = Set.of(house);
+        assertTrue(village.isInTown(spare));
+        assertFalse(village.isInTown(cellar));
     }
 
     @Test

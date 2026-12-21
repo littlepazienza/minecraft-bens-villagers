@@ -123,6 +123,44 @@ final class DevControl {
             }
             case "close" -> client.setScreenAndShow(null);
             case "reload" -> client.reloadResourcePacks();
+            case "watercost" -> {
+                RoutePlanner.waterCost = Float.parseFloat(a[1]);
+                Log.event("ROUTE water now costs " + RoutePlanner.waterCost + " a block");
+            }
+            case "walktest" -> {
+                MinecraftServer server = client.getSingleplayerServer();
+                server.execute(() -> Log.event("WALKTEST " + VillagerHooks.startWalkTest(server.overworld(), Integer.parseInt(a[1]))));
+            }
+            case "blocks" -> {
+                // Logs the blocks around a place, one layer at a time: . air, ~ water, # solid, other letters by name.
+                int x = Integer.parseInt(a[1]), y = Integer.parseInt(a[2]), z = Integer.parseInt(a[3]), r = Integer.parseInt(a[4]);
+                StringBuilder out = new StringBuilder("BLOCKS around " + x + "," + y + "," + z);
+                java.util.Map<String, Character> names = new java.util.LinkedHashMap<>();
+                for (int dy = 3; dy >= -2; dy--) {
+                    out.append("\n y=").append(y + dy);
+                    for (int dz = -r; dz <= r; dz++) {
+                        out.append("\n  ");
+                        for (int dx = -r; dx <= r; dx++) {
+                            net.minecraft.core.BlockPos pos = new net.minecraft.core.BlockPos(x + dx, y + dy, z + dz);
+                            net.minecraft.world.level.block.state.BlockState state = client.level.getBlockState(pos);
+                            char c;
+                            if (state.isAir()) c = '.';
+                            else if (state.getBlock() == net.minecraft.world.level.block.Blocks.WATER) c = '~';
+                            else if (state.isCollisionShapeFullBlock(client.level, pos)) c = '#';
+                            else {
+                                String name = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath()
+                                        + (state.getFluidState().isEmpty() ? "" : "+water");
+                                Character known = names.get(name);
+                                if (known == null) { known = (char) ('a' + names.size()); names.put(name, known); }
+                                c = known;
+                            }
+                            out.append(dx == 0 && dz == 0 ? Character.toUpperCase(c) == c ? '@' : Character.toUpperCase(c) : c);
+                        }
+                    }
+                }
+                out.append("\n ").append(names);
+                Log.event(out.toString());
+            }
             case "break" -> client.gameMode.startDestroyBlock(new net.minecraft.core.BlockPos(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])), net.minecraft.core.Direction.UP);
             case "click" -> {
                 if (screen == null) throw new IllegalStateException("no screen open");

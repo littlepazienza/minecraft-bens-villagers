@@ -103,16 +103,25 @@ final class Census {
 
     private static List<Settlement> map(ServerLevel level, List<Registrar> registrars) {
         Set<Spot> spots = new HashSet<>();
+        Set<Spot> used = new HashSet<>();
         for (Registrar r : registrars) {
             level.getPoiManager().getInRange(type -> type.is(PoiTypes.HOME) || type.is(PoiTypes.MEETING)
                             || VillagerProfession.ALL_ACQUIRABLE_JOBS.test(type),
                     new BlockPos(r.x(), r.y(), r.z()), (int) Registrar.REACH, PoiManager.Occupancy.ANY).forEach(poi -> {
                 BlockPos pos = poi.getPos();
-                spots.add(new Spot(pos.getX(), pos.getY(), pos.getZ(), poi.getPoiType().is(PoiTypes.HOME)));
+                Spot spot = new Spot(pos.getX(), pos.getY(), pos.getZ(), poi.getPoiType().is(PoiTypes.HOME));
+                spots.add(spot);
+                if (poi.getPoiType().is(PoiTypes.MEETING) || poi.getFreeTickets() < poi.getPoiType().value().maxTickets()) used.add(spot);
             });
         }
-        return Settlement.group(spots).stream()
+        List<Settlement> out = Settlement.group(spots).stream()
                 .filter(s -> registrars.stream().anyMatch(r -> s.includes(r.x(), r.z()))).toList();
+        for (Settlement settlement : out) {
+            Set<Spot> mine = new HashSet<>(settlement.spots);
+            mine.retainAll(used);
+            settlement.used = mine;
+        }
+        return out;
     }
 
     // ---- The roll ----
@@ -219,7 +228,7 @@ final class Census {
 
     /** Beds nobody claims and no deed is for. */
     List<Spot> freeBeds(ServerLevel level, Settlement village) {
-        return village.beds().stream().filter(bed -> isFree(level, bed)).toList();
+        return village.beds().stream().filter(bed -> village.isInTown(bed) && isFree(level, bed)).toList();
     }
 
     private boolean isFree(ServerLevel level, Spot bed) {

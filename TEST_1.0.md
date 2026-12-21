@@ -1,6 +1,6 @@
 # 1.0 test night
 
-The mod in your Minecraft is the one to test (installed 18:50). The server upload
+The mod in your Minecraft is the one to test (installed 21:08). The server upload
 folder `dist/server-bundle` has the same mod now. Tick each line or note what went wrong; any
 line that fails, tell me which and what you saw.
 
@@ -82,6 +82,20 @@ amethyst shard, soul sand, amethyst shard. Place it near an unemployed villager:
 - [ ] Upload both jars from `dist/server-bundle` to the server's mods folder and restart.
 - [ ] You can join; the Town Map and M work; names you change are kept after a restart.
 - [ ] Repeat a couple of lines from 1-4 and 6 on the server.
+
+## 8. The registrar finds her way (new tonight)
+
+On your server village. She plans each walk all the way there before setting off, so watch a
+long one: she should take the bridge rather than swim, and keep to your dirt paths where they go
+her way.
+
+- [ ] She crosses the river by the bridge, and climbs out on her own if she ends up in water.
+- [ ] Walls of stacked trapdoors are walls to every villager; a single trapdoor is still stepped over.
+- [ ] She doesn't stand stuck on a garden fence or in a corner for more than half a minute.
+- [ ] By evening she has met everyone who can be walked to. Villagers sealed in (like the stone
+      hut at 170, 64, 116) are skipped, not chased all day.
+- [ ] With a second Town Map and registrar in a big village, the two share the rounds and
+      nobody is left out.
 
 ## When it passes
 
