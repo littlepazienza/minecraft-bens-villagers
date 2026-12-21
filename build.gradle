@@ -71,3 +71,10 @@ if (project.hasProperty('hotswap')) {
         }
     }
 }
+
+// Ship the license inside the mod jar.
+jar {
+    from("LICENSE") {
+        rename { "LICENSE_bens-villagers" }
+    }
+}

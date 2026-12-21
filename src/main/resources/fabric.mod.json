@@ -3,14 +3,28 @@
   "id": "bens-villagers",
   "version": "1.0.0",
   "name": "Bens Villagers",
-  "description": "Press M for an in-game world map (villagers, beds, jobsites, bells). Works singleplayer AND multiplayer via server sync.",
-  "authors": ["Ben Pazienza"],
+  "description": "A registrar keeps order in your village: deeds for beds and jobs, a Town Map of the village, rounds through town, births by the bed count, and a witch doctor's altar to bring the dead back.",
+  "authors": [
+    "Ben Pazienza"
+  ],
+  "contact": {
+    "sources": "https://github.com/littlepazienza/minecraft-bens-villagers",
+    "issues": "https://github.com/littlepazienza/minecraft-bens-villagers/issues"
+  },
+  "license": "MIT",
+  "icon": "assets/bens-villagers/icon.png",
   "environment": "*",
   "entrypoints": {
-    "client": ["bensvillagers.BensVillagersMod"],
-    "main": ["bensvillagers.BensVillagersServer"]
+    "client": [
+      "bensvillagers.BensVillagersMod"
+    ],
+    "main": [
+      "bensvillagers.BensVillagersServer"
+    ]
   },
-  "mixins": ["bens-villagers.mixins.json"],
+  "mixins": [
+    "bens-villagers.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "26.3",
