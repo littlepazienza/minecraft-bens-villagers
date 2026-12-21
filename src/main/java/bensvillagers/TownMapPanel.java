@@ -13,17 +13,13 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.ImageButton;
 import net.minecraft.client.gui.components.WidgetSprites;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
-import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
-import net.minecraft.client.gui.screens.recipebook.RecipeBookTabButton;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.crafting.RecipeBookCategory;
 
 /**
  * The recipe-book-style panel beside the Town Map window: an areas tab and a villagers tab,
@@ -63,8 +59,7 @@ final class TownMapPanel {
     private final int x;
     private final int y;
     private final EditBox search;
-    private final RecipeBookTabButton areasTab;
-    private final RecipeBookTabButton villagersTabButton;
+    private final PanelTabs tabs;
     private final ImageButton back;
     private final ImageButton forward;
     private final List<Row> rows = new ArrayList<>();
@@ -75,8 +70,9 @@ final class TownMapPanel {
         this.font = font;
         this.x = x;
         this.y = y;
-        areasTab = tab(0, new ItemStack(ModBlocks.TOWN_MAP), false);
-        villagersTabButton = tab(1, new ItemStack(Items.VILLAGER_SPAWN_EGG), true);
+        MapLayout.Rect a = TownMapPane.tab(0), v = TownMapPane.tab(1);
+        tabs = new PanelTabs(x + a.x(), y + a.y(), new ItemStack(ModBlocks.TOWN_MAP),
+                x + v.x(), y + v.y(), new ItemStack(Items.VILLAGER_SPAWN_EGG), this::selectTab);
         MapLayout.Rect s = TownMapPane.SEARCH;
         search = new EditBox(font, x + s.x(), y + s.y(), s.w(), s.h(), Component.translatable("itemGroup.search"));
         search.setMaxLength(50);
@@ -96,13 +92,6 @@ final class TownMapPanel {
         selectTab(villagersTab);
     }
 
-    private RecipeBookTabButton tab(int index, ItemStack icon, boolean villagers) {
-        MapLayout.Rect r = TownMapPane.tab(index);
-        return new RecipeBookTabButton(x + r.x(), y + r.y(),
-                new RecipeBookComponent.TabInfo(icon, Optional.empty(), new RecipeBookCategory()),
-                button -> selectTab(villagers));
-    }
-
     private ImageButton arrow(MapLayout.Rect r, WidgetSprites sprites, int step) {
         return new ImageButton(x + r.x(), y + r.y(), r.w(), r.h(), sprites, button -> {
             page += step;
@@ -111,7 +100,7 @@ final class TownMapPanel {
     }
 
     List<AbstractWidget> widgets() {
-        List<AbstractWidget> all = new ArrayList<>(List.of(search, areasTab, villagersTabButton, back, forward));
+        List<AbstractWidget> all = new ArrayList<>(List.of(search, tabs.areas(), tabs.villagers(), back, forward));
         all.addAll(rows);
         return all;
     }
@@ -123,18 +112,12 @@ final class TownMapPanel {
     boolean contains(double mouseX, double mouseY) {
         return (mouseX >= x && mouseX < x + TownMapPane.PANEL_WIDTH
                 && mouseY >= y && mouseY < y + TownMapPane.HEIGHT)
-                || areasTab.isMouseOver(mouseX, mouseY) || villagersTabButton.isMouseOver(mouseX, mouseY);
+                || tabs.areas().isMouseOver(mouseX, mouseY) || tabs.villagers().isMouseOver(mouseX, mouseY);
     }
 
     private void selectTab(boolean villagers) {
         villagersTab = villagers;
-        if (villagers) {
-            areasTab.unselect();
-            villagersTabButton.select();
-        } else {
-            villagersTabButton.unselect();
-            areasTab.select();
-        }
+        tabs.select(villagers);
         page = 0;
         refresh();
     }
@@ -152,13 +135,13 @@ final class TownMapPanel {
             int index = page * TownMapPane.ROWS + i;
             rows.get(i).show(index < entries.size() ? entries.get(index) : null);
         }
-        back.visible = page > 0;
-        forward.visible = page < pages - 1;
+        V.setVisible(back, page > 0);
+        V.setVisible(forward, page < pages - 1);
     }
 
     /** The panel and page number; the widgets draw themselves on top. */
     void extractBackground(GuiGraphicsExtractor ctx) {
-        ctx.blit(RenderPipelines.GUI_TEXTURED, BOOK, x, y, 1f, 1f,
+        ctx.blit(V.TEXTURED, BOOK, x, y, 1f, 1f,
                 TownMapPane.PANEL_WIDTH, TownMapPane.HEIGHT, 256, 256);
         int pages = TownMapPane.pageCount(entries.size());
         if (pages > 1) {
@@ -169,7 +152,7 @@ final class TownMapPanel {
     }
 
     /** A vanilla entry square with the entry's name beside it. */
-    private final class Row extends AbstractWidget {
+    private final class Row extends VWidget {
         private final Consumer<Entry> onPick;
         private Entry entry;
         private ItemStack icon = ItemStack.EMPTY;
@@ -200,8 +183,8 @@ final class TownMapPanel {
         }
 
         @Override
-        protected void extractWidgetRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float partialTick) {
-            ctx.blitSprite(RenderPipelines.GUI_TEXTURED, entry.homeless() ? RED_SQUARE : SQUARE, getX(), getY(), height, height);
+        protected void draw(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float partialTick) {
+            ctx.blitSprite(V.TEXTURED, entry.homeless() ? RED_SQUARE : SQUARE, getX(), getY(), height, height);
             if (entry.kind() == Kind.NEW_AREA) {
                 // A plus sign with the shadow that item counts have.
                 plus(ctx, getX() + 13, getY() + 13, 0xFF3F3F3F);
@@ -212,7 +195,7 @@ final class TownMapPanel {
             int textY = getY() + (height - lines.size() * 10) / 2 + 1;
             for (FormattedCharSequence line : lines) {
                 ctx.text(font, line, getX() + TownMapPane.ROW_TEXT_X, textY,
-                        isHoveredOrFocused() ? HOVER_COLOR : TEXT_COLOR);
+                        V.highlighted(this) ? HOVER_COLOR : TEXT_COLOR);
                 textY += 10;
             }
         }

@@ -8,11 +8,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.ImageButton;
 import net.minecraft.client.gui.components.WidgetSprites;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Player;
@@ -28,7 +26,7 @@ import net.minecraft.world.inventory.Slot;
  * (the M key) it shows the player's own inventory menu, of which only the main inventory and
  * hotbar slots are drawn and clickable.
  */
-public class TownMapScreen extends AbstractContainerScreen<AbstractContainerMenu> {
+public class TownMapScreen extends VContainerScreen<AbstractContainerMenu> {
     private static final Identifier LOOM = Identifier.withDefaultNamespace("textures/gui/container/loom.png");
     private static final Identifier CRAFTING =
             Identifier.withDefaultNamespace("textures/gui/container/crafting_table.png");
@@ -83,6 +81,7 @@ public class TownMapScreen extends AbstractContainerScreen<AbstractContainerMenu
         }
         boolean panelOpen = ModSettings.get().panelOpen();
         leftPos = TownMapPane.windowLeft(width, panelOpen);
+        moved();
         String searched = panel == null ? "" : panel.search().getValue();
         boolean searching = panel != null && panel.search().isFocused();
         panel = null;
@@ -122,7 +121,10 @@ public class TownMapScreen extends AbstractContainerScreen<AbstractContainerMenu
         }
         selectName = false;
         // In a narrow window the panel takes the window's place, as the recipe book does.
-        mapButton.visible = bookButton.visible = nameField.visible = !panelCoversWindow();
+        boolean shown = !panelCoversWindow();
+        V.setVisible(mapButton, shown);
+        V.setVisible(bookButton, shown);
+        V.setVisible(nameField, shown);
     }
 
     /** Vanilla would move the focus to the first button after arrow keys were used on the map. */
@@ -230,8 +232,8 @@ public class TownMapScreen extends AbstractContainerScreen<AbstractContainerMenu
     // ---- Drawing ----
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float partialTick) {
-        super.extractBackground(ctx, mouseX, mouseY, partialTick);
+    protected void background(GuiGraphicsExtractor ctx) {
+        super.background(ctx);
         if (panel != null) panel.extractBackground(ctx);
         if (panelCoversWindow()) return;
         // The loom's own art, so resource packs apply. Its slots and pattern list are
@@ -240,25 +242,25 @@ public class TownMapScreen extends AbstractContainerScreen<AbstractContainerMenu
         blitLoom(ctx, 8, 70, 4, 1);
         blitLoom(ctx, 78, 88, 78, 88);
         MapLayout.Rect field = TownMapPane.NAME_FIELD;
-        ctx.blitSprite(RenderPipelines.GUI_TEXTURED, currentName == null ? FIELD_DISABLED : FIELD,
+        ctx.blitSprite(V.TEXTURED, currentName == null ? FIELD_DISABLED : FIELD,
                 leftPos + field.x(), topPos + field.y(), field.w(), field.h());
         if (!(menu instanceof TownMapMenu)) return;
         for (int x : new int[] {TownMapPane.INPUT_X, TownMapPane.RESULT_X}) {
-            ctx.blitSprite(RenderPipelines.GUI_TEXTURED, SLOT,
+            ctx.blitSprite(V.TEXTURED, SLOT,
                     leftPos + x - 1, topPos + TownMapPane.SLOTS_Y - 1, 18, 18);
         }
         MapLayout.Rect arrow = TownMapPane.ARROW;
-        ctx.blit(RenderPipelines.GUI_TEXTURED, CRAFTING, leftPos + arrow.x(), topPos + arrow.y(), 90f, 35f,
+        ctx.blit(V.TEXTURED, CRAFTING, leftPos + arrow.x(), topPos + arrow.y(), 90f, 35f,
                 arrow.w(), arrow.h(), 256, 256);
     }
 
     private void blitLoom(GuiGraphicsExtractor ctx, int y, int height, int textureY, int textureHeight) {
-        ctx.blit(RenderPipelines.GUI_TEXTURED, LOOM, leftPos, topPos + y, 0f, textureY,
+        ctx.blit(V.TEXTURED, LOOM, leftPos, topPos + y, 0f, textureY,
                 imageWidth, height, imageWidth, textureHeight, 256, 256);
     }
 
     @Override
-    protected void extractLabels(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
+    protected void labels(GuiGraphicsExtractor ctx) {
         if (panelCoversWindow()) return;
         String name = currentName == null ? "Loading…" : currentName;
         if (font.width(name) > TownMapPane.TITLE_MAX_W) {
@@ -269,11 +271,8 @@ public class TownMapScreen extends AbstractContainerScreen<AbstractContainerMenu
     }
 
     @Override
-    protected void extractSlots(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
-        if (panelCoversWindow()) return;
-        for (Slot slot : menu.slots) {
-            if (showsSlotAt(slot.y) && slot.isActive()) extractSlot(ctx, slot, mouseX, mouseY);
-        }
+    protected boolean shows(Slot slot) {
+        return !panelCoversWindow() && showsSlotAt(slot.y);
     }
 
     private boolean showsSlotAt(int y) {
@@ -289,9 +288,9 @@ public class TownMapScreen extends AbstractContainerScreen<AbstractContainerMenu
 
     /** Clicking the panel with an item in hand must not throw the item on the ground. */
     @Override
-    protected boolean hasClickedOutside(double mouseX, double mouseY, int left, int top) {
+    protected boolean outside(double mouseX, double mouseY) {
         if (panel != null && panel.contains(mouseX, mouseY)) return false;
-        return super.hasClickedOutside(mouseX, mouseY, left, top);
+        return super.outside(mouseX, mouseY);
     }
 
     // ---- Input ----

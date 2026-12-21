@@ -1,0 +1,336 @@
+{
+  "textures": {
+    "book": "bens-villagers:item/deed_book_3d",
+    "particle": "bens-villagers:item/deed_book"
+  },
+  "elements": [
+    {
+      "name": "front cover",
+      "from": [
+        3.5,
+        2,
+        8.75
+      ],
+      "to": [
+        13,
+        14,
+        9.5
+      ],
+      "faces": {
+        "south": {
+          "uv": [
+            0,
+            0,
+            10,
+            12
+          ],
+          "texture": "#book"
+        },
+        "north": {
+          "uv": [
+            14,
+            0,
+            15,
+            12
+          ],
+          "texture": "#book"
+        },
+        "east": {
+          "uv": [
+            14,
+            0,
+            15,
+            12
+          ],
+          "texture": "#book"
+        },
+        "up": {
+          "uv": [
+            0,
+            14,
+            10,
+            15
+          ],
+          "texture": "#book"
+        },
+        "down": {
+          "uv": [
+            0,
+            14,
+            10,
+            15
+          ],
+          "texture": "#book"
+        }
+      }
+    },
+    {
+      "name": "back cover",
+      "from": [
+        3.5,
+        2,
+        6.5
+      ],
+      "to": [
+        13,
+        14,
+        7.25
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            10,
+            0,
+            0,
+            12
+          ],
+          "texture": "#book"
+        },
+        "south": {
+          "uv": [
+            14,
+            0,
+            15,
+            12
+          ],
+          "texture": "#book"
+        },
+        "east": {
+          "uv": [
+            14,
+            0,
+            15,
+            12
+          ],
+          "texture": "#book"
+        },
+        "up": {
+          "uv": [
+            0,
+            14,
+            10,
+            15
+          ],
+          "texture": "#book"
+        },
+        "down": {
+          "uv": [
+            0,
+            14,
+            10,
+            15
+          ],
+          "texture": "#book"
+        }
+      }
+    },
+    {
+      "name": "pages",
+      "from": [
+        3.5,
+        2.5,
+        7.25
+      ],
+      "to": [
+        12.5,
+        13.5,
+        8.75
+      ],
+      "faces": {
+        "east": {
+          "uv": [
+            10,
+            0,
+            12,
+            11
+          ],
+          "texture": "#book"
+        },
+        "up": {
+          "uv": [
+            0,
+            12,
+            9,
+            14
+          ],
+          "texture": "#book"
+        },
+        "down": {
+          "uv": [
+            0,
+            12,
+            9,
+            14
+          ],
+          "texture": "#book"
+        }
+      }
+    },
+    {
+      "name": "spine",
+      "from": [
+        3,
+        2,
+        6.5
+      ],
+      "to": [
+        3.5,
+        14,
+        9.5
+      ],
+      "faces": {
+        "west": {
+          "uv": [
+            12,
+            0,
+            14,
+            12
+          ],
+          "texture": "#book"
+        },
+        "up": {
+          "uv": [
+            12,
+            0,
+            14,
+            1
+          ],
+          "texture": "#book"
+        },
+        "down": {
+          "uv": [
+            12,
+            11,
+            14,
+            12
+          ],
+          "texture": "#book"
+        },
+        "north": {
+          "uv": [
+            14,
+            0,
+            15,
+            12
+          ],
+          "texture": "#book"
+        },
+        "south": {
+          "uv": [
+            14,
+            0,
+            15,
+            12
+          ],
+          "texture": "#book"
+        }
+      }
+    }
+  ],
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [
+        75,
+        180,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        1
+      ],
+      "scale": [
+        0.45,
+        0.45,
+        0.45
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        75,
+        180,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        1
+      ],
+      "scale": [
+        0.45,
+        0.45,
+        0.45
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        -60,
+        5
+      ],
+      "translation": [
+        1,
+        2.5,
+        -1.5
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        -60,
+        5
+      ],
+      "translation": [
+        1,
+        2.5,
+        -1.5
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    "ground": {
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    "head": {
+      "translation": [
+        0,
+        13,
+        7
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    }
+  }
+}

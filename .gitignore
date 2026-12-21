@@ -34,3 +34,5 @@ dist/server-bundle/worldmap_names.properties
 cleanup-watcher.out
 cleanup-stale-villages.log
 restore-villages.log
+build-26.4.1/
+build-26.4/

@@ -3,12 +3,21 @@ plugins {
     id 'maven-publish'
 }
 
-version = '1.0.0'
+// Built once per Minecraft version: gradlew build (26.3), or gradlew build -Pmc=26.4.1
+def mc = project.findProperty('mc') ?: '26.3'
+def fabricApi = [ '26.3': '0.160.6+26.3', '26.4': '0.169.4+26.4', '26.4.1': '0.170.0+26.4.1' ][mc]
+// 26.4 and 26.4.1 share their code, and one jar runs on both.
+def family = mc.startsWith('26.4') ? '26.4' : mc
+def supports = [ '26.3': '26.3', '26.4': '>=26.4 <26.5' ][family]
+version = '1.0.0+' + family
 group = 'bensvillagers'
 
 base {
     archivesName = 'bens-villagers'
 }
+if (mc != '26.3') layout.buildDirectory = file('build-' + mc)
+sourceSets.main.java.srcDir "src/mc/${family}/java"
+sourceSets.main.resources.srcDir "src/mc/${family}/resources"
 
 repositories {
     mavenCentral()
@@ -17,10 +26,10 @@ repositories {
 }
 
 dependencies {
-    minecraft 'com.mojang:minecraft:26.3'
+    minecraft "com.mojang:minecraft:${mc}"
     mappings 'net.fabricmc:intermediary-named:1.0.0'
     modImplementation 'net.fabricmc:fabric-loader:0.20.1'
-    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.160.6+26.3'
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabricApi}"
 
     // LWJGL GLFW for reliable text input (glfwGetKeyName) — runtime-provided by Minecraft,
     // compile-only here so we don't bundle a duplicate.
@@ -34,13 +43,15 @@ dependencies {
 
 processResources {
     inputs.property 'version', project.version
+    inputs.property 'mc', supports
     filesMatching('fabric.mod.json') {
-        expand 'version': project.version
+        expand 'version': project.version, 'mc': supports
     }
 }
 
 tasks.withType(JavaCompile).configureEach {
     it.options.release = 21
+    it.options.compilerArgs += ['-Xmaxerrs', '2000']
 }
 
 java {

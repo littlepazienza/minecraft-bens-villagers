@@ -23,11 +23,12 @@
     ]
   },
   "mixins": [
-    "bens-villagers.mixins.json"
+    "bens-villagers.mixins.json",
+    "bens-villagers.version.mixins.json"
   ],
   "depends": {
     "fabricloader": ">=0.20.1",
-    "minecraft": "26.3",
+    "minecraft": "${mc}",
     "fabric-api": "*"
   }
 }

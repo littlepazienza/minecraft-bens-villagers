@@ -24,7 +24,8 @@ public abstract class WalkNodeEvaluatorMixin extends NodeEvaluator {
             at = @At("RETURN"), cancellable = true)
     private void bensvillagers$stackedTrapdoorsAreAWall(PathfindingContext context, int x, int y, int z,
             CallbackInfoReturnable<PathType> result) {
-        if (result.getReturnValue() != PathType.TRAPDOOR || !(mob instanceof net.minecraft.world.entity.npc.villager.Villager)) return;
+        if (!(mob instanceof net.minecraft.world.entity.npc.villager.Villager)
+                || !(context.getBlockState(new BlockPos(x, y, z)).getBlock() instanceof TrapDoorBlock)) return;
         if (context.getBlockState(new BlockPos(x, y + 1, z)).getBlock() instanceof TrapDoorBlock
                 || context.getBlockState(new BlockPos(x, y - 1, z)).getBlock() instanceof TrapDoorBlock) {
             result.setReturnValue(PathType.BLOCKED);

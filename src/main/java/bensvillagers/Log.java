@@ -20,8 +20,17 @@ public final class Log {
     private static final String PREFIX = "[BensVillagers] ";
 
     /** Always-on event/audit logging (default true; set bensvillagers.log=false to mute). */
-    private static final boolean EVENT_LOG =
-            !"false".equalsIgnoreCase(System.getProperty("bensvillagers.log", "true"));
+    /** On in development, off in released games unless asked for with -Dbensvillagers.log=true. */
+    private static final boolean EVENT_LOG = Boolean.parseBoolean(System.getProperty("bensvillagers.log",
+            String.valueOf(isDevelopment())));
+
+    private static boolean isDevelopment() {
+        try {
+            return net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment();
+        } catch (Throwable notInAGame) { // unit tests
+            return false;
+        }
+    }
 
     /** Verbose per-frame diagnostics (default false; set bensvillagers.debug=true to enable). */
     private static final boolean DEBUG =
@@ -35,7 +44,7 @@ public final class Log {
     private Log() {
     }
 
-    /** Important, low-frequency event — printed unless {@code bensvillagers.log=false}. */
+    /** Important, low-frequency event — printed in development, or with {@code -Dbensvillagers.log=true}. */
     public static void event(String msg) {
         if (EVENT_LOG) {
             System.out.println(PREFIX + ts() + " " + msg);

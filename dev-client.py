@@ -43,10 +43,10 @@ def start():
     options = ROOT / "run/options.txt"
     if not options.exists():
         options.write_text(OPTIONS, encoding="utf-8")
-    if gradle("classes"):
+    if gradle("classes", *sys.argv[2:]):
         return 1
     STATE.write_text(json.dumps(hashes()), encoding="utf-8")
-    return gradle("runClient", "-Photswap")
+    return gradle("runClient", "-Photswap", *sys.argv[2:])
 
 
 def swap():
@@ -75,6 +75,6 @@ def swap():
 
 if __name__ == "__main__":
     modes = {"start": start, "swap": swap}
-    if len(sys.argv) != 2 or sys.argv[1] not in modes:
+    if len(sys.argv) < 2 or sys.argv[1] not in modes:
         sys.exit(__doc__)
     sys.exit(modes[sys.argv[1]]())

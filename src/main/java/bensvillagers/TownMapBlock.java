@@ -14,7 +14,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -33,15 +32,20 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * on a dedicated server.
  */
 public class TownMapBlock extends Block {
-    public static final VoxelShape SHAPE = Block.box(0, 0, 0, 16, 16, 16);
+    /** A small table: the top with the map on it, four legs, and the spyglass's mount at the back. */
+    public static final VoxelShape SHAPE = net.minecraft.world.phys.shapes.Shapes.or(
+            Block.box(0.5, 10, 0.5, 15.5, 12, 15.5),
+            Block.box(1, 0, 1, 3, 10, 3), Block.box(13, 0, 1, 15, 10, 3),
+            Block.box(1, 0, 13, 3, 10, 15), Block.box(13, 0, 13, 15, 10, 15),
+            Block.box(7, 12, 3, 9, 16, 14));
 
     public TownMapBlock() {
         // Wood-like block: wood sounds, planks-like hardness/toughness. Mined fastest
         // with an axe (see data/minecraft/tags/block/mineable/axe.json). Drops itself
         // via its loot table, so it can be picked up and moved.
-        super(BlockBehaviour.Properties.of()
+        super(V.woodSound(BlockBehaviour.Properties.of())
                 .strength(2.0f, 3.0f)
-                .sound(SoundType.WOOD)
+                .noOcclusion()
                 .setId(ResourceKey.create(Registries.BLOCK, ModBlocks.TOWN_MAP_ID)));
     }
 

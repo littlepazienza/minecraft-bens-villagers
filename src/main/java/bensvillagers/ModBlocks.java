@@ -28,14 +28,14 @@ public final class ModBlocks {
     public static final Block DISTURBED_EARTH = registerPlain("disturbed_earth", false,
             key -> new net.minecraft.world.level.block.BrushableBlock(net.minecraft.world.level.block.Blocks.DIRT,
                     net.minecraft.sounds.SoundEvents.BRUSH_GRAVEL, net.minecraft.sounds.SoundEvents.BRUSH_GRAVEL_COMPLETED,
-                    BlockBehaviour.Properties.of().setId(key).mapColor(net.minecraft.world.level.material.MapColor.DIRT)
-                            .strength(0.25f).sound(net.minecraft.world.level.block.SoundType.GRAVEL)
+                    V.gravelSound(BlockBehaviour.Properties.of()).setId(key).mapColor(net.minecraft.world.level.material.MapColor.DIRT)
+                            .strength(0.25f)
                             .pushReaction(net.minecraft.world.level.material.PushReaction.POPPED)));
 
     /** The witch doctor's workstation. */
     public static final Block ALTAR = registerPlain("altar", true,
-            key -> new AltarBlock(BlockBehaviour.Properties.of().setId(key).mapColor(net.minecraft.world.level.material.MapColor.COLOR_PURPLE)
-                    .strength(2.0f).sound(net.minecraft.world.level.block.SoundType.AMETHYST)
+            key -> new AltarBlock(V.amethystSound(BlockBehaviour.Properties.of()).setId(key).mapColor(net.minecraft.world.level.material.MapColor.COLOR_PURPLE)
+                    .strength(2.0f)
                     .lightLevel(state -> 7).requiresCorrectToolForDrops()));
 
     /** What lies on an altar. */

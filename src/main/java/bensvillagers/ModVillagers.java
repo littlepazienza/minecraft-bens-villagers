@@ -5,7 +5,6 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.util.function.Predicate;
 
-import net.fabricmc.fabric.api.object.builder.v1.world.poi.PoiHelper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
@@ -37,9 +36,9 @@ public final class ModVillagers {
 
     /** Must run during mod init, after {@link ModBlocks#init()}. */
     static void init() {
-        PoiHelper.register(ID, 1, 1, ModBlocks.TOWN_MAP);
+        V.workplace(ID, ModBlocks.TOWN_MAP);
         profession(ID, REGISTRAR, WORKPLACE, SoundEvents.VILLAGER_WORK_CARTOGRAPHER);
-        PoiHelper.register(WITCH_DOCTOR_ID, 1, 1, ModBlocks.ALTAR);
+        V.workplace(WITCH_DOCTOR_ID, ModBlocks.ALTAR);
         profession(WITCH_DOCTOR_ID, WITCH_DOCTOR, ALTAR, SoundEvents.VILLAGER_WORK_CLERIC);
     }
 

@@ -46,7 +46,7 @@ public class TownMapMenu extends AbstractContainerMenu {
     public TownMapMenu(int id, Inventory inventory, ContainerLevelAccess access) {
         super(ModItems.TOWN_MAP_MENU, id);
         this.access = access;
-        addSlot(new Slot(input, 0, TownMapPane.INPUT_X, TownMapPane.SLOTS_Y) {
+        addSlot(new VSlot(input, 0, TownMapPane.INPUT_X, TownMapPane.SLOTS_Y) {
             @Override
             public boolean mayPlace(ItemStack stack) {
                 return isBook(stack);
@@ -57,7 +57,7 @@ public class TownMapMenu extends AbstractContainerMenu {
                 return BOOK_ICON;
             }
         });
-        addSlot(new Slot(result, 0, TownMapPane.RESULT_X, TownMapPane.SLOTS_Y) {
+        addSlot(new VSlot(result, 0, TownMapPane.RESULT_X, TownMapPane.SLOTS_Y) {
             @Override
             public boolean mayPlace(ItemStack stack) {
                 return false;

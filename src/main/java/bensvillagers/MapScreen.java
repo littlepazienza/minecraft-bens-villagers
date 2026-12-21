@@ -12,7 +12,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
@@ -23,7 +22,7 @@ import net.minecraft.util.Mth;
  * zoom, click a villager or their bed or job site to follow just that one. Drag an area's name
  * to move the area, or click it and press Delete to remove it. ESC goes back to the Town Map window.
  */
-public class MapScreen extends Screen {
+public class MapScreen extends VScreen {
     private static final Identifier SCOPE = Identifier.withDefaultNamespace("textures/misc/spyglass_scope.png");
 
     private static final int BLACK = 0xFF000000;
@@ -134,10 +133,10 @@ public class MapScreen extends Screen {
 
     /** The scope covers the whole screen, so there is nothing to dim behind it. */
     @Override
-    public void extractBackground(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float partialTick) {}
+    protected void background(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float partialTick) {}
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float deltaTicks) {
+    protected void draw(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float deltaTicks) {
         ctx.fill(0, 0, width, height, BLACK);
         view.resize(width, height);
         if (updateTerrain()) {
@@ -186,7 +185,7 @@ public class MapScreen extends Screen {
     private void drawScope(GuiGraphicsExtractor ctx) {
         int side = Mth.floor(Math.min(width, height) * scopeScale);
         int x = (width - side) / 2, y = (height - side) / 2;
-        ctx.blit(RenderPipelines.GUI_TEXTURED, SCOPE, x, y, 0f, 0f, side, side, side, side);
+        ctx.blit(V.TEXTURED, SCOPE, x, y, 0f, 0f, side, side, side, side);
         ctx.fill(0, y + side, width, height, BLACK);
         ctx.fill(0, 0, width, y, BLACK);
         ctx.fill(0, y, x, y + side, BLACK);

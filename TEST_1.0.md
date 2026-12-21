@@ -18,7 +18,7 @@ New world, seed **9114216831550536996**. Spawn is near -32, 70, -80.
 ## 2. The Town Map and the deed book
 
 - [ ] Town Map: right-click opens it; the side panel, map button and names work as before.
-- [ ] Away from any Town Map, **M** opens it.
+- [ ] **M** does nothing (it's only for testing).
 - [ ] Empty book and quill in the Town Map's slot gives a deed book.
 - [ ] Reading the book: kept by the registrar, villagers and beds count, who has which bed and
       workstation, who has no bed.
@@ -75,12 +75,12 @@ amethyst shard, soul sand, amethyst shard. Place it near an unemployed villager:
       minecart) and lay a totem on the altar. At dawn she is the villager again.
 - [ ] The altar won't take a keepsake from the player who killed that villager; someone else can.
 - [ ] Re-check from the first test night: in a **new** world the Town Map stays on its own village
-      after beds are broken or placed, and with M in the middle of the village.
+      after beds are broken or placed.
 
 ## 7. Multiplayer server
 
 - [ ] Upload both jars from `dist/server-bundle` to the server's mods folder and restart.
-- [ ] You can join; the Town Map and M work; names you change are kept after a restart.
+- [ ] You can join; the Town Map works; names you change are kept after a restart.
 - [ ] Repeat a couple of lines from 1-4 and 6 on the server.
 
 ## 8. The registrar finds her way (new tonight)

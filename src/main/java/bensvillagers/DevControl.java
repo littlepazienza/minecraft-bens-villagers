@@ -122,6 +122,8 @@ final class DevControl {
                 screen.mouseReleased(event);
             }
             case "close" -> client.setScreenAndShow(null);
+            case "hud" -> { if (client.gui.hud.isHidden() == a[1].equals("on")) client.gui.hud.toggle(); }
+            case "fov" -> client.options.fov().set(Integer.parseInt(a[1]));
             case "reload" -> client.reloadResourcePacks();
             case "watercost" -> {
                 RoutePlanner.waterCost = Float.parseFloat(a[1]);
@@ -189,7 +191,7 @@ final class DevControl {
             }
             case "key" -> {
                 if (screen == null) throw new IllegalStateException("no screen open");
-                screen.keyPressed(new KeyEvent(Integer.parseInt(a[1]),
+                screen.keyPressed(V.key(Integer.parseInt(a[1]),
                         a.length > 2 ? Integer.parseInt(a[2]) : 0, 0));
             }
             case "type" -> {

@@ -1,12 +1,515 @@
 {
-  "parent": "minecraft:block/cube",
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
   "textures": {
-    "up": "bens-villagers:block/town_map",
-    "down": "bens-villagers:block/town_map_bottom",
-    "north": "bens-villagers:block/town_map_side",
-    "south": "bens-villagers:block/town_map_side",
-    "east": "bens-villagers:block/town_map_side",
-    "west": "bens-villagers:block/town_map_side",
-    "particle": "bens-villagers:block/town_map_side"
-  }
+    "map": "bens-villagers:block/town_map",
+    "planks": "minecraft:block/dark_oak_planks",
+    "log": "minecraft:block/dark_oak_log",
+    "spyglass": "bens-villagers:block/town_map_spyglass",
+    "particle": "minecraft:block/dark_oak_planks"
+  },
+  "elements": [
+    {
+      "name": "leg",
+      "from": [
+        1,
+        0,
+        1
+      ],
+      "to": [
+        3,
+        10,
+        3
+      ],
+      "faces": {
+        "north": {
+          "texture": "#log",
+          "uv": [
+            1,
+            6,
+            3,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#log",
+          "uv": [
+            1,
+            6,
+            3,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#log",
+          "uv": [
+            1,
+            6,
+            3,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#log",
+          "uv": [
+            1,
+            6,
+            3,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#log",
+          "uv": [
+            0,
+            0,
+            2,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "name": "leg",
+      "from": [
+        13,
+        0,
+        1
+      ],
+      "to": [
+        15,
+        10,
+        3
+      ],
+      "faces": {
+        "north": {
+          "texture": "#log",
+          "uv": [
+            13,
+            6,
+            15,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#log",
+          "uv": [
+            13,
+            6,
+            15,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#log",
+          "uv": [
+            13,
+            6,
+            15,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#log",
+          "uv": [
+            13,
+            6,
+            15,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#log",
+          "uv": [
+            0,
+            0,
+            2,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "name": "leg",
+      "from": [
+        1,
+        0,
+        13
+      ],
+      "to": [
+        3,
+        10,
+        15
+      ],
+      "faces": {
+        "north": {
+          "texture": "#log",
+          "uv": [
+            1,
+            6,
+            3,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#log",
+          "uv": [
+            1,
+            6,
+            3,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#log",
+          "uv": [
+            1,
+            6,
+            3,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#log",
+          "uv": [
+            1,
+            6,
+            3,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#log",
+          "uv": [
+            0,
+            0,
+            2,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "name": "leg",
+      "from": [
+        13,
+        0,
+        13
+      ],
+      "to": [
+        15,
+        10,
+        15
+      ],
+      "faces": {
+        "north": {
+          "texture": "#log",
+          "uv": [
+            13,
+            6,
+            15,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#log",
+          "uv": [
+            13,
+            6,
+            15,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#log",
+          "uv": [
+            13,
+            6,
+            15,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#log",
+          "uv": [
+            13,
+            6,
+            15,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#log",
+          "uv": [
+            0,
+            0,
+            2,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "name": "top",
+      "from": [
+        0.5,
+        10,
+        0.5
+      ],
+      "to": [
+        15.5,
+        12,
+        15.5
+      ],
+      "faces": {
+        "up": {
+          "texture": "#map",
+          "uv": [
+            0.5,
+            0.5,
+            15.5,
+            15.5
+          ]
+        },
+        "down": {
+          "texture": "#planks",
+          "uv": [
+            0.5,
+            0.5,
+            15.5,
+            15.5
+          ]
+        },
+        "north": {
+          "texture": "#planks",
+          "uv": [
+            0.5,
+            4,
+            15.5,
+            6
+          ]
+        },
+        "south": {
+          "texture": "#planks",
+          "uv": [
+            0.5,
+            4,
+            15.5,
+            6
+          ]
+        },
+        "east": {
+          "texture": "#planks",
+          "uv": [
+            0.5,
+            4,
+            15.5,
+            6
+          ]
+        },
+        "west": {
+          "texture": "#planks",
+          "uv": [
+            0.5,
+            4,
+            15.5,
+            6
+          ]
+        }
+      }
+    },
+    {
+      "name": "mount",
+      "from": [
+        7,
+        12,
+        10.5
+      ],
+      "to": [
+        9,
+        14,
+        12.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#log",
+          "uv": [
+            7,
+            0,
+            8,
+            2.5
+          ]
+        },
+        "south": {
+          "texture": "#log",
+          "uv": [
+            7,
+            0,
+            8,
+            2.5
+          ]
+        },
+        "east": {
+          "texture": "#log",
+          "uv": [
+            7,
+            0,
+            8,
+            2.5
+          ]
+        },
+        "west": {
+          "texture": "#log",
+          "uv": [
+            7,
+            0,
+            8,
+            2.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "objective",
+      "from": [
+        6.5,
+        13.5,
+        1
+      ],
+      "to": [
+        9.5,
+        16.5,
+        8
+      ],
+      "faces": {
+        "north": {
+          "texture": "#spyglass",
+          "uv": [
+            0,
+            13,
+            2,
+            15
+          ]
+        },
+        "east": {
+          "texture": "#spyglass",
+          "uv": [
+            0,
+            7,
+            2,
+            13
+          ],
+          "rotation": 90
+        },
+        "west": {
+          "texture": "#spyglass",
+          "uv": [
+            0,
+            7,
+            2,
+            13
+          ],
+          "rotation": 90
+        },
+        "up": {
+          "texture": "#spyglass",
+          "uv": [
+            0,
+            7,
+            2,
+            13
+          ]
+        },
+        "down": {
+          "texture": "#spyglass",
+          "uv": [
+            0,
+            7,
+            2,
+            13
+          ]
+        }
+      },
+      "rotation": {
+        "angle": 22.5,
+        "axis": "x",
+        "origin": [
+          8,
+          15,
+          8
+        ]
+      }
+    },
+    {
+      "name": "eyepiece",
+      "from": [
+        6.75,
+        13.75,
+        8
+      ],
+      "to": [
+        9.25,
+        16.25,
+        14.5
+      ],
+      "faces": {
+        "south": {
+          "texture": "#spyglass",
+          "uv": [
+            0,
+            0,
+            2,
+            2
+          ]
+        },
+        "east": {
+          "texture": "#spyglass",
+          "uv": [
+            0,
+            2,
+            2,
+            7
+          ],
+          "rotation": 90
+        },
+        "west": {
+          "texture": "#spyglass",
+          "uv": [
+            0,
+            2,
+            2,
+            7
+          ],
+          "rotation": 90
+        },
+        "up": {
+          "texture": "#spyglass",
+          "uv": [
+            0,
+            2,
+            2,
+            7
+          ]
+        },
+        "down": {
+          "texture": "#spyglass",
+          "uv": [
+            0,
+            2,
+            2,
+            7
+          ]
+        }
+      },
+      "rotation": {
+        "angle": 22.5,
+        "axis": "x",
+        "origin": [
+          8,
+          15,
+          8
+        ]
+      }
+    }
+  ]
 }

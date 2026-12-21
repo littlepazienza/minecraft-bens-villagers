@@ -10,7 +10,6 @@ import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -36,7 +35,7 @@ final class TerrainMap implements AutoCloseable {
     private final int reach, size;
     private final boolean[] read;
     private final List<Chunk> unread = new ArrayList<>();
-    private final DynamicTexture texture;
+    private final TerrainTexture texture;
     private TerrainArea area;
 
     /** @param needed blocks from the center to the far side of the village */
@@ -52,8 +51,7 @@ final class TerrainMap implements AutoCloseable {
             for (int z = centerChunkZ - reach; z <= centerChunkZ + reach; z++) unread.add(new Chunk(x, z));
         }
         unread.sort(Comparator.comparingDouble(c -> Math.hypot(c.x() - centerChunkX, c.z() - centerChunkZ)));
-        texture = new DynamicTexture(() -> "Town Map terrain", new NativeImage(size, size, true));
-        Minecraft.getInstance().getTextureManager().register(TEXTURE, texture);
+        texture = new TerrainTexture(TEXTURE, size);
     }
 
     /** Reads newly available chunks. Returns true when the viewable area changed. */
@@ -98,7 +96,7 @@ final class TerrainMap implements AutoCloseable {
     }
 
     private void readChunk(WorldReader world, Chunk chunk) {
-        NativeImage image = texture.getPixels();
+        NativeImage image = texture.pixels();
         for (int x = chunk.x() * 16; x < chunk.x() * 16 + 16; x++) {
             for (int z = chunk.z() * 16; z < chunk.z() * 16 + 16; z++) {
                 Integer color = readTopBlockColor(world, x, z);
@@ -124,7 +122,7 @@ final class TerrainMap implements AutoCloseable {
 
     @Override
     public void close() {
-        Minecraft.getInstance().getTextureManager().release(TEXTURE); // also frees the texture
+        texture.close();
     }
 
     /** Top block vanilla map color at (wx, wz) via bird's-eye heightmap lookup; null if air/void. */

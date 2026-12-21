@@ -46,8 +46,7 @@ public class BensVillagersMod implements ClientModInitializer {
         }
         // Register custom payload type so the client knows how to decode the server's map data
         MapNetworking.register();
-        MenuScreens.<net.minecraft.world.inventory.AbstractContainerMenu, TownMapScreen>register(ModItems.TOWN_MAP_MENU,
-                (menu, inventory, title) -> new TownMapScreen(inventory.player, menu, null));
+        V.townMapScreen();
 
         ClientPlayNetworking.registerGlobalReceiver(OpenDeedBookPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> context.client().setScreenAndShow(
@@ -137,7 +136,7 @@ public class BensVillagersMod implements ClientModInitializer {
             });
         });
 
-        // Dev/test hotkey: M opens the map anchored at the player's position, so the UI
+        // Dev only (never in a released game): M opens the map anchored at the player's position, so the UI
         // can be inspected without walking to a Town Map block. Polled on client tick
         // (edge-triggered) only while no screen is open, so it never fires mid-typing.
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -145,7 +144,8 @@ public class BensVillagersMod implements ClientModInitializer {
             // closes the map cannot immediately reopen it.
             boolean down = com.mojang.blaze3d.platform.InputConstants.isKeyDown(
                     com.mojang.blaze3d.platform.InputConstants.KEY_M);
-            if (down && !mKeyWasDown && client.gui.screen() == null && client.player != null) {
+            if (down && !mKeyWasDown && client.gui.screen() == null && client.player != null
+                    && net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment()) {
                 Log.event("[mapflow] client: M hotkey -> opening MapScreen at player position");
                 openMapAt(client, client.player.getBlockX(), client.player.getBlockZ());
             }
