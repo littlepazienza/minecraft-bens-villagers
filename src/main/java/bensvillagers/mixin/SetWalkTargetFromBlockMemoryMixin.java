@@ -14,7 +14,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** The walk home also makes villagers give up a place that is too far away. A registrar on their round keeps it. */
+/** The walk home also makes villagers give up a place that is too far away. A registrar on
+ * their round keeps it, and a long walk is planned all the way. */
 @Mixin(value = SetWalkTargetFromBlockMemory.class, remap = false)
 abstract class SetWalkTargetFromBlockMemoryMixin {
     @Inject(method = "create", at = @At("RETURN"), cancellable = true, remap = false)
@@ -24,7 +25,8 @@ abstract class SetWalkTargetFromBlockMemoryMixin {
         result.setReturnValue(new OneShot<>() {
             @Override
             public boolean trigger(ServerLevel level, Villager villager, long time) {
-                return !VillagerHooks.isUnderWay(villager) && walk.trigger(level, villager, time);
+                return !VillagerHooks.isUnderWay(villager)
+                        && !VillagerHooks.walks(level, villager, memory, speed, tooFar) && walk.trigger(level, villager, time);
             }
 
             @Override

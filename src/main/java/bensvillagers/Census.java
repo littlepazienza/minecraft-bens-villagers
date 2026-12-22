@@ -41,6 +41,8 @@ final class Census {
     private final Map<UUID, Integer> missing = new HashMap<>();
     /** Registrars who are gone, and when: their village keeps its rules for a day, until someone takes the job. */
     private final Map<Registrar, Long> vacated = new HashMap<>();
+    /** Beds a registrar found no way to, and until when nobody is sent to one. */
+    private final Map<BlockPos, Long> unreachable = new HashMap<>();
     private long mappedAt = Long.MIN_VALUE, savedAt;
     private List<Registrar> mappedFor = List.of();
     private boolean changed;
@@ -53,6 +55,7 @@ final class Census {
         settlements = List.of();
         missing.clear();
         vacated.clear();
+        unreachable.clear();
         mappedAt = Long.MIN_VALUE;
         savedAt = 0;
         mappedFor = List.of();
@@ -98,7 +101,14 @@ final class Census {
     Settlement of(ServerLevel level, Villager villager) {
         BlockPos home = homeOf(level, villager);
         Settlement there = home == null ? null : at(level, home.getX(), home.getZ());
-        return there != null ? there : at(level, villager.getX(), villager.getZ());
+        if (there != null) return there.holds(home.getX(), home.getY(), home.getZ()) ? there : null;
+        return at(level, villager.getX(), villager.getZ());
+    }
+
+    /** Whether a bed is deep under a village, or high above it: no registrar should have given it out. */
+    boolean isOutOfTown(ServerLevel level, BlockPos bed) {
+        Settlement village = at(level, bed.getX(), bed.getZ());
+        return village != null && !village.holds(bed.getX(), bed.getY(), bed.getZ());
     }
 
     private static List<Settlement> map(ServerLevel level, List<Registrar> registrars) {
@@ -115,7 +125,7 @@ final class Census {
             });
         }
         List<Settlement> out = Settlement.group(spots).stream()
-                .filter(s -> registrars.stream().anyMatch(r -> s.includes(r.x(), r.z()))).toList();
+                .filter(s -> registrars.stream().anyMatch(r -> s.holds(r.x(), r.y(), r.z()))).toList();
         for (Settlement settlement : out) {
             Set<Spot> mine = new HashSet<>(settlement.spots);
             mine.retainAll(used);
@@ -226,9 +236,17 @@ final class Census {
 
     // ---- Beds ----
 
-    /** Beds nobody claims and no deed is for. */
+    /** Beds nobody claims, no deed is for, and nobody failed to get to today. */
     List<Spot> freeBeds(ServerLevel level, Settlement village) {
-        return village.beds().stream().filter(bed -> village.isInTown(bed) && isFree(level, bed)).toList();
+        long now = level.getGameTime();
+        unreachable.values().removeIf(until -> now >= until);
+        return village.beds().stream().filter(bed -> village.isInTown(bed) && !unreachable.containsKey(posOf(bed))
+                && isFree(level, bed)).toList();
+    }
+
+    /** There is no way to a bed: the next one is tried, and this one again after a day. */
+    void foundNoWayTo(BlockPos bed, long now) {
+        unreachable.put(bed.immutable(), now + VACANCY);
     }
 
     private boolean isFree(ServerLevel level, Spot bed) {

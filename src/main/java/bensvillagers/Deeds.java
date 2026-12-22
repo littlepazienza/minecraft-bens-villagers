@@ -33,7 +33,10 @@ import net.minecraft.world.entity.npc.villager.VillagerProfession;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.entity.EntityTypeTest;
+import net.minecraft.world.phys.AABB;
 
 /**
  * Keeps deeded beds and workstations for their owners.
@@ -50,6 +53,7 @@ import net.minecraft.world.level.entity.EntityTypeTest;
  */
 final class Deeds {
     private static final int CHECK_INTERVAL = 20;
+    private static final int STUCK_CHECKS = 5;
     /** Owners farther away keep their old place until they are brought near, rather than set off on a trek. */
     private static final double OWNER_RANGE = 128;
     /** How far from an office's registrar its Town Map can be. */
@@ -61,10 +65,13 @@ final class Deeds {
     private final Supplier<VillageStore> store;
     final Census census;
     final Rounds rounds;
+    final Walks walks;
     final Deaths deaths;
     private int ticks;
     /** For each player holding a deed book: whose name is in it, and for how many checks. */
     private final Map<UUID, Holding> holding = new HashMap<>();
+    /** Beds marked as taken with nobody in them, and for how many checks in a row. */
+    private final Map<BlockPos, Integer> stuckBeds = new HashMap<>();
 
     private record Holding(UUID villager, int checks) {}
 
@@ -72,6 +79,7 @@ final class Deeds {
         this.store = store;
         this.census = new Census(store);
         this.rounds = new Rounds(store, census, this);
+        this.walks = new Walks(this);
         this.deaths = new Deaths(store, this);
     }
 
@@ -80,6 +88,7 @@ final class Deeds {
         census.save(level);
         census.reset();
         rounds.reset();
+        walks.reset();
         holding.clear();
     }
 
@@ -324,7 +333,14 @@ final class Deeds {
             check(level);
         }
         rounds.tick(level, second);
+        walks.tick(level);
         deaths.tick(level);
+    }
+
+    /** Whether a villager holds the deed to a place, in a village where deeds count. */
+    boolean isTheirs(ServerLevel level, UUID villager, BlockPos place) {
+        Deed deed = store.get().deedAt(place.getX(), place.getY(), place.getZ());
+        return deed != null && deed.delivered() && villager.equals(deed.owner()) && isKept(level, place);
     }
 
     private void check(ServerLevel level) {
@@ -340,7 +356,12 @@ final class Deeds {
             boolean gone = kindAt(level, pos) != deed.kind();
             if (gone || (deed.kind() == Deed.Kind.JOB && owner != null && !canWorkAt(owner, pos))) {
                 if (store.get().removeDeed(deed)) freeTicketIfUnused(level, deed);
+            } else if (deed.kind() == Deed.Kind.BED && deed.owner() != null && census.isOutOfTown(level, pos)) {
+                // From before trial chambers were told apart from the village above.
+                if (owner != null) forget(owner, MemoryModuleType.HOME, GlobalPos.of(level.dimension(), pos));
+                remove(level, deed);
             } else if (isKept(level, pos)) {
+                if (deed.kind() == Deed.Kind.BED) clearIfStuck(level, pos);
                 enforce(level, deed, villagers);
             } else if (deed.owner() == null || owner != null) {
                 // Nobody keeps it, so a place nobody uses is free again. Whether an owner who isn't
@@ -349,6 +370,25 @@ final class Deeds {
             }
         }
         for (ServerPlayer player : level.players()) showDeeds(level, player, deeds);
+    }
+
+    /**
+     * A bed stays marked as taken when its sleeper was lost without getting up, as in a world copied
+     * while everyone slept. The game never clears that, and the owner would stand beside it all night.
+     */
+    private void clearIfStuck(ServerLevel level, BlockPos bed) {
+        BlockState state = level.getBlockState(bed);
+        boolean stuck = state.getValueOrElse(BlockStateProperties.OCCUPIED, false) && level.isPositionEntityTicking(bed)
+                && level.getEntitiesOfClass(LivingEntity.class, new AABB(bed).inflate(3),
+                        e -> e.getSleepingPos().filter(bed::equals).isPresent()).isEmpty();
+        if (!stuck) {
+            stuckBeds.remove(bed);
+        } else if (stuckBeds.merge(bed, 1, Integer::sum) >= STUCK_CHECKS) {
+            // Not at once: whoever sleeps in it may load a moment after the bed.
+            stuckBeds.remove(bed);
+            level.setBlockAndUpdate(bed, state.setValue(BlockStateProperties.OCCUPIED, false));
+            Log.event("DEED bed at " + bed.toShortString() + " was taken with nobody in it: cleared");
+        }
     }
 
     private static void enforce(ServerLevel level, Deed deed, List<Villager> villagers) {

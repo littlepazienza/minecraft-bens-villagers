@@ -177,6 +177,16 @@ final class Rounds {
                         || villager.hasLineOfSight(other))) meet(level, village, villager, other);
             }
         }
+        // The empty bed of someone who died is noticed in passing, whatever the errand. Looked for
+        // more often than once a second, or walking briskly past one would miss it.
+        if (level.getGameTime() % 5 == 0) {
+            for (Resident resident : store.get().allResidents()) {
+                if (resident.dead() && village.includes(resident.x(), resident.z())
+                        && !far(villager, new BlockPos(resident.x(), resident.y(), resident.z()), MEETING_RANGE)) {
+                    bury(level, resident.id());
+                }
+            }
+        }
         Round round = rounds.get(villager.getUUID());
         boolean over = round == null || isOver(level, villager, round.goal);
         if (second && (over || level.getGameTime() % 100 < 20)) {
@@ -467,7 +477,7 @@ final class Rounds {
     }
 
     /** Close enough to a point on the way to go on to the next. */
-    private static boolean passed(Villager villager, BlockPos point) {
+    static boolean passed(Villager villager, BlockPos point) {
         return Math.hypot(point.getX() + 0.5 - villager.getX(), point.getZ() + 0.5 - villager.getZ()) < 1.5
                 && Math.abs(point.getY() - villager.getY()) < 2.5;
     }
@@ -544,7 +554,10 @@ final class Rounds {
 
     private void giveUp(ServerLevel level, Villager villager, Goal goal) {
         Log.event("REGISTRAR " + deeds.nameOf(villager) + " found no way: " + goal + " from " + villager.blockPosition().toShortString());
-        if (goal.villager() != null) skipped.put(new Attempt(villager.getUUID(), goal.villager()), level.getGameTime() + SKIP_TICKS);
+        // Someone without a bed isn't at fault for it being out of reach: they are offered the next one.
+        Villager led = goal.kind() == Kind.LEAD ? Deeds.find(level, goal.villager()) : null;
+        if (led != null && !far(villager, led.blockPosition(), 12)) census.foundNoWayTo(goal.place(), level.getGameTime());
+        else if (goal.villager() != null) skipped.put(new Attempt(villager.getUUID(), goal.villager()), level.getGameTime() + SKIP_TICKS);
         end(villager);
     }
 

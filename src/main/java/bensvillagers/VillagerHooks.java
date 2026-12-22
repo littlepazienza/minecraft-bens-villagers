@@ -52,6 +52,12 @@ public final class VillagerHooks {
         return deeds == null ? Optional.empty() : deeds.census.claimFarBed(level, parent);
     }
 
+    /** On the way home, to work or to the bell: whether a planned walk takes them there. */
+    public static boolean walks(ServerLevel level, Villager villager,
+            net.minecraft.world.entity.ai.memory.MemoryModuleType<net.minecraft.core.GlobalPos> memory, float speed, int tooFar) {
+        return deeds != null && deeds.walks.go(level, villager, memory, speed, tooFar);
+    }
+
     /** Whether someone is away from home on business, and so shouldn't give it up. */
     public static boolean isUnderWay(LivingEntity entity) {
         return deeds != null && entity instanceof Villager villager && deeds.rounds.isUnderWay(villager);

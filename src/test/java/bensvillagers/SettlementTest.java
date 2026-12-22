@@ -42,6 +42,27 @@ class SettlementTest {
     }
 
     @Test
+    void aTrialChamberUnderAVillageIsNoPartOfIt() {
+        List<Spot> town = List.of(new Spot(0, 64, 0, true), new Spot(30, 80, 0, false), new Spot(60, 88, 5, true));
+        List<Spot> chamber = List.of(new Spot(5, 28, 5, true), new Spot(20, -7, 9, false));
+        List<Spot> all = new ArrayList<>(town);
+        all.addAll(chamber);
+        Settlement village = Settlement.group(all).stream().filter(s -> s.holds(0, 66, 3)).findFirst().orElseThrow();
+        assertEquals(Set.copyOf(town), Set.copyOf(village.spots));
+        assertFalse(village.holds(5, -7, 5));
+        assertEquals(Set.copyOf(town), Settlement.withoutDepths(all));
+        // On its own it is nobody's cellar.
+        assertEquals(Set.copyOf(chamber.subList(0, 1)), Settlement.withoutDepths(chamber.subList(0, 1)));
+    }
+
+    @Test
+    void aVillageUpAHillsideIsOneVillage() {
+        List<Spot> spots = new ArrayList<>();
+        for (int i = 0; i < 8; i++) spots.add(new Spot(i * 30, 60 + i * 20, 0, true));
+        assertEquals(1, Settlement.group(spots).size());
+    }
+
+    @Test
     void residentsAndUndeliveredDeedsSurviveARestart() {
         VillageStore store = new VillageStore(dir.resolve(VillageStore.FILE_NAME));
         Resident ann = new Resident(ANN, -5, 64, 9, true, false, false, 12, "Ann, the Elder");

@@ -100,7 +100,8 @@ final class Deaths {
                 Death tainted = held.tainted(at.getX(), at.getY(), at.getZ());
                 bury(level, tainted, at, false);
             }
-            case WITCH -> bury(level, held.heldBy(null), at, false);
+            // Also in the middle of the ritual: it ends there, and what was laid on the altar stays.
+            case WITCH, RITUAL -> bury(level, held.heldBy(null), at, false);
             default -> {}
         }
     }

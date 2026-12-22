@@ -53,6 +53,7 @@ final class RoutePlanner {
         final BlockPos from, goal;
         /** The goal was in unloaded land: this only goes as far as the loaded land does. */
         final boolean toEdge;
+        private final double reach;
         private final WalkNodeEvaluator evaluator = new WalkNodeEvaluator();
         private final PathNavigationRegion region;
         /** Nodes to look at next, cheapest first; an entry whose node has since been found cheaper is stale. */
@@ -69,7 +70,9 @@ final class RoutePlanner {
         private final java.util.Set<BlockPos> trouble;
         String why = "";
 
-        private Search(ServerLevel level, Mob mob, BlockPos from, BlockPos goal, boolean toEdge, java.util.Set<BlockPos> trouble) {
+        private Search(ServerLevel level, Mob mob, BlockPos from, BlockPos goal, boolean toEdge, java.util.Set<BlockPos> trouble,
+                double reach) {
+            this.reach = reach;
             this.trouble = trouble;
             this.from = from;
             this.goal = goal;
@@ -111,7 +114,7 @@ final class RoutePlanner {
                     if (node.closed || entry.f() > node.f) continue;
                     node.closed = true;
                     expanded++;
-                    if (node.distanceTo(goal) <= GOAL_REACH) {
+                    if (node.distanceTo(goal) <= reach) {
                         found(node);
                         return;
                     }
@@ -187,9 +190,14 @@ final class RoutePlanner {
 
     /** Begins planning a walk for {@code mob} from where they stand to {@code goal}. */
     static Search plan(ServerLevel level, Mob mob, BlockPos goal, java.util.Set<BlockPos> trouble) {
+        return plan(level, mob, goal, trouble, GOAL_REACH);
+    }
+
+    /** @param reach how close to the goal is close enough */
+    static Search plan(ServerLevel level, Mob mob, BlockPos goal, java.util.Set<BlockPos> trouble, double reach) {
         BlockPos from = mob.blockPosition();
-        if (level.isLoaded(goal)) return new Search(level, mob, from, goal, false, trouble);
-        return new Search(level, mob, from, edgeToward(level, from, goal), true, trouble);
+        if (level.isLoaded(goal)) return new Search(level, mob, from, goal, false, trouble, reach);
+        return new Search(level, mob, from, edgeToward(level, from, goal), true, trouble, GOAL_REACH);
     }
 
     /** The last loaded ground on the straight line from {@code from} toward {@code goal}. */

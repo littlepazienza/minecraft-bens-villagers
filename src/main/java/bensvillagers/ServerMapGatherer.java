@@ -13,10 +13,12 @@ import net.minecraft.world.level.entity.EntityTypeTest;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -88,6 +90,7 @@ public class ServerMapGatherer {
 
     public MapPayload buildPayload() {
         List<MapPayload.PoiRecord> pois = new ArrayList<>();
+        Set<Settlement.Spot> claims = new HashSet<>();
         List<Villager> villagers = new ArrayList<>();
         world.getEntities(EntityTypeTest.forClass(Villager.class), e -> true, villagers);
 
@@ -109,18 +112,21 @@ public class ServerMapGatherer {
                 BlockPos bp = home.get().pos();
                 bedX = (double) bp.getX(); bedY = (double) bp.getY(); bedZ = (double) bp.getZ();
                 pois.add(new MapPayload.PoiRecord("bed", bp.getX(), bp.getZ(), 1));
+                claims.add(new Settlement.Spot(bp.getX(), bp.getY(), bp.getZ(), true));
             }
             Optional<GlobalPos> job = brain.getMemory(MemoryModuleType.JOB_SITE);
             if (job.isPresent()) {
                 BlockPos jp = job.get().pos();
                 jobX = (double) jp.getX(); jobY = (double) jp.getY(); jobZ = (double) jp.getZ();
                 pois.add(new MapPayload.PoiRecord("jobsite", jp.getX(), jp.getZ(), 1));
+                claims.add(new Settlement.Spot(jp.getX(), jp.getY(), jp.getZ(), false));
             }
             Optional<GlobalPos> meeting = brain.getMemory(MemoryModuleType.MEETING_POINT);
             if (meeting.isPresent()) {
                 BlockPos mp = meeting.get().pos();
                 bellX = (double) mp.getX(); bellY = (double) mp.getY(); bellZ = (double) mp.getZ();
                 pois.add(new MapPayload.PoiRecord("bell", mp.getX(), mp.getZ(), 1));
+                claims.add(new Settlement.Spot(mp.getX(), mp.getY(), mp.getZ(), false));
             }
 
             double commuteDist = 0.0;
@@ -155,6 +161,10 @@ public class ServerMapGatherer {
         for (var p : pois) {
             dedupedPois.putIfAbsent(p.type() + ":" + p.x() + "," + p.z(), p);
         }
+        // Nothing deep under a village, such as a trial chamber's beds and barrels, is part of it.
+        Set<String> inTown = new HashSet<>();
+        for (Settlement.Spot spot : Settlement.withoutDepths(claims)) inTown.add(spot.x() + "," + spot.z());
+        dedupedPois.values().removeIf(p -> !inTown.contains((int) p.x() + "," + (int) p.z()));
         pois = new ArrayList<>(dedupedPois.values());
 
         // ---- Server-maintained regions (groups) ----
