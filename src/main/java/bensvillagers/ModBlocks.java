@@ -75,7 +75,7 @@ public final class ModBlocks {
 
         ResourceKey<Item> itemKey = ResourceKey.create(Registries.ITEM, TOWN_MAP_ID);
         Registry.register(BuiltInRegistries.ITEM, itemKey,
-                new BlockItem(block, new Item.Properties().setId(itemKey)));
+                new BlockItem(block, new Item.Properties().setId(itemKey).useBlockDescriptionPrefix()));
         return block;
     }
 
