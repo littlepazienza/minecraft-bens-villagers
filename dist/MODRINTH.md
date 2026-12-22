@@ -103,14 +103,46 @@ file. Upload two versions with the same details apart from these:
 | Changelog | Paste the text below |
 
 ```markdown
-- **The inspector.** Place a cello and a villager without a job looks into deaths. Give him a gold ingot for his report of a case, and hold it up like a map to read it.
-- **Gossip.** Villagers who see a death tell the others, until the registrar hears.
-- **Outposts.** A raider who gets away takes the keepsake to the nearest pillager outpost.
-- **Keepsakes** are now something of the villager's own, tied with a ribbon. Brush the remains to get it; digging them up destroys it.
-- **The witch doctor** leads the ritual himself, works at night and has his own trades.
-- Villagers plan long walks home and to work instead of giving up.
-- The registrar goes to the nearest bell in the afternoon and notices deaths when passing the bed.
-- Fixes: beds that stayed taken with nobody in them, beds nobody can walk to being handed out, trial chambers counted as part of the village above.
+### Added
+
+- Inspector profession, with the cello as its workstation. The inspector walks to the scene of a death and records its cause and location in the deed book. ([#2](https://github.com/littlepazienza/minecraft-bens-villagers/issues/2))
+- Cello block. Recipe: planks, string, a stick and a note block.
+- Case reports. The inspector gives one report per gold ingot, one death per report, and sells each report once per player. The report is held and read like a map, and every case has its own title. ([#2](https://github.com/littlepazienza/minecraft-bens-villagers/issues/2))
+- Client-side rain near an inspector who is on a case. It does not affect the world.
+- Villagers who witness a death pass the news on when they chat, and the registrar records it on hearing it. ([#1](https://github.com/littlepazienza/minecraft-bens-villagers/issues/1))
+- A raider who escapes with a keepsake takes it to a chest in the nearest pillager outpost within 1,000 blocks. ([#10](https://github.com/littlepazienza/minecraft-bens-villagers/issues/10))
+- Villagers who drown are carried 20 to 50 blocks along the water, and their remains sink to the bottom.
+- Trades for the witch doctor, for brewing ingredients. They replace the cleric trades, also for witch doctors in existing worlds. ([#7](https://github.com/littlepazienza/minecraft-bens-villagers/issues/7))
+
+### Changed
+
+- Keepsakes are an item that fits the villager's trade, such as a hoe or a book, tied with a colored ribbon.
+- Breaking a villager's remains destroys the keepsake. Brush them to recover it. In 1.0.1, breaking them dropped it.
+- The witch doctor works at night and has to stay at the altar until dawn for the ritual to succeed. If it is interrupted, the offerings stay on the altar. ([#7](https://github.com/littlepazienza/minecraft-bens-villagers/issues/7))
+- Villagers plan the full route to a distant bed, workstation or bell, and no longer give up one they hold a deed to because the walk is long. ([#9](https://github.com/littlepazienza/minecraft-bens-villagers/issues/9))
+- The registrar goes to the bell nearest to where the day's rounds ended. ([#3](https://github.com/littlepazienza/minecraft-bens-villagers/issues/3))
+- Children without a bed are led to a free one.
+- The deed book lists the most recent death first.
+
+### Removed
+
+- The registrar no longer sells maps to remains. The inspector's reports replace them.
+
+### Fixed
+
+- The Town Map item showed its translation key instead of its name.
+- Beds that villagers cannot walk to, such as those reached only by ladder, were assigned to them.
+- Beds stayed marked as occupied with nobody in them, for example after restoring a backup made at night. ([#6](https://github.com/littlepazienza/minecraft-bens-villagers/issues/6))
+- Trial chambers beneath a village were counted as part of it. ([#4](https://github.com/littlepazienza/minecraft-bens-villagers/issues/4))
+- The registrar did not notice a death when passing the villager's bed. ([#8](https://github.com/littlepazienza/minecraft-bens-villagers/issues/8))
+- A witch killed during the ritual left no remains. ([#7](https://github.com/littlepazienza/minecraft-bens-villagers/issues/7))
+- Deaths in the deed book were not updated once resolved.
+- On Windows, saving village data failed if another program had the file open. It now retries.
+
+### Upgrading
+
+- Install 1.1.0 on both the server and every client.
+- Worlds from 1.0.1 load without conversion. Back up your world first, as for any update.
 ```
 
 ## Gallery
