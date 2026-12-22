@@ -9,7 +9,7 @@ def fabricApi = [ '26.3': '0.160.6+26.3', '26.4': '0.169.4+26.4', '26.4.1': '0.1
 // 26.4 and 26.4.1 share their code, and one jar runs on both.
 def family = mc.startsWith('26.4') ? '26.4' : mc
 def supports = [ '26.3': '26.3', '26.4': '>=26.4 <26.5' ][family]
-version = '1.0.0+' + family
+version = '1.0.1+' + family
 group = 'bensvillagers'
 
 base {
@@ -23,6 +23,20 @@ repositories {
     mavenCentral()
     maven { url = 'https://maven.fabricmc.net/' }
     maven { url = 'local-maven' }
+}
+
+// Test tools live in src/dev as their own small mod. The test game loads it; the mod jar never contains it.
+sourceSets {
+    dev {
+        compileClasspath += main.compileClasspath + main.output
+        runtimeClasspath += main.runtimeClasspath + main.output
+    }
+}
+loom {
+    mods {
+        'bens-villagers' { sourceSet sourceSets.main }
+        'bens-villagers-dev' { sourceSet sourceSets.dev }
+    }
 }
 
 dependencies {
@@ -72,6 +86,7 @@ if (project.hasProperty('hotswap')) {
     loom {
         runs {
             client {
+                source sourceSets.dev
                 vmArgs '-Xmx3g', '-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:5005'
                 // Loom remaps dependencies to 'named'; 26.3 is unobfuscated so the loader assumes 'official'.
                 vmArg '-Dfabric.runtimeMappingNamespace=named'

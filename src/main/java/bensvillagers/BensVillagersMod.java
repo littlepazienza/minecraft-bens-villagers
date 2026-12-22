@@ -46,7 +46,7 @@ public class BensVillagersMod implements ClientModInitializer {
         }
         // Register custom payload type so the client knows how to decode the server's map data
         MapNetworking.register();
-        V.townMapScreen();
+        VClient.townMapScreen();
 
         ClientPlayNetworking.registerGlobalReceiver(OpenDeedBookPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> context.client().setScreenAndShow(
@@ -140,22 +140,9 @@ public class BensVillagersMod implements ClientModInitializer {
         // can be inspected without walking to a Town Map block. Polled on client tick
         // (edge-triggered) only while no screen is open, so it never fires mid-typing.
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            // Tracks the physical key even while a screen is open, so the press that
-            // closes the map cannot immediately reopen it.
-            boolean down = com.mojang.blaze3d.platform.InputConstants.isKeyDown(
-                    com.mojang.blaze3d.platform.InputConstants.KEY_M);
-            if (down && !mKeyWasDown && client.gui.screen() == null && client.player != null
-                    && net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment()) {
-                Log.event("[mapflow] client: M hotkey -> opening MapScreen at player position");
-                openMapAt(client, client.player.getBlockX(), client.player.getBlockZ());
-            }
-            mKeyWasDown = down;
             stopStreamingWhenClosed(client);
-            DevControl.tick(client);
         });
     }
-
-    private static boolean mKeyWasDown = false;
 
     /** Once neither Town Map screen is open, tell the server to stop sending map data. */
     private static void stopStreamingWhenClosed(Minecraft client) {

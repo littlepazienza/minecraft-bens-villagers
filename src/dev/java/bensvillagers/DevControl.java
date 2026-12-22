@@ -47,7 +47,7 @@ final class DevControl {
     private DevControl() {}
 
     static void tick(Minecraft client) {
-        if (!FabricLoader.getInstance().isDevelopmentEnvironment() || client.player == null && client.gui.screen() == null) return;
+        if (client.player == null && client.gui.screen() == null) return;
         if (cooldown > 0) { cooldown--; return; }
         try {
             Path file = client.gameDirectory.toPath().resolve("dev-commands.txt");
@@ -99,11 +99,11 @@ final class DevControl {
             case "survey" -> {
                 MinecraftServer server = client.getSingleplayerServer();
                 int chunkX = client.player.chunkPosition().x(), chunkZ = client.player.chunkPosition().z();
-                server.execute(() -> Log.event("[dev] SURVEY " + RegistrarOffices.survey(server.overworld(), chunkX, chunkZ, Integer.parseInt(a[1]))));
+                server.execute(() -> Log.event("[dev] SURVEY " + OfficeSurvey.survey(server.overworld(), chunkX, chunkZ, Integer.parseInt(a[1]))));
             }
             case "seeds" -> {
                 MinecraftServer server = client.getSingleplayerServer();
-                server.execute(() -> Log.event("[dev] SEEDS " + RegistrarOffices.seeds(server.overworld(),
+                server.execute(() -> Log.event("[dev] SEEDS " + OfficeSurvey.seeds(server.overworld(),
                         Integer.parseInt(a[1]), Integer.parseInt(a[2]))));
             }
             case "slot" -> client.player.getInventory().setSelectedSlot(Integer.parseInt(a[1]));
@@ -131,7 +131,7 @@ final class DevControl {
             }
             case "walktest" -> {
                 MinecraftServer server = client.getSingleplayerServer();
-                server.execute(() -> Log.event("WALKTEST " + VillagerHooks.startWalkTest(server.overworld(), Integer.parseInt(a[1]))));
+                server.execute(() -> Log.event("WALKTEST " + WalkTest.start(server.overworld(), Integer.parseInt(a[1]))));
             }
             case "blocks" -> {
                 // Logs the blocks around a place, one layer at a time: . air, ~ water, # solid, other letters by name.
@@ -191,7 +191,7 @@ final class DevControl {
             }
             case "key" -> {
                 if (screen == null) throw new IllegalStateException("no screen open");
-                screen.keyPressed(V.key(Integer.parseInt(a[1]),
+                screen.keyPressed(VClient.key(Integer.parseInt(a[1]),
                         a.length > 2 ? Integer.parseInt(a[2]) : 0, 0));
             }
             case "type" -> {

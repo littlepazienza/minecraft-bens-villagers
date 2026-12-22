@@ -122,9 +122,9 @@ public class TownMapScreen extends VContainerScreen<AbstractContainerMenu> {
         selectName = false;
         // In a narrow window the panel takes the window's place, as the recipe book does.
         boolean shown = !panelCoversWindow();
-        V.setVisible(mapButton, shown);
-        V.setVisible(bookButton, shown);
-        V.setVisible(nameField, shown);
+        VClient.setVisible(mapButton, shown);
+        VClient.setVisible(bookButton, shown);
+        VClient.setVisible(nameField, shown);
     }
 
     /** Vanilla would move the focus to the first button after arrow keys were used on the map. */
@@ -242,20 +242,20 @@ public class TownMapScreen extends VContainerScreen<AbstractContainerMenu> {
         blitLoom(ctx, 8, 70, 4, 1);
         blitLoom(ctx, 78, 88, 78, 88);
         MapLayout.Rect field = TownMapPane.NAME_FIELD;
-        ctx.blitSprite(V.TEXTURED, currentName == null ? FIELD_DISABLED : FIELD,
+        ctx.blitSprite(VClient.TEXTURED, currentName == null ? FIELD_DISABLED : FIELD,
                 leftPos + field.x(), topPos + field.y(), field.w(), field.h());
         if (!(menu instanceof TownMapMenu)) return;
         for (int x : new int[] {TownMapPane.INPUT_X, TownMapPane.RESULT_X}) {
-            ctx.blitSprite(V.TEXTURED, SLOT,
+            ctx.blitSprite(VClient.TEXTURED, SLOT,
                     leftPos + x - 1, topPos + TownMapPane.SLOTS_Y - 1, 18, 18);
         }
         MapLayout.Rect arrow = TownMapPane.ARROW;
-        ctx.blit(V.TEXTURED, CRAFTING, leftPos + arrow.x(), topPos + arrow.y(), 90f, 35f,
+        ctx.blit(VClient.TEXTURED, CRAFTING, leftPos + arrow.x(), topPos + arrow.y(), 90f, 35f,
                 arrow.w(), arrow.h(), 256, 256);
     }
 
     private void blitLoom(GuiGraphicsExtractor ctx, int y, int height, int textureY, int textureHeight) {
-        ctx.blit(V.TEXTURED, LOOM, leftPos, topPos + y, 0f, textureY,
+        ctx.blit(VClient.TEXTURED, LOOM, leftPos, topPos + y, 0f, textureY,
                 imageWidth, height, imageWidth, textureHeight, 256, 256);
     }
 

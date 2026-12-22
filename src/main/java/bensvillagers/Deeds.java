@@ -92,7 +92,8 @@ final class Deeds {
     InteractionResult read(Player player, Level level, InteractionHand hand) {
         if (player.isSpectator() || !player.getItemInHand(hand).is(ModItems.DEED_BOOK)) return InteractionResult.PASS;
         if (player instanceof ServerPlayer reader && BensVillagersServer.clientCompatible(reader.getUUID())) {
-            ServerPlayNetworking.send(reader, new OpenDeedBookPayload(pages(reader.level().getServer().overworld(), reader)));
+            BlockPos townMap = player.getItemInHand(hand).get(ModItems.TOWN_MAP);
+            ServerPlayNetworking.send(reader, new OpenDeedBookPayload(pages(reader.level().getServer().overworld(), reader, townMap)));
         }
         return InteractionResult.SUCCESS;
     }
@@ -133,19 +134,26 @@ final class Deeds {
 
     // ---- What the book says ----
 
-    private List<Component> pages(ServerLevel level, Player reader) {
+    /**
+     * What a deed book tells: the village of the Town Map it was written at, or for a book from
+     * before books were written at one, the village the reader is in. Nothing of other villages.
+     */
+    private List<Component> pages(ServerLevel level, Player reader, BlockPos townMap) {
+        Settlement village = townMap != null ? census.at(level, townMap.getX() + 0.5, townMap.getZ() + 0.5)
+                : census.at(level, reader.getX(), reader.getZ());
         List<List<Component>> blocks = new ArrayList<>();
         List<Component> keepers = new ArrayList<>();
         keepers.add(Component.translatable("item.bens-villagers.deed_book").withStyle(ChatFormatting.BOLD));
         for (Registrar registrar : store.get().allRegistrars()) {
+            if (village == null || !village.includes(registrar.x(), registrar.z())) continue;
             keepers.add(Component.translatable("deed.bens-villagers.kept_by", registrar.name()));
         }
         if (keepers.size() == 1) {
             keepers.add(Component.translatable("deed.bens-villagers.no_registrar").withStyle(ChatFormatting.DARK_RED));
         }
         blocks.add(keepers);
-        Settlement village = census.at(level, reader.getX(), reader.getZ());
-        if (village != null) addNews(village, keepers, blocks);
+        if (village == null) return DeedPages.of(blocks);
+        addNews(village, keepers, blocks);
 
         // By owner, in the order of their names; reserved places last.
         Map<UUID, List<Component>> byOwner = new HashMap<>();
@@ -154,6 +162,7 @@ final class Deeds {
         reserved.add(Component.translatable("deed.bens-villagers.reserved").withStyle(ChatFormatting.UNDERLINE));
         long today = Rounds.day(level);
         for (Deed deed : store.get().allDeeds()) {
+            if (!village.includes(deed.x(), deed.z())) continue;
             List<Component> block = deed.owner() == null ? reserved : byOwner.get(deed.owner());
             if (block == null) {
                 Villager owner = find(level, deed.owner());
@@ -172,7 +181,7 @@ final class Deeds {
         owners.sort(Comparator.comparing(block -> block.getFirst().getString(), String.CASE_INSENSITIVE_ORDER));
         blocks.addAll(owners);
         if (reserved.size() > 1) blocks.add(reserved);
-        blocks.addAll(deaths.pages());
+        blocks.addAll(deaths.pages(village));
         return DeedPages.of(blocks);
     }
 

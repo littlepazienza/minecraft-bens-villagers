@@ -16,6 +16,7 @@
 | Icon | `dist/modrinth-icon.png` (the deed book, 512×512) |
 | Client side | Required |
 | Server side | Required |
+| Contains AI-generated content | **On** (the code and textures were written with an AI coding assistant) |
 
 ## Settings → Tags
 
@@ -67,6 +68,10 @@ come back at dawn.
 
 Works in single player and on servers. Install it on the server **and** on every player's game,
 along with Fabric API.
+
+### How it was made
+Designed and play-tested by Ben; code and textures written with an AI coding assistant (Claude),
+under my direction.
 ```
 
 ## Uploading the versions (Versions → Upload, twice)
@@ -76,17 +81,17 @@ file. Upload two versions with the same details apart from these:
 
 | Field | First upload | Second upload |
 |---|---|---|
-| File | `dist/bens-villagers-1.0.0+26.3.jar` | `dist/bens-villagers-1.0.0+26.4.jar` |
-| Version number | `1.0.0+26.3` | `1.0.0+26.4` |
+| File | `dist/bens-villagers-1.0.1+26.3.jar` | `dist/bens-villagers-1.0.1+26.4.jar` |
+| Version number | `1.0.1+26.3` | `1.0.1+26.4` |
 | Game versions | 26.3 | 26.4 and 26.4.1 (tick both) |
 
 | Field | Both |
 |---|---|
-| Version title | Bens Villagers 1.0.0 |
+| Version title | Bens Villagers 1.0.1 |
 | Release channel | Release |
 | Loaders | Fabric |
 | Dependencies | Fabric API: **Required** (search "Fabric API") |
-| Changelog | First release. |
+| Changelog | Fixes a crash on dedicated servers. The registrar now walks home to his bed even when it is up a hill. Beds on hillsides get handed out. Each deed book shows only the village of the Town Map that made it. |
 
 ## Gallery
 

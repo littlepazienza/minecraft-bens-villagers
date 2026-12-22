@@ -34,7 +34,7 @@ import net.minecraft.world.phys.Vec3;
 final class Rounds {
     /** The round starts with the working day; new deeds and homeless villagers still come first. */
     private static final int ROUND_START = 2000;
-    private static final double MEETING_RANGE = 4, BELL_RANGE = 8;
+    static final double MEETING_RANGE = 4, BELL_RANGE = 8;
     /** Anyone this near and in sight is met on the way, so a big village takes fewer walks. */
     private static final double GREETING_RANGE = 6;
     /** Farther than this a villager may not find a bed alone, so the registrar leads them there. */
@@ -97,9 +97,9 @@ final class Rounds {
 
     private record Tossed(ItemEntity item, Villager to, long at) {}
 
-    private final Supplier<VillageStore> store;
-    private final Census census;
-    private final Deeds deeds;
+    final Supplier<VillageStore> store;
+    final Census census;
+    final Deeds deeds;
     private final Map<UUID, Round> rounds = new HashMap<>();
     /** Who couldn't reach whom, and the game time until which to leave it. Another registrar may know a way. */
     private final Map<Attempt, Long> skipped = new HashMap<>();
@@ -136,7 +136,6 @@ final class Rounds {
 
     void tick(ServerLevel level, boolean second) {
         catchTossed(level);
-        if (test != null) testTick(level);
         if (second) {
             skipped.values().removeIf(until -> level.getGameTime() >= until);
             following.clear();
@@ -244,8 +243,9 @@ final class Rounds {
         BlockPos map = new BlockPos(registrar.x(), registrar.y(), registrar.z());
         BlockPos base = map;
         if (brain.isActive(Activity.REST)) {
+            // Home is wherever the bed is, up a hill or down a bank: she walks the whole way herself.
             BlockPos home = Census.homeOf(level, villager);
-            if (home != null) base = home;
+            if (home != null) return atBed(villager, home) ? null : new Goal(Kind.RETURN, null, home, 4);
         } else if (brain.isActive(Activity.MEET)) {
             base = brain.getMemory(MemoryModuleType.MEETING_POINT).map(GlobalPos::pos).orElse(map);
         } else if (brain.isActive(Activity.WORK)) {
@@ -338,7 +338,8 @@ final class Rounds {
         if (goal.kind() == Kind.TEST) return false; // the walking test decides
         Activity expected = goal.kind() == Kind.RETURN ? null : Activity.WORK;
         if (expected != null && !villager.getBrain().isActive(expected)) return true;
-        if (goal.kind() == Kind.RETURN) return !far(villager, goal.place(), 12);
+        if (goal.kind() == Kind.RETURN) return villager.getBrain().isActive(Activity.REST)
+                ? atBed(villager, goal.place()) : !far(villager, goal.place(), 12);
         Resident resident = store.get().resident(goal.villager());
         if (resident == null || skipped.containsKey(new Attempt(villager.getUUID(), goal.villager()))) return true;
         if (goal.kind() == Kind.BURY) return !resident.dead();
@@ -350,6 +351,11 @@ final class Rounds {
         return resident.seen() == day(level) && !hasUndelivered(goal.villager())
                 && !other.blockPosition().closerThan(villager.blockPosition(), 2 * MEETING_RANGE)
                 || other.blockPosition().closerThan(villager.blockPosition(), MEETING_RANGE);
+    }
+
+    /** Close enough, height counted, for the game's own few steps into bed. */
+    private static boolean atBed(Villager villager, BlockPos bed) {
+        return villager.position().distanceTo(Vec3.atBottomCenterOf(bed)) <= 3;
     }
 
     private static boolean far(Villager villager, BlockPos place, double distance) {
@@ -549,108 +555,24 @@ final class Rounds {
         follower.getBrain().eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
     }
 
-    // ---- Dev: the walking test ----
+    // ---- For the walking test (src/dev) ----
 
-    /** Sends the registrar to every spot of her village in turn, then across it end to end, and logs each walk. */
-    private static final class WalkTest {
-        UUID registrar;
-        final List<Goal> targets = new ArrayList<>();
-        int index = -1, arrived, failed;
-        long legStart, legLimit, endAtMillis;
-        BlockPos from;
-    }
-
-    private WalkTest test;
-
-    /**
-     * Dev only: sends the registrar to every villager of her village, then every bed, workstation
-     * and bell in use, nearest first, then between the two farthest apart, and logs each walk.
-     */
-    String startWalkTest(ServerLevel level, int minutes) {
-        Registrar registrar = store.get().allRegistrars().stream().findFirst().orElse(null);
-        Villager villager = registrar == null ? null : Deeds.find(level, registrar.villager());
-        Settlement village = registrar == null ? null : census.at(level, registrar.x(), registrar.z());
-        if (villager == null || village == null) return "no registrar with a village loaded";
-        WalkTest t = new WalkTest();
-        t.registrar = villager.getUUID();
-        t.endAtMillis = System.currentTimeMillis() + minutes * 60_000L;
-        List<Goal> left = new ArrayList<>();
-        for (Resident resident : census.residents(village)) {
-            Villager other = Deeds.find(level, resident.id());
-            if (other != null && other != villager && !resident.dead()) left.add(new Goal(Kind.TEST, other.getUUID(), other.blockPosition(), -1));
-        }
-        int people = left.size();
-        List<BlockPos> road = village.road().stream().map(Census::posOf).toList();
-        for (BlockPos spot : road) left.add(new Goal(Kind.TEST, null, spot, -1));
-        BlockPos at = villager.blockPosition();
-        while (!left.isEmpty()) {
-            BlockPos here = at;
-            Goal next = left.stream().min(java.util.Comparator.comparingDouble(g -> g.place().distSqr(here))).orElseThrow();
-            left.remove(next);
-            t.targets.add(next);
-            at = next.place();
-        }
-        BlockPos a = null, b = null;
-        for (BlockPos p : road) for (BlockPos q : road) if (a == null || p.distSqr(q) > a.distSqr(b)) { a = p; b = q; }
-        if (a != null) for (BlockPos p : List.of(a, b, a)) t.targets.add(new Goal(Kind.TEST, null, p, -1));
-        test = t;
-        Log.event("WALKTEST start: " + t.targets.size() + " walks: " + people + " villagers, " + road.size() + " spots in use (of "
-                + village.spots.size() + "), farthest apart " + (a == null ? 0 : Math.round(Math.sqrt(a.distSqr(b))))
-                + " blocks, timebox " + minutes + " min");
-        return "started";
-    }
-
-    private void testTick(ServerLevel level) {
-        WalkTest t = test;
-        Villager villager = Deeds.find(level, t.registrar);
-        if (villager == null) { endTest(level, "registrar not loaded"); return; }
-        if (System.currentTimeMillis() > t.endAtMillis) { endTest(level, "timebox reached"); return; }
-        // Keep it a working day, and keep the player beside her so her chunks stay loaded.
-        if (level.getOverworldClockTime() % 24000 > 8000) {
-            level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "time set 2000");
-        }
-        if (villager.isSleeping()) villager.stopSleeping();
-        if (level.getGameTime() % 20 == 0) {
-            for (var player : level.players()) {
-                if (player.isSpectator()) player.teleportTo(villager.getX(), villager.getY() + 14, villager.getZ()); // looking down on her
-            }
-        }
-        if (t.index >= 0) {
-            Goal goal = t.targets.get(t.index);
-            Villager other = goal.villager() == null ? null : Deeds.find(level, goal.villager());
-            BlockPos target = other != null ? other.blockPosition() : goal.place();
-            Round round = rounds.get(t.registrar);
-            long ticks = level.getGameTime() - t.legStart;
-            String leg = "WALKTEST " + (t.index + 1) + "/" + t.targets.size() + " " + t.from.toShortString() + " -> "
-                    + (other != null ? deeds.nameOf(other) + " at " : "") + target.toShortString()
-                    + " (" + Math.round(Math.sqrt(t.from.distSqr(target))) + " blocks): ";
-            if (villager.position().distanceTo(net.minecraft.world.phys.Vec3.atBottomCenterOf(target)) <= MEETING_RANGE) {
-                t.arrived++;
-                Log.event(leg + "ARRIVED in " + ticks / 20 + " s");
-            } else if (round == null || round.goal != goal || ticks > t.legLimit) {
-                t.failed++;
-                Log.event(leg + "FAILED " + (ticks > t.legLimit ? "too slow" : "gave up") + " after " + ticks / 20
-                        + " s at " + villager.blockPosition().toShortString() + (villager.isInWater() ? " in water" : ""));
-            } else return;
-        }
-        if (++t.index >= t.targets.size()) { endTest(level, "done"); return; }
-        Goal goal = t.targets.get(t.index);
-        Villager other = goal.villager() == null ? null : Deeds.find(level, goal.villager());
-        BlockPos target = other != null ? other.blockPosition() : goal.place();
-        t.from = villager.blockPosition();
-        t.legStart = level.getGameTime();
-        t.legLimit = 1400 + 20L * Math.round(Math.sqrt(t.from.distSqr(target))); // 70 s, time for a stuck walk to be noticed, plus a block a second
+    /** Sends a registrar on one walk the test chose. Returns the walk, to ask after it. */
+    Object sendOnTestWalk(UUID registrar, UUID villager, BlockPos place) {
         Round round = new Round();
-        round.goal = goal;
-        rounds.put(t.registrar, round);
+        round.goal = new Goal(Kind.TEST, villager, place, -1);
+        rounds.put(registrar, round);
+        return round.goal;
     }
 
-    private void endTest(ServerLevel level, String why) {
-        Log.event("WALKTEST end (" + why + "): arrived " + test.arrived + ", failed " + test.failed + ", of "
-                + test.targets.size());
-        Villager villager = Deeds.find(level, test.registrar);
-        if (villager != null) end(villager);
-        test = null;
+    /** Whether the registrar is still on that walk. */
+    boolean onTestWalk(UUID registrar, Object walk) {
+        Round round = rounds.get(registrar);
+        return round != null && round.goal == walk;
+    }
+
+    void endTestWalk(Villager registrar) {
+        end(registrar);
     }
 
     // ---- On arrival ----

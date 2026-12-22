@@ -88,7 +88,7 @@ public class TownMapMenu extends AbstractContainerMenu {
     @Override
     public void slotsChanged(Container changed) {
         access.execute((level, pos) -> {
-            result.setItem(0, input.getItem(0).isEmpty() ? ItemStack.EMPTY : ModItems.deedBook(null, ""));
+            result.setItem(0, input.getItem(0).isEmpty() ? ItemStack.EMPTY : ModItems.deedBook(pos));
             broadcastChanges();
         });
     }

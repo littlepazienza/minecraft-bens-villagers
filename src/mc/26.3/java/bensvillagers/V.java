@@ -1,10 +1,6 @@
 package bensvillagers;
 
 import net.fabricmc.fabric.api.object.builder.v1.world.poi.PoiHelper;
-import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.screens.MenuScreens;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
@@ -14,23 +10,9 @@ import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.core.registries.Registries;
 
-/** What differs between the Minecraft versions this mod is built for: this is the 26.3 side. */
+/** What differs between the Minecraft versions this mod is built for, safe on a server: this is the 26.3 side. */
 final class V {
     private V() {}
-
-    static final com.mojang.renderpearl.api.pipeline.RenderPipeline TEXTURED = RenderPipelines.GUI_TEXTURED;
-
-    static void setVisible(AbstractWidget widget, boolean visible) {
-        widget.visible = visible;
-    }
-
-    static boolean highlighted(AbstractWidget widget) {
-        return widget.isHoveredOrFocused();
-    }
-
-    static KeyEvent key(int key, int scancode, int modifiers) {
-        return new KeyEvent(key, scancode, modifiers);
-    }
 
     static BlockBehaviour.Properties woodSound(BlockBehaviour.Properties p) { return p.sound(SoundType.WOOD); }
     static BlockBehaviour.Properties gravelSound(BlockBehaviour.Properties p) { return p.sound(SoundType.GRAVEL); }
@@ -38,11 +20,6 @@ final class V {
 
     static void workplace(Identifier id, Block block) {
         PoiHelper.register(id, 1, 1, block);
-    }
-
-    static void townMapScreen() {
-        MenuScreens.<net.minecraft.world.inventory.AbstractContainerMenu, TownMapScreen>register(ModItems.TOWN_MAP_MENU,
-                (menu, inventory, title) -> new TownMapScreen(inventory.player, menu, null));
     }
 
     /** For testing: the world generation of another seed. */

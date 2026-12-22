@@ -40,7 +40,7 @@ final class Settlement {
         return false;
     }
 
-    static final int TOWN_HEIGHT = 10;
+    static final int TOWN_HEIGHT = 24;
 
     /** Groups spots by the same distance the map uses to tell villages apart. */
     static List<Settlement> group(Collection<Spot> all) {

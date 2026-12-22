@@ -9,7 +9,7 @@ import net.minecraft.world.entity.npc.villager.Villager;
 
 /** What the mixins ask the mod. In a village without a registrar each answer is the game's own. */
 public final class VillagerHooks {
-    private static Deeds deeds;
+    static Deeds deeds;
 
     private VillagerHooks() {}
 
@@ -37,11 +37,6 @@ public final class VillagerHooks {
 
     static void altarRemoved(ServerLevel level, BlockPos pos, AltarBlockEntity altar) {
         if (deeds != null) deeds.deaths.altarRemoved(level, pos, altar);
-    }
-
-    /** Dev only: starts the registrar's walking test. */
-    public static String startWalkTest(ServerLevel level, int minutes) {
-        return deeds == null ? "no deeds" : deeds.rounds.startWalkTest(level, minutes);
     }
 
         public static boolean mayBeBorn(ServerLevel level, Villager parent) {

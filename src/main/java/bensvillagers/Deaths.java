@@ -531,9 +531,11 @@ final class Deaths {
 
     // ---- What the book says ----
 
-    List<List<Component>> pages() {
+    /** The deaths of a village's people: those whose bed was there, or who died there. */
+    List<List<Component>> pages(Settlement village) {
         List<List<Component>> blocks = new ArrayList<>();
         List<Death> noted = store.get().allDeaths().stream().filter(Death::noted)
+                .filter(d -> d.hasBed() ? village.includes(d.bedX(), d.bedZ()) : village.includes(d.x(), d.z()))
                 .sorted(Comparator.comparingLong(Death::day).reversed()).toList();
         if (noted.isEmpty()) return blocks;
         List<Component> title = new ArrayList<>();

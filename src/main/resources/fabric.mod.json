@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "bens-villagers",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Bens Villagers",
   "description": "A registrar keeps order in your village: deeds for beds and jobs, a Town Map of the village, rounds through town, births by the bed count, and a witch doctor's altar to bring the dead back.",
   "authors": [

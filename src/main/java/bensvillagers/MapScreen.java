@@ -185,7 +185,7 @@ public class MapScreen extends VScreen {
     private void drawScope(GuiGraphicsExtractor ctx) {
         int side = Mth.floor(Math.min(width, height) * scopeScale);
         int x = (width - side) / 2, y = (height - side) / 2;
-        ctx.blit(V.TEXTURED, SCOPE, x, y, 0f, 0f, side, side, side, side);
+        ctx.blit(VClient.TEXTURED, SCOPE, x, y, 0f, 0f, side, side, side, side);
         ctx.fill(0, y + side, width, height, BLACK);
         ctx.fill(0, 0, width, y, BLACK);
         ctx.fill(0, y, x, y + side, BLACK);

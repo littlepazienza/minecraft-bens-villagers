@@ -135,13 +135,13 @@ final class TownMapPanel {
             int index = page * TownMapPane.ROWS + i;
             rows.get(i).show(index < entries.size() ? entries.get(index) : null);
         }
-        V.setVisible(back, page > 0);
-        V.setVisible(forward, page < pages - 1);
+        VClient.setVisible(back, page > 0);
+        VClient.setVisible(forward, page < pages - 1);
     }
 
     /** The panel and page number; the widgets draw themselves on top. */
     void extractBackground(GuiGraphicsExtractor ctx) {
-        ctx.blit(V.TEXTURED, BOOK, x, y, 1f, 1f,
+        ctx.blit(VClient.TEXTURED, BOOK, x, y, 1f, 1f,
                 TownMapPane.PANEL_WIDTH, TownMapPane.HEIGHT, 256, 256);
         int pages = TownMapPane.pageCount(entries.size());
         if (pages > 1) {
@@ -184,7 +184,7 @@ final class TownMapPanel {
 
         @Override
         protected void draw(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float partialTick) {
-            ctx.blitSprite(V.TEXTURED, entry.homeless() ? RED_SQUARE : SQUARE, getX(), getY(), height, height);
+            ctx.blitSprite(VClient.TEXTURED, entry.homeless() ? RED_SQUARE : SQUARE, getX(), getY(), height, height);
             if (entry.kind() == Kind.NEW_AREA) {
                 // A plus sign with the shadow that item counts have.
                 plus(ctx, getX() + 13, getY() + 13, 0xFF3F3F3F);
@@ -195,7 +195,7 @@ final class TownMapPanel {
             int textY = getY() + (height - lines.size() * 10) / 2 + 1;
             for (FormattedCharSequence line : lines) {
                 ctx.text(font, line, getX() + TownMapPane.ROW_TEXT_X, textY,
-                        V.highlighted(this) ? HOVER_COLOR : TEXT_COLOR);
+                        VClient.highlighted(this) ? HOVER_COLOR : TEXT_COLOR);
                 textY += 10;
             }
         }

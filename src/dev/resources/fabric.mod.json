@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "bens-villagers-dev",
+  "version": "1.0.1",
+  "name": "Bens Villagers test tools",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["bensvillagers.DevMod"]
+  },
+  "depends": {
+    "bens-villagers": "*"
+  }
+}

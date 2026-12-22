@@ -36,6 +36,12 @@ public final class ModItems {
             new DataComponentType.Builder<Boolean>().persistent(com.mojang.serialization.Codec.BOOL)
                     .networkSynchronized(net.minecraft.network.codec.ByteBufCodecs.BOOL).build());
 
+    /** The Town Map a deed book was written at: it tells of that village only. */
+    public static final DataComponentType<net.minecraft.core.BlockPos> TOWN_MAP = Registry.register(
+            BuiltInRegistries.DATA_COMPONENT_TYPE, id("town_map"),
+            new DataComponentType.Builder<net.minecraft.core.BlockPos>().persistent(net.minecraft.core.BlockPos.CODEC)
+                    .networkSynchronized(net.minecraft.core.BlockPos.STREAM_CODEC).build());
+
     public static final Item DEED_BOOK = register("deed_book", 1);
     /** What is left of a villager with a deed, to bring them back at the witch doctor's. */
     public static final Item KEEPSAKE = register("keepsake", 1);
@@ -59,6 +65,13 @@ public final class ModItems {
     static ItemStack deedBook(UUID villager, String name) {
         ItemStack stack = new ItemStack(DEED_BOOK);
         write(stack, villager, name);
+        return stack;
+    }
+
+    /** A blank deed book written at the Town Map at a place. */
+    static ItemStack deedBook(net.minecraft.core.BlockPos townMap) {
+        ItemStack stack = deedBook(null, "");
+        stack.set(TOWN_MAP, townMap.immutable());
         return stack;
     }
 
