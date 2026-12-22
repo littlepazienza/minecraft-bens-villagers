@@ -17,29 +17,25 @@ public final class VillagerHooks {
         deeds = rules;
     }
 
-    /** A child is only born when a bed is left over in the whole village. */
-    public static void traded(net.minecraft.world.item.trading.MerchantOffer offer) {
-        if (deeds != null) deeds.deaths.traded(offer);
-    }
-
     static boolean offerOnAltar(ServerLevel level, BlockPos pos, AltarBlockEntity altar,
             net.minecraft.world.entity.player.Player player, net.minecraft.world.item.ItemStack stack) {
-        return deeds != null && deeds.deaths.offer(level, pos, altar, player, stack);
+        return deeds != null && deeds.doctors.offer(level, pos, altar, player, stack);
     }
 
     static void takeFromAltar(ServerLevel level, BlockPos pos, AltarBlockEntity altar, net.minecraft.world.entity.player.Player player) {
-        if (deeds != null) deeds.deaths.takeBack(level, pos, altar, player);
+        if (deeds != null) deeds.doctors.takeBack(level, pos, altar, player);
     }
 
     static void altarTick(ServerLevel level, BlockPos pos, AltarBlockEntity altar) {
-        if (deeds != null) deeds.deaths.altarTick(level, pos, altar);
+        if (deeds != null) deeds.doctors.altarTick(level, pos, altar);
     }
 
     static void altarRemoved(ServerLevel level, BlockPos pos, AltarBlockEntity altar) {
-        if (deeds != null) deeds.deaths.altarRemoved(level, pos, altar);
+        if (deeds != null) deeds.doctors.altarRemoved(level, pos, altar);
     }
 
-        public static boolean mayBeBorn(ServerLevel level, Villager parent) {
+    /** A child is only born when a bed is left over in the whole village. */
+    public static boolean mayBeBorn(ServerLevel level, Villager parent) {
         if (deeds == null) return true;
         Settlement village = deeds.census.at(level, parent.getX(), parent.getZ());
         if (village == null) return true;
@@ -58,8 +54,30 @@ public final class VillagerHooks {
         return deeds != null && deeds.walks.go(level, villager, memory, speed, tooFar);
     }
 
+    /** Witch doctors sleep by day; everyone else keeps the hours the game gave them. */
+    public static void setRoutine(Villager villager, net.minecraft.world.entity.ai.Brain<Villager> brain) {
+        if (!villager.isBaby() && villager.getVillagerData().profession().is(ModVillagers.WITCH_DOCTOR)) brain.setSchedule(ModVillagers.WITCH_DOCTOR_HOURS);
+    }
+
+    /** Two villagers chat, as the game has them do now and then. */
+    public static void chatted(Villager one, Villager other) {
+        if (deeds != null) deeds.deaths.chatted(one, other);
+    }
+
+    public static boolean mayPickUp(net.minecraft.world.item.ItemStack stack, net.minecraft.world.entity.player.Player player) {
+        return Deaths.mayPickUp(stack, player);
+    }
+
+    /** The registrar's deed, and the inspector's spyglass or the gold he was given. */
+    public static boolean holdsWork(Villager villager) {
+        net.minecraft.world.item.ItemStack held = villager.getMainHandItem();
+        return held.is(ModItems.DEED) || villager.getVillagerData().profession().is(ModVillagers.INSPECTOR)
+                && (held.is(net.minecraft.world.item.Items.SPYGLASS) || held.is(net.minecraft.world.item.Items.GOLD_INGOT));
+    }
+
     /** Whether someone is away from home on business, and so shouldn't give it up. */
     public static boolean isUnderWay(LivingEntity entity) {
-        return deeds != null && entity instanceof Villager villager && deeds.rounds.isUnderWay(villager);
+        return deeds != null && entity instanceof Villager villager 
+                && (deeds.rounds.isUnderWay(villager) || deeds.inspectors.isUnderWay(villager));
     }
 }

@@ -36,12 +36,24 @@ public final class ModBlocks {
     public static final Block ALTAR = registerPlain("altar", true,
             key -> new AltarBlock(V.amethystSound(BlockBehaviour.Properties.of()).setId(key).mapColor(net.minecraft.world.level.material.MapColor.COLOR_PURPLE)
                     .strength(2.0f)
-                    .lightLevel(state -> 7).requiresCorrectToolForDrops()));
+                    .lightLevel(state -> state.getValue(AltarBlock.LIT) ? 12 : 7).requiresCorrectToolForDrops()));
 
     /** What lies on an altar. */
     public static final net.minecraft.world.level.block.entity.BlockEntityType<AltarBlockEntity> ALTAR_ENTITY = Registry.register(
             BuiltInRegistries.BLOCK_ENTITY_TYPE, Identifier.fromNamespaceAndPath(BensVillagersMod.MOD_ID, "altar"),
             new net.minecraft.world.level.block.entity.BlockEntityType<>(AltarBlockEntity::new, java.util.Set.of(ALTAR)));
+
+    /** The inspector's workstation. */
+    public static final Block CELLO = registerPlain("cello", false,
+            key -> new CelloBlock(V.woodSound(BlockBehaviour.Properties.of()).setId(key).mapColor(net.minecraft.world.level.material.MapColor.COLOR_BROWN)
+                    .strength(2.0f).noOcclusion().ignitedByLava()
+                    .pushReaction(net.minecraft.world.level.material.PushReaction.POPPED)));
+
+    static {
+        ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(BensVillagersMod.MOD_ID, "cello"));
+        Registry.register(BuiltInRegistries.ITEM, key, new net.minecraft.world.item.DoubleHighBlockItem(CELLO,
+                new Item.Properties().setId(key).useBlockDescriptionPrefix()));
+    }
 
     private static Block registerPlain(String name, boolean withItem,
             java.util.function.Function<ResourceKey<Block>, Block> make) {

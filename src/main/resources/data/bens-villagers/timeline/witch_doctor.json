@@ -1,0 +1,22 @@
+{
+  "clock": "minecraft:overworld",
+  "period_ticks": 24000,
+  "tracks": {
+    "bens-villagers:gameplay/witch_doctor_activity": {
+      "keyframes": [
+        {
+          "ticks": 500,
+          "value": "minecraft:rest"
+        },
+        {
+          "ticks": 9000,
+          "value": "minecraft:meet"
+        },
+        {
+          "ticks": 11000,
+          "value": "minecraft:work"
+        }
+      ]
+    }
+  }
+}

@@ -1,6 +1,7 @@
 package bensvillagers;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -21,6 +22,8 @@ import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.behavior.BehaviorUtils;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.WalkTarget;
+import net.minecraft.world.entity.ai.village.poi.PoiManager;
+import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.schedule.Activity;
@@ -70,6 +73,11 @@ final class Rounds {
 
     private record Attempt(UUID registrar, UUID villager) {}
 
+    /** The bell a registrar goes to on a day. */
+    private record Gathering(long day, BlockPos bell) {}
+
+    private final Map<UUID, Gathering> gatherings = new HashMap<>();
+
     /** Where a registrar on her rounds last moved from, and since when. */
     private record Still(BlockPos at, long since, int tries) {}
 
@@ -114,6 +122,7 @@ final class Rounds {
 
     void reset() {
         rounds.clear();
+        gatherings.clear();
         still.clear();
         trouble.clear();
         skipped.clear();
@@ -187,6 +196,7 @@ final class Rounds {
                 }
             }
         }
+        if (second && brain.isActive(Activity.MEET)) toNearestBell(level, village, villager);
         Round round = rounds.get(villager.getUUID());
         boolean over = round == null || isOver(level, villager, round.goal);
         if (second && (over || level.getGameTime() % 100 < 20)) {
@@ -246,6 +256,40 @@ final class Rounds {
         villager.setDropChance(EquipmentSlot.MAINHAND, 0);
     }
 
+    // ---- The gathering ----
+
+    /**
+     * To the bell nearest to where the rounds ended, and there until the gathering is over. It becomes
+     * the bell they know, so the game itself takes them there and keeps them around it.
+     */
+    private void toNearestBell(ServerLevel level, Settlement village, Villager villager) {
+        UUID id = villager.getUUID();
+        Gathering now = gatherings.get(id);
+        long today = day(level);
+        if (now != null && now.day() == today && !deeds.walks.foundNoWay(id, now.bell())) return;
+        PoiManager places = level.getPoiManager();
+        List<BlockPos> bells = places.getInRange(type -> type.is(PoiTypes.MEETING), villager.blockPosition(), (int) Registrar.REACH,
+                        PoiManager.Occupancy.ANY).map(bell -> bell.getPos().immutable())
+                .filter(bell -> village.holds(bell.getX(), bell.getY(), bell.getZ())).toList();
+        if (bells.size() < 2) return; // as anyone else
+        Set<BlockPos> taken = new HashSet<>();
+        gatherings.forEach((other, gathering) -> { if (!other.equals(id) && gathering.day() == today) taken.add(gathering.bell()); });
+        BlockPos bell = bells.stream().filter(b -> !deeds.walks.foundNoWay(id, b))
+                .min(Comparator.<BlockPos>comparingInt(b -> taken.contains(b) ? 1 : 0)
+                        .thenComparingDouble(b -> b.distSqr(villager.blockPosition()))).orElse(null);
+        if (bell == null) return;
+        gatherings.put(id, new Gathering(today, bell));
+        Brain<Villager> brain = villager.getBrain();
+        GlobalPos place = GlobalPos.of(level.dimension(), bell);
+        if (brain.isMemoryValue(MemoryModuleType.MEETING_POINT, place)) return;
+        // Full, or gone this moment: the one they have will do.
+        if (places.take(type -> type.is(PoiTypes.MEETING), (type, at) -> at.equals(bell), bell, 1).isEmpty()) return;
+        brain.getMemory(MemoryModuleType.MEETING_POINT).ifPresent(old -> Deeds.forget(villager, MemoryModuleType.MEETING_POINT, old));
+        brain.setMemory(MemoryModuleType.MEETING_POINT, place);
+        brain.eraseMemory(MemoryModuleType.WALK_TARGET);
+        Log.event("BELL " + deeds.nameOf(villager) + " at " + villager.blockPosition().toShortString() + " goes to the bell at " + bell.toShortString());
+    }
+
     // ---- What to do next ----
 
     private Goal choose(ServerLevel level, Registrar registrar, Settlement village, Villager villager) {
@@ -299,8 +343,10 @@ final class Rounds {
                     if (bed == null) urgency = 3;
                     else {
                         urgency = 1;
-                        // A child nearer than that claims one by itself.
-                        if (bed.distance(other.getX(), other.getZ()) > LEAD_DISTANCE) {
+                        // A child claims one by itself only if the game's own path finder gets it there.
+                        boolean lead = resident.child() ? !Census.posOf(bed).closerThan(other.blockPosition(), Census.WALKABLE)
+                                : bed.distance(other.getX(), other.getZ()) > LEAD_DISTANCE;
+                        if (lead) {
                             kind = Kind.LEAD;
                             destination = Census.posOf(bed);
                         } else if (resident.child()) urgency = 3;
@@ -358,7 +404,9 @@ final class Rounds {
         if (goal.kind() == Kind.LEAD) {
             return resident.child() ? !census.isHomeless(resident) : store.get().deedOf(resident.id(), Deed.Kind.BED) != null;
         }
+        // Met today, and nothing to settle with them that takes going there again.
         return resident.seen() == day(level) && !hasUndelivered(goal.villager())
+                && !census.isHomeless(resident) && !census.isCouchSurfing(resident)
                 && !other.blockPosition().closerThan(villager.blockPosition(), 2 * MEETING_RANGE)
                 || other.blockPosition().closerThan(villager.blockPosition(), MEETING_RANGE);
     }
@@ -533,7 +581,7 @@ final class Rounds {
         return out;
     }
 
-    private static boolean standable(ServerLevel level, BlockPos pos) {
+    static boolean standable(ServerLevel level, BlockPos pos) {
         BlockPos below = pos.below();
         return level.getFluidState(pos).isEmpty() && level.getFluidState(pos.above()).isEmpty()
                 && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
@@ -557,6 +605,7 @@ final class Rounds {
         // Someone without a bed isn't at fault for it being out of reach: they are offered the next one.
         Villager led = goal.kind() == Kind.LEAD ? Deeds.find(level, goal.villager()) : null;
         if (led != null && !far(villager, led.blockPosition(), 12)) census.foundNoWayTo(goal.place(), level.getGameTime());
+        else if (goal.kind() == Kind.RETURN && villager.getBrain().isActive(Activity.MEET)) deeds.walks.noteNoWay(level, villager.getUUID(), goal.place());
         else if (goal.villager() != null) skipped.put(new Attempt(villager.getUUID(), goal.villager()), level.getGameTime() + SKIP_TICKS);
         end(villager);
     }
@@ -593,6 +642,7 @@ final class Rounds {
     /** Everything a registrar settles with a villager in front of them. */
     private void meet(ServerLevel level, Settlement village, Villager registrar, Villager other) {
         boolean self = other == registrar;
+        deeds.deaths.hear(level, registrar, other);
         BlockPos home = Census.homeOf(level, other);
         if (!other.isBaby() && store.get().deedOf(other.getUUID(), Deed.Kind.BED) == null) {
             if (home != null && !census.isFounded(level, village)) {
@@ -623,7 +673,8 @@ final class Rounds {
         end(registrar);
     }
 
-    private void bury(ServerLevel level, UUID dead) {
+    /** A death comes out: it goes in the book, and what was theirs is free. */
+    void bury(ServerLevel level, UUID dead) {
         Resident resident = store.get().resident(dead);
         for (Deed deed : store.get().allDeeds()) {
             if (dead.equals(deed.owner())) deeds.remove(level, deed);

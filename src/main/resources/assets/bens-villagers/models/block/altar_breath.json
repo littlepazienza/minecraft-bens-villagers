@@ -1,0 +1,7 @@
+{
+  "textures": { "item": "bens-villagers:block/altar_breath", "particle": "bens-villagers:block/altar_top" },
+  "elements": [
+    { "from": [1, 16.06, 8], "to": [8, 16.06, 15], "shade": false,
+      "faces": { "up": { "uv": [0, 0, 16, 16], "texture": "#item" } } }
+  ]
+}

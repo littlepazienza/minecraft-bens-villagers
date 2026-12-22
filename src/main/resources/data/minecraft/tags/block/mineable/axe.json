@@ -1,6 +1,7 @@
 {
   "values": [
-    "bens-villagers:town_map"
+    "bens-villagers:town_map",
+    "bens-villagers:cello"
   ],
   "replace": false
 }

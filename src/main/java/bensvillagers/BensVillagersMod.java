@@ -47,6 +47,7 @@ public class BensVillagersMod implements ClientModInitializer {
         // Register custom payload type so the client knows how to decode the server's map data
         MapNetworking.register();
         VClient.townMapScreen();
+        VClient.altarRenderer();
 
         ClientPlayNetworking.registerGlobalReceiver(OpenDeedBookPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> context.client().setScreenAndShow(
@@ -141,6 +142,7 @@ public class BensVillagersMod implements ClientModInitializer {
         // (edge-triggered) only while no screen is open, so it never fires mid-typing.
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
             stopStreamingWhenClosed(client);
+            CaseRain.tick(client);
         });
     }
 

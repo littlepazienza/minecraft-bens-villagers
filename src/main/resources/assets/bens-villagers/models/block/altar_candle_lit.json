@@ -1,0 +1,6 @@
+{
+  "parent": "bens-villagers:block/altar_candle",
+  "textures": {
+    "all": "minecraft:block/candle_lit"
+  }
+}

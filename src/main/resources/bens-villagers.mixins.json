@@ -3,15 +3,23 @@
   "package": "bensvillagers.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "AbstractVillagerMixin",
     "BrushableBlockEntityAccess",
+    "ItemEntityMixin",
     "PoolElementStructurePieceAccess",
     "SetWalkTargetFromBlockMemoryMixin",
+    "ShowTradesToPlayerMixin",
     "SinglePoolElementAccess",
     "StructurePiecesBuilderMixin",
     "StructureTemplatePoolAccess",
+    "VillagerAccess",
+    "VillagerGossipMixin",
     "VillagerMakeLoveMixin",
+    "VillagerRoutineMixin",
     "WalkNodeEvaluatorMixin"
+  ],
+  "client": [
+    "client.HeldReportMixin",
+    "client.LevelRainMixin"
   ],
   "injectors": {
     "defaultRequire": 1

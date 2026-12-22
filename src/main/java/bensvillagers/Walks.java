@@ -52,11 +52,16 @@ final class Walks {
     /** A bell may hang in a tower: under it is close enough. */
     private static final double BELL_REACH = 6;
 
+    /** How a walk someone was sent on is going. */
+    enum Going { ON_THE_WAY, THERE, NO_WAY }
+
     private record Trip(UUID villager, BlockPos place) {}
 
     private static final class Walk {
         final BlockPos place;
         final double reach;
+        /** On business: nothing else on their mind comes first. */
+        final boolean firm;
         final Set<BlockPos> trouble = new HashSet<>();
         RoutePlanner.Search search, planned;
         int next, failures;
@@ -64,7 +69,8 @@ final class Walks {
         long asked, searchedSince, progressed;
         WalkTarget target;
 
-        Walk(BlockPos place, double reach, long now) {
+        Walk(BlockPos place, double reach, boolean firm, long now) {
+            this.firm = firm;
             this.place = place;
             this.reach = reach;
             asked = progressed = now;
@@ -139,12 +145,48 @@ final class Walks {
             boolean stuck = brain.getMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE)
                     .filter(since -> now - since > STUCK_TICKS).isPresent();
             if (distance <= LONG && !stuck) return false;
-            walk = new Walk(place, reach, now);
+            walk = new Walk(place, reach, false, now);
             walks.put(id, walk);
         }
+        return goOn(level, villager, walk, speed, now);
+    }
+
+    boolean foundNoWay(UUID villager, BlockPos place) {
+        return noWay.containsKey(new Trip(villager, place));
+    }
+
+    /** Someone whose walks are planned elsewhere found no way. */
+    void noteNoWay(ServerLevel level, UUID villager, BlockPos place) {
+        noWay.put(new Trip(villager, place), level.getGameTime() + DAY);
+    }
+
+    /**
+     * Sends a villager on business somewhere, however far. Asked every tick until they are there.
+     *
+     * @param reach how close to the place is close enough
+     */
+    Going send(ServerLevel level, Villager villager, BlockPos place, double reach, float speed) {
+        UUID id = villager.getUUID();
+        if (Math.sqrt(place.distSqr(villager.blockPosition())) <= reach + 1.5) {
+            walks.remove(id);
+            return Going.THERE;
+        }
+        Trip trip = new Trip(id, place);
+        if (noWay.containsKey(trip)) return Going.NO_WAY;
+        long now = level.getGameTime();
+        Walk walk = walks.get(id);
+        if (walk == null || !walk.place.equals(place)) {
+            walk = new Walk(place, reach, true, now);
+            walks.put(id, walk);
+        }
+        goOn(level, villager, walk, speed, now);
+        return noWay.containsKey(trip) ? Going.NO_WAY : Going.ON_THE_WAY;
+    }
+
+    private boolean goOn(ServerLevel level, Villager villager, Walk walk, float speed, long now) {
         if (now - walk.asked > 20) walk.progressed = now; // was busy with something else
         walk.asked = now;
-        brain.eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
+        villager.getBrain().eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
         if (villager.isTrading()) {
             walk.progressed = now;
             return true;
@@ -223,7 +265,7 @@ final class Walks {
         // Whatever else they stop for, such as food on the ground, comes first.
         Brain<Villager> brain = villager.getBrain();
         WalkTarget current = brain.getMemory(MemoryModuleType.WALK_TARGET).orElse(null);
-        if (current != null && (current != walk.target || current.getTarget().currentBlockPosition().equals(aim))) return;
+        if (current != null && (current != walk.target && !walk.firm || current.getTarget().currentBlockPosition().equals(aim))) return;
         walk.target = new WalkTarget(aim, speed, 0);
         brain.setMemory(MemoryModuleType.WALK_TARGET, walk.target);
     }

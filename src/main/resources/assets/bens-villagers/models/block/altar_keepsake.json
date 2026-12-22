@@ -1,7 +1,0 @@
-{
-  "textures": { "item": "bens-villagers:block/altar_keepsake", "particle": "bens-villagers:block/altar_top" },
-  "elements": [
-    { "from": [1, 16.05, 4], "to": [9, 16.05, 12], "shade": false,
-      "faces": { "up": { "uv": [0, 0, 16, 16], "texture": "#item" } } }
-  ]
-}

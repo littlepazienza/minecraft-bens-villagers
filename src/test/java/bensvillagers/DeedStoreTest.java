@@ -67,6 +67,24 @@ class DeedStoreTest {
     }
 
     @Test
+    void anotherProgramReadingTheFileForAMomentDoesNotStopASave() throws Exception {
+        VillageStore store = open();
+        store.setDeed(new Deed(0, 64, 0, Deed.Kind.BED, null, ""), null);
+        var reader = new java.io.FileInputStream(dir.resolve(VillageStore.FILE_NAME).toFile());
+        Thread closes = new Thread(() -> {
+            try (reader) {
+                Thread.sleep(30);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        closes.start();
+        assertTrue(store.setDeed(new Deed(9, 64, 9, Deed.Kind.BED, BOB, "Bob"), null));
+        closes.join();
+        assertEquals(2, open().allDeeds().size());
+    }
+
+    @Test
     void villagersWithoutABedComeFirst() {
         var ann = new TownMapPanel.Entry(new UUID(0, 1), TownMapPanel.Kind.VILLAGER, "Ann", false);
         var bob = new TownMapPanel.Entry(new UUID(0, 2), TownMapPanel.Kind.VILLAGER, "bob", true);

@@ -1,8 +1,10 @@
 {
   "multipart": [
     { "apply": { "model": "bens-villagers:block/altar" } },
-    { "when": { "keepsake": "true" }, "apply": { "model": "bens-villagers:block/altar_keepsake" } },
     { "when": { "totem": "true" }, "apply": { "model": "bens-villagers:block/altar_totem" } },
-    { "when": { "apple": "true" }, "apply": { "model": "bens-villagers:block/altar_apple" } }
+    { "when": { "apple": "true" }, "apply": { "model": "bens-villagers:block/altar_apple" } },
+    { "when": { "breath": "true" }, "apply": { "model": "bens-villagers:block/altar_breath" } },
+    { "when": { "lit": "false" }, "apply": { "model": "bens-villagers:block/altar_candle" } },
+    { "when": { "lit": "true" }, "apply": { "model": "bens-villagers:block/altar_candle_lit" } }
   ]
 }

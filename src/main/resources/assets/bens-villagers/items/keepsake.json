@@ -2,131 +2,1362 @@
   "model": {
     "type": "minecraft:select",
     "property": "minecraft:custom_model_data",
-    "index": 0,
+    "index": 1,
     "cases": [
       {
-        "when": "minecraft:armorer",
+        "when": "bowl",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_armorer"
+          "model": "bens-villagers:item/keepsake/bowl",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "minecraft:butcher",
+        "when": "berries",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_butcher"
+          "model": "bens-villagers:item/keepsake/berries",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "minecraft:cartographer",
+        "when": "stick",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_cartographer"
+          "model": "bens-villagers:item/keepsake/stick",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "minecraft:cleric",
+        "when": "cookie",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_cleric"
+          "model": "bens-villagers:item/keepsake/cookie",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "minecraft:farmer",
+        "when": "egg",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_farmer"
+          "model": "bens-villagers:item/keepsake/egg",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "minecraft:fisherman",
+        "when": "slimeball",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_fisherman"
+          "model": "bens-villagers:item/keepsake/slimeball",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "minecraft:fletcher",
+        "when": "hoe",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_fletcher"
+          "model": "bens-villagers:item/keepsake/hoe",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "minecraft:leatherworker",
+        "when": "bread",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_leatherworker"
+          "model": "bens-villagers:item/keepsake/bread",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "minecraft:librarian",
+        "when": "carrot",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_librarian"
+          "model": "bens-villagers:item/keepsake/carrot",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "minecraft:mason",
+        "when": "wheat",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_mason"
+          "model": "bens-villagers:item/keepsake/wheat",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "minecraft:shepherd",
+        "when": "fishing_rod",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_shepherd"
+          "model": "bens-villagers:item/keepsake/fishing_rod",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "minecraft:toolsmith",
+        "when": "cod",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_toolsmith"
+          "model": "bens-villagers:item/keepsake/cod",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "minecraft:weaponsmith",
+        "when": "shell",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_weaponsmith"
+          "model": "bens-villagers:item/keepsake/shell",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "minecraft:nitwit",
+        "when": "salmon",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_nitwit"
+          "model": "bens-villagers:item/keepsake/salmon",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "minecraft:none",
+        "when": "bow",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_none"
+          "model": "bens-villagers:item/keepsake/bow",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "bens-villagers:registrar",
+        "when": "arrow",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_registrar"
+          "model": "bens-villagers:item/keepsake/arrow",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       },
       {
-        "when": "bens-villagers:witch_doctor",
+        "when": "flint",
         "model": {
           "type": "minecraft:model",
-          "model": "bens-villagers:item/keepsake_witch_doctor"
+          "model": "bens-villagers:item/keepsake/flint",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "book",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/book",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "book_and_quill",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/book_and_quill",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "lantern",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/lantern",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "map",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/map",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "compass",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/compass",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "globe",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/globe",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "bottle",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/bottle",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "lapis",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/lapis",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "pearl",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/pearl",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "helmet",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/helmet",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "chestplate",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/chestplate",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "boots",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/boots",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "sword",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/sword",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "axe",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/axe",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "stone_sword",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/stone_sword",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "pickaxe",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/pickaxe",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "shovel",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/shovel",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "lighter",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/lighter",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "porkchop",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/porkchop",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "stew",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/stew",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "chicken",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/chicken",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "saddle",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/saddle",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "leather",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/leather",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "hide",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/hide",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "brick",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/brick",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "clay",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/clay",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "quartz",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/quartz",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "shears",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/shears",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "painting",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/painting",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "string",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/string",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "name_tag",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/name_tag",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "feather",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/feather",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "paper",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/paper",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "bone",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/bone",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "amethyst",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/amethyst",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "wart",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/wart",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "spyglass",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/spyglass",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "clock",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/clock",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
+        }
+      },
+      {
+        "when": "horn",
+        "model": {
+          "type": "minecraft:model",
+          "model": "bens-villagers:item/keepsake/horn",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:custom_model_data",
+              "index": 0,
+              "default": -5231066
+            }
+          ]
         }
       }
     ],
     "fallback": {
-      "type": "minecraft:model",
-      "model": "bens-villagers:item/keepsake"
+      "type": "minecraft:select",
+      "property": "minecraft:custom_model_data",
+      "index": 0,
+      "cases": [
+        {
+          "when": "minecraft:none",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/bowl",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "minecraft:nitwit",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/cookie",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "minecraft:farmer",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/hoe",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "minecraft:fisherman",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/fishing_rod",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "minecraft:fletcher",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/bow",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "minecraft:librarian",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/book",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "minecraft:cartographer",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/map",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "minecraft:cleric",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/bottle",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "minecraft:armorer",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/helmet",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "minecraft:weaponsmith",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/sword",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "minecraft:toolsmith",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/pickaxe",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "minecraft:butcher",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/porkchop",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "minecraft:leatherworker",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/saddle",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "minecraft:mason",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/brick",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "minecraft:shepherd",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/shears",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "bens-villagers:registrar",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/name_tag",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "bens-villagers:witch_doctor",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/bone",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        },
+        {
+          "when": "bens-villagers:inspector",
+          "model": {
+            "type": "minecraft:model",
+            "model": "bens-villagers:item/keepsake/spyglass",
+            "tints": [
+              {
+                "type": "minecraft:constant",
+                "value": -1
+              },
+              {
+                "type": "minecraft:custom_model_data",
+                "index": 0,
+                "default": -5231066
+              }
+            ]
+          }
+        }
+      ],
+      "fallback": {
+        "type": "minecraft:model",
+        "model": "bens-villagers:item/keepsake/bowl",
+        "tints": [
+          {
+            "type": "minecraft:constant",
+            "value": -1
+          },
+          {
+            "type": "minecraft:custom_model_data",
+            "index": 0,
+            "default": -5231066
+          }
+        ]
+      }
     }
   }
 }

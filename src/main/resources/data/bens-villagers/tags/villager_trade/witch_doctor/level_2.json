@@ -1,5 +1,7 @@
 {
   "values": [
-    "minecraft:cleric/2/gold_ingot_emerald", "minecraft:cleric/2/emerald_lapis_lazuli"
+    "bens-villagers:witch_doctor/2/emerald_spider_eye",
+    "bens-villagers:witch_doctor/2/emerald_sugar",
+    "bens-villagers:witch_doctor/2/emerald_glistering_melon_slice"
   ]
 }

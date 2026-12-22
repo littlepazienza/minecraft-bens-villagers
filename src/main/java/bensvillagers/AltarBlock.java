@@ -19,22 +19,32 @@ import net.minecraft.world.phys.BlockHitResult;
 
 /**
  * The witch doctor's workstation. A keepsake, a totem of undying and, for a tainted keepsake, a
- * golden apple are laid on it like books in a chiseled bookshelf; once a witch doctor works here
- * the ritual begins, and at dawn the villager walks out.
+ * golden apple are laid on it like books in a chiseled bookshelf, or dragon's breath for a witch.
+ * The candle burns once everything is there; see {@link WitchDoctors} for the ritual.
  */
 public class AltarBlock extends Block implements EntityBlock {
     public static final BooleanProperty KEEPSAKE = BooleanProperty.create("keepsake");
     public static final BooleanProperty TOTEM = BooleanProperty.create("totem");
     public static final BooleanProperty APPLE = BooleanProperty.create("apple");
+    public static final BooleanProperty BREATH = BooleanProperty.create("breath");
+    public static final BooleanProperty LIT = net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT;
 
     public AltarBlock(Properties properties) {
         super(properties);
-        registerDefaultState(stateDefinition.any().setValue(KEEPSAKE, false).setValue(TOTEM, false).setValue(APPLE, false));
+        registerDefaultState(stateDefinition.any().setValue(KEEPSAKE, false).setValue(TOTEM, false).setValue(APPLE, false)
+                .setValue(BREATH, false).setValue(LIT, false));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(KEEPSAKE, TOTEM, APPLE);
+        builder.add(KEEPSAKE, TOTEM, APPLE, BREATH, LIT);
+    }
+
+    @Override
+    public void animateTick(BlockState state, Level level, BlockPos pos, net.minecraft.util.RandomSource random) {
+        if (state.getValue(LIT)) {
+            level.addParticle(net.minecraft.core.particles.ParticleTypes.SMALL_FLAME, pos.getX() + 2 / 16.0, pos.getY() + 1.5, pos.getZ() + 2 / 16.0, 0, 0, 0);
+        }
     }
 
     @Override

@@ -1,5 +1,6 @@
 {
   "values": [
-    "minecraft:cleric/4/glass_bottle_emerald", "minecraft:cleric/4/turtle_scute_emerald"
+    "bens-villagers:witch_doctor/4/emerald_magma_cream",
+    "bens-villagers:witch_doctor/4/emerald_blaze_powder"
   ]
 }

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "I": "minecraft:stick",
+    "P": "#minecraft:planks",
+    "S": "minecraft:string",
+    "N": "minecraft:note_block"
+  },
+  "pattern": [
+    " I ",
+    "PSP",
+    "PNP"
+  ],
+  "result": {
+    "id": "bens-villagers:cello"
+  }
+}

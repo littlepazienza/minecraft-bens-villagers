@@ -22,6 +22,10 @@ final class V {
         PoiHelper.register(id, 1, 1, block);
     }
 
+    static void workplace(Identifier id, java.util.Set<net.minecraft.world.level.block.state.BlockState> states) {
+        PoiHelper.register(id, 1, 1, states);
+    }
+
     /** For testing: the world generation of another seed. */
     static RandomState randomState(ServerLevel level, NoiseBasedChunkGenerator noise, long seed) {
         return RandomState.create(level.registryAccess().lookupOrThrow(Registries.NOISE), seed, noise.generatorSettings().value());

@@ -32,6 +32,10 @@ import java.util.UUID;
  *   registrar.&lt;villager-uuid&gt;=x,y,z of their Town Map,name
  *   resident.&lt;villager-uuid&gt;=x,y,z,marks,day last seen,name (see {@link Resident})
  *   death.&lt;villager-uuid&gt;=see {@link Death}; the villager themself is in bens-villagers-souls/
+ *   alone.&lt;dead villager-uuid&gt;=since when the raider with their keepsake has had no player near
+ *   news.&lt;dead villager-uuid&gt;=uuids of the villagers who know how they died, with ; between
+ *   case.&lt;dead villager-uuid&gt;=what the inspector calls it: title,place,hour
+ *   sold.&lt;dead villager-uuid&gt;=uuids of the players who bought the report of it, with ; between
  *   cleared.&lt;n&gt;=x,z                          (where a player deleted or moved away an area)
  * </pre>
  * The file is plain text and hand-editable: rename, move (cx/cz), or resize
@@ -67,6 +71,14 @@ public class VillageStore {
     private final List<Registrar> registrars = new ArrayList<>();
     private final Map<UUID, Resident> residents = new HashMap<>();
     private final Map<UUID, Death> deaths = new java.util.LinkedHashMap<>();
+    /** Per death that isn't in the book with its cause yet: the villagers who know about it. */
+    private final Map<UUID, Set<UUID>> news = new HashMap<>();
+    /** Per death: what the inspector calls the case. */
+    private final Map<UUID, CaseTitle> cases = new HashMap<>();
+    /** Per death: the players the inspector has sold his report of it to. */
+    private final Map<UUID, Set<UUID>> sold = new HashMap<>();
+    /** Per keepsake a raider has: the time a player was last known to be near them. */
+    private final Map<UUID, Long> alone = new HashMap<>();
     /**
      * Transient computed-village int id -> durable VillageRecord UUID, refreshed
      * by ServerMapGatherer on every build. Lets a UI rename update BOTH name
@@ -543,8 +555,78 @@ public class VillageStore {
         load();
         if (death.equals(deaths.get(death.villager()))) return;
         deaths.put(death.villager(), death);
+        if (death.noted() && death.known() || death.state() == Death.State.BACK) news.remove(death.villager());
+        if (death.state() != Death.State.CARRIED) alone.remove(death.villager());
         save();
         Log.event("DEATH " + death.write());
+    }
+
+    synchronized Long aloneSince(UUID dead) {
+        load();
+        return alone.get(dead);
+    }
+
+    synchronized void setAloneSince(UUID dead, long time) {
+        load();
+        if (!Long.valueOf(time).equals(alone.put(dead, time))) save();
+    }
+
+    synchronized boolean isSoldTo(UUID dead, UUID player) {
+        load();
+        return sold.getOrDefault(dead, Set.of()).contains(player);
+    }
+
+    synchronized void setSoldTo(UUID dead, UUID player) {
+        load();
+        if (sold.computeIfAbsent(dead, d -> new LinkedHashSet<>()).add(player)) save();
+    }
+
+    /** Someone who came back and died again: that is another report. */
+    synchronized CaseTitle caseTitle(UUID dead) {
+        load();
+        return cases.get(dead);
+    }
+
+    /** What the cases of everyone else are called. */
+    synchronized List<CaseTitle> caseTitlesBut(UUID dead) {
+        load();
+        return cases.entrySet().stream().filter(e -> !e.getKey().equals(dead)).map(Map.Entry::getValue).toList();
+    }
+
+    synchronized void setCaseTitle(UUID dead, CaseTitle title) {
+        load();
+        if (!title.equals(cases.put(dead, title))) save();
+    }
+
+    synchronized void clearSold(UUID dead) {
+        load();
+        sold.remove(dead);
+    }
+
+    /** Who saw someone die. Saved along with the death itself, which follows at once. */
+    synchronized void setWitnesses(UUID dead, Set<UUID> witnesses) {
+        load();
+        if (witnesses.isEmpty()) news.remove(dead);
+        else news.put(dead, new LinkedHashSet<>(witnesses));
+    }
+
+    /** The deaths a villager can tell of. */
+    synchronized List<UUID> newsOf(UUID villager) {
+        load();
+        List<UUID> out = new ArrayList<>();
+        news.forEach((dead, knowing) -> { if (knowing.contains(villager)) out.add(dead); });
+        return out;
+    }
+
+    /** Two villagers chat: what one knows of, both know of. */
+    synchronized void shareNews(UUID one, UUID other) {
+        load();
+        boolean changed = false;
+        for (Set<UUID> knowing : news.values()) {
+            if (knowing.contains(one)) changed |= knowing.add(other);
+            else if (knowing.contains(other)) changed |= knowing.add(one);
+        }
+        if (changed) save();
     }
 
     /** Where dead villagers are kept to be brought back, or null in tests. */
@@ -701,6 +783,21 @@ public class VillageStore {
                         UUID id = UUID.fromString(key.substring(6));
                         deaths.put(id, Death.parse(id, value));
                     }
+                    else if (key.startsWith("case.")) {
+                        CaseTitle title = CaseTitle.read(value);
+                        if (title != null) cases.put(UUID.fromString(key.substring(5)), title);
+                    }
+                    else if (key.startsWith("alone.")) alone.put(UUID.fromString(key.substring(6)), Long.parseLong(value));
+                    else if (key.startsWith("news.")) {
+                        Set<UUID> knowing = new LinkedHashSet<>();
+                        for (String id : value.split(";")) knowing.add(UUID.fromString(id));
+                        news.put(UUID.fromString(key.substring(5)), knowing);
+                    }
+                    else if (key.startsWith("sold.")) {
+                        Set<UUID> knowing = new LinkedHashSet<>();
+                        for (String id : value.split(";")) knowing.add(UUID.fromString(id));
+                        sold.put(UUID.fromString(key.substring(5)), knowing);
+                    }
                     else if (key.startsWith("resident.")) {
                         UUID id = UUID.fromString(key.substring(9));
                         residents.put(id, Resident.parse(id, value));
@@ -822,6 +919,14 @@ public class VillageStore {
                     w.write("registrar." + g.villager() + "=" + sanitize(g.write()) + "\n");
                 }
                 for (Death d : deaths.values()) w.write("death." + d.villager() + "=" + sanitize(d.write()) + "\n");
+                for (var entry : cases.entrySet()) w.write("case." + entry.getKey() + "=" + entry.getValue().write() + "\n");
+                for (var entry : alone.entrySet()) w.write("alone." + entry.getKey() + "=" + entry.getValue() + "\n");
+                for (var entry : news.entrySet()) {
+                    w.write("news." + entry.getKey() + "=" + String.join(";", entry.getValue().stream().map(UUID::toString).toList()) + "\n");
+                }
+                for (var entry : sold.entrySet()) {
+                    w.write("sold." + entry.getKey() + "=" + String.join(";", entry.getValue().stream().map(UUID::toString).toList()) + "\n");
+                }
                 for (Resident resident : residents.values()) {
                     w.write("resident." + resident.id() + "=" + sanitize(resident.write()) + "\n");
                 }
@@ -833,11 +938,7 @@ public class VillageStore {
             if (Files.isRegularFile(path)) {
                 Files.copy(path, bak, StandardCopyOption.REPLACE_EXISTING);
             }
-            try {
-                Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
-            }
+            replace(tmp, path);
             tmp = null;
             Log.event("VillageStore.saved -> " + path + " (" + v
                     + " village, " + vil + " villager, " + r + " region entries)");
@@ -849,6 +950,22 @@ public class VillageStore {
         } finally {
             if (tmp != null) {
                 try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
+            }
+        }
+    }
+
+    /** Windows refuses while another program, such as a virus scanner, has the file open, which is soon over. */
+    private static void replace(Path tmp, Path path) throws IOException {
+        for (int tries = 1; ; tries++) {
+            try {
+                Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE);
+                return;
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
+                return;
+            } catch (java.nio.file.AccessDeniedException e) {
+                if (tries == 10) throw e;
+                java.util.concurrent.locks.LockSupport.parkNanos(10_000_000);
             }
         }
     }

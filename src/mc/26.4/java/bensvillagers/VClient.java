@@ -29,6 +29,12 @@ final class VClient {
         return new KeyEvent(key, scancode, modifiers, false);
     }
 
+    static void altarRenderer() {
+        net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider<AltarBlockEntity, AltarRenderer.State> renderer = AltarRenderer::new;
+        Registry.register(BuiltInClientRegistries.BLOCK_ENTITY_RENDERER, ResourceKey.create(ClientRegistries.BLOCK_ENTITY_RENDERER,
+                BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(ModBlocks.ALTAR_ENTITY)), renderer);
+    }
+
     static void townMapScreen() {
         MenuScreens.ScreenConstructor<net.minecraft.world.inventory.AbstractContainerMenu, TownMapScreen> screen =
                 (menu, inventory, title) -> new TownMapScreen(inventory.player, menu, null);

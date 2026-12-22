@@ -3,10 +3,12 @@ package bensvillagers;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -54,6 +56,8 @@ import net.minecraft.world.phys.AABB;
 final class Deeds {
     private static final int CHECK_INTERVAL = 20;
     private static final int STUCK_CHECKS = 5;
+    /** As far as the game lets a villager look for a bed. */
+    private static final int BED_SEARCH = 48;
     /** Owners farther away keep their old place until they are brought near, rather than set off on a trek. */
     private static final double OWNER_RANGE = 128;
     /** How far from an office's registrar its Town Map can be. */
@@ -66,7 +70,10 @@ final class Deeds {
     final Census census;
     final Rounds rounds;
     final Walks walks;
+    final Inspectors inspectors;
+    final WitchDoctors doctors;
     final Deaths deaths;
+    final Outposts outposts;
     private int ticks;
     /** For each player holding a deed book: whose name is in it, and for how many checks. */
     private final Map<UUID, Holding> holding = new HashMap<>();
@@ -80,7 +87,10 @@ final class Deeds {
         this.census = new Census(store);
         this.rounds = new Rounds(store, census, this);
         this.walks = new Walks(this);
+        this.inspectors = new Inspectors(store, this);
+        this.doctors = new WitchDoctors(store, this);
         this.deaths = new Deaths(store, this);
+        this.outposts = new Outposts(store, this);
     }
 
     /** In singleplayer this outlives the world. */
@@ -89,6 +99,9 @@ final class Deeds {
         census.reset();
         rounds.reset();
         walks.reset();
+        inspectors.reset();
+        doctors.reset();
+        outposts.reset();
         holding.clear();
     }
 
@@ -278,14 +291,12 @@ final class Deeds {
     }
 
     /**
-     * A villager died or turned into something else. As with a pet, players nearby are told
-     * when a registrar is lost, or when a villager the registrar wrote a deed for dies.
+     * A villager died or turned into something else. As with a pet, players nearby are told when a
+     * registrar is lost. Anyone else's death comes out through the registrar.
      */
     void lost(LivingEntity entity) {
         if (!(entity instanceof Villager villager) || !(villager.level() instanceof ServerLevel level)
                 || store.get() == null) return;
-        boolean deeded = store.get().deedOf(villager.getUUID(), Deed.Kind.BED) != null
-                || store.get().deedOf(villager.getUUID(), Deed.Kind.JOB) != null;
         loseTownMap(level, villager);
         census.gone(villager.getUUID(), nameOf(villager));
         Registrar registrar = store.get().allRegistrars().stream()
@@ -295,7 +306,7 @@ final class Deeds {
             census.vacate(registrar, level.getGameTime());
             Log.event("REGISTRAR lost: " + nameOf(villager));
         }
-        if (wasRegistrar || deeded && villager.isDeadOrDying()) tellNearby(level, villager);
+        if (wasRegistrar) tellNearby(level, villager);
     }
 
     private void tellNearby(ServerLevel level, Villager villager) {
@@ -333,8 +344,13 @@ final class Deeds {
             check(level);
         }
         rounds.tick(level, second);
+        inspectors.tick(level, second);
         walks.tick(level);
-        deaths.tick(level);
+        doctors.tick(level, second);
+        if (second) {
+            outposts.tick(level);
+            deaths.tick(level);
+        }
     }
 
     /** Whether a villager holds the deed to a place, in a village where deeds count. */
@@ -345,9 +361,11 @@ final class Deeds {
 
     private void check(ServerLevel level) {
         List<Villager> villagers = villagers(level);
+        for (Villager villager : villagers) forgetBrokenBed(level, villager);
         updateRegistrars(level, villagers);
         census.update(level, villagers, this);
         List<Deed> deeds = store.get().allDeeds();
+        clearStuckBeds(level, villagers, deeds);
         if (deeds.isEmpty()) return;
         for (Deed deed : deeds) {
             BlockPos pos = posOf(deed);
@@ -361,7 +379,6 @@ final class Deeds {
                 if (owner != null) forget(owner, MemoryModuleType.HOME, GlobalPos.of(level.dimension(), pos));
                 remove(level, deed);
             } else if (isKept(level, pos)) {
-                if (deed.kind() == Deed.Kind.BED) clearIfStuck(level, pos);
                 enforce(level, deed, villagers);
             } else if (deed.owner() == null || owner != null) {
                 // Nobody keeps it, so a place nobody uses is free again. Whether an owner who isn't
@@ -370,6 +387,35 @@ final class Deeds {
             }
         }
         for (ServerPlayer player : level.players()) showDeeds(level, player, deeds);
+    }
+
+    /**
+     * The game only lets villagers notice that their bed is gone once they are near it. Until then
+     * they would count as having one, and the registrar could not give them another.
+     */
+    private static void forgetBrokenBed(ServerLevel level, Villager villager) {
+        BlockPos home = Census.homeOf(level, villager);
+        if (home != null && level.isLoaded(home) && kindAt(level, home) != Deed.Kind.BED) {
+            forget(villager, MemoryModuleType.HOME, GlobalPos.of(level.dimension(), home));
+        }
+    }
+
+    /** The beds in a village that someone would use: those with a deed or a sleeper, and those near anyone without a bed. */
+    private void clearStuckBeds(ServerLevel level, List<Villager> villagers, List<Deed> deeds) {
+        Set<BlockPos> wanted = new HashSet<>();
+        for (Deed deed : deeds) if (deed.kind() == Deed.Kind.BED && isKept(level, posOf(deed))) wanted.add(posOf(deed));
+        for (Villager villager : villagers) {
+            if (census.of(level, villager) == null) continue;
+            BlockPos home = Census.homeOf(level, villager);
+            if (home != null) {
+                wanted.add(home);
+                continue;
+            }
+            level.getPoiManager().getInRange(type -> type.is(PoiTypes.HOME), villager.blockPosition(), BED_SEARCH,
+                    PoiManager.Occupancy.ANY).forEach(bed -> wanted.add(bed.getPos()));
+        }
+        stuckBeds.keySet().retainAll(wanted);
+        for (BlockPos bed : wanted) if (level.isLoaded(bed)) clearIfStuck(level, bed);
     }
 
     /**

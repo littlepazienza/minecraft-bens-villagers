@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "minecraft:item/writable_book",
+    "layer1": "bens-villagers:item/keepsake/book_and_quill"
+  }
+}

@@ -23,6 +23,10 @@ final class VClient {
         return new KeyEvent(key, scancode, modifiers);
     }
 
+    static void altarRenderer() {
+        net.fabricmc.fabric.api.client.rendering.v1.BlockEntityRendererRegistry.register(ModBlocks.ALTAR_ENTITY, AltarRenderer::new);
+    }
+
     static void townMapScreen() {
         MenuScreens.<net.minecraft.world.inventory.AbstractContainerMenu, TownMapScreen>register(ModItems.TOWN_MAP_MENU,
                 (menu, inventory, title) -> new TownMapScreen(inventory.player, menu, null));

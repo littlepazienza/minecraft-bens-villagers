@@ -1,0 +1,12 @@
+{
+  "gives": {
+    "id": "minecraft:dragon_breath"
+  },
+  "max_uses": 4,
+  "reputation_discount": 0.05,
+  "wants": {
+    "count": 16,
+    "id": "minecraft:emerald"
+  },
+  "xp": 10
+}

@@ -1,5 +1,6 @@
 {
   "values": [
-    "minecraft:cleric/5/nether_wart_emerald", "minecraft:cleric/5/emerald_experience_bottle"
+    "bens-villagers:witch_doctor/5/emerald_ghast_tear",
+    "bens-villagers:witch_doctor/5/emerald_phantom_membrane"
   ]
 }

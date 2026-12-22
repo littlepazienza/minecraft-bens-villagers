@@ -5,7 +5,7 @@ import java.util.UUID;
 /**
  * A villager on the registrar's roll. Saved with the world, so villagers who aren't loaded still count.
  *
- * @param x    where they were last, or for someone dead, the place their deed is for
+ * @param x    where they were last, or for someone dead, the place their deed is for if they had one
  * @param bed  whether they have a bed, with or without a deed
  * @param dead they died, but no registrar has noticed yet
  * @param seen the day a registrar last met them, or -1

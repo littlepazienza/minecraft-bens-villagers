@@ -92,6 +92,12 @@ public class TownMapBlock extends Block {
         return InteractionResult.SUCCESS;
     }
 
+    /** Or villagers try to walk through it, between the legs, and are stuck there. */
+    @Override
+    protected boolean isPathfindable(BlockState state, net.minecraft.world.level.pathfinder.PathComputationType type) {
+        return false;
+    }
+
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos,
                                   CollisionContext context) {

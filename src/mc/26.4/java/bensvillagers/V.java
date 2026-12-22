@@ -25,7 +25,10 @@ final class V {
 
     /** A workplace: its point of interest, found at every state of the block. */
     static void workplace(Identifier id, Block block) {
-        Set<BlockState> states = Set.copyOf(block.getStateDefinition().getPossibleStates());
+        workplace(id, Set.copyOf(block.getStateDefinition().getPossibleStates()));
+    }
+
+    static void workplace(Identifier id, Set<BlockState> states) {
         Holder<PoiType> type = Registry.registerForHolder(BuiltInRegistries.POINT_OF_INTEREST_TYPE, id, new PoiType(states, 1, 1));
         bensvillagers.mixin.PoiTypesAccess.bensvillagers$registerBlockStates(type, states);
     }

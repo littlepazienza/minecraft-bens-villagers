@@ -1,5 +1,6 @@
 {
   "values": [
-    "minecraft:cleric/3/rabbit_foot_emerald", "minecraft:cleric/3/emerald_glowstone"
+    "bens-villagers:witch_doctor/3/emerald_dragon_breath",
+    "bens-villagers:witch_doctor/3/emerald_fermented_spider_eye"
   ]
 }

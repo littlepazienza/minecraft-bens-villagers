@@ -87,6 +87,11 @@ public class BensVillagersServer implements ModInitializer {
             deeds.deaths.converted(before, after);
             deeds.lost(before);
         });
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_LOAD.register(
+                (entity, level) -> {
+                    deeds.outposts.loaded(entity);
+                    deeds.deaths.itemLoaded(entity);
+                });
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_UNLOAD.register(
                 (entity, level) -> deeds.deaths.itemRemoved(entity));
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register(
@@ -103,6 +108,7 @@ public class BensVillagersServer implements ModInitializer {
             CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.BUILDING_BLOCKS).register(output -> {
                 output.accept(new ItemStack(ModBlocks.TOWN_MAP));
                 output.accept(new ItemStack(ModBlocks.ALTAR));
+                output.accept(new ItemStack(ModBlocks.CELLO));
             });
         } catch (Throwable t) {
             Log.d("[WorldMap] creative tab registration skipped: " + t);

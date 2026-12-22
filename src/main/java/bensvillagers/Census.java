@@ -1,6 +1,7 @@
 package bensvillagers;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -43,6 +44,14 @@ final class Census {
     private final Map<Registrar, Long> vacated = new HashMap<>();
     /** Beds a registrar found no way to, and until when nobody is sent to one. */
     private final Map<BlockPos, Long> unreachable = new HashMap<>();
+    /** Free beds, whether a villager could walk to them at all, and until when to take that for granted. */
+    private final Map<BlockPos, Access> access = new HashMap<>();
+    private static final int ACCESS_INTERVAL = 1200;
+    /** How much of a second's check may go to looking at beds; the others wait for the next. */
+    private static final long ACCESS_NANOS = 3_000_000;
+
+    private record Access(boolean shutOff, long until) {}
+
     private long mappedAt = Long.MIN_VALUE, savedAt;
     private List<Registrar> mappedFor = List.of();
     private boolean changed;
@@ -56,6 +65,7 @@ final class Census {
         missing.clear();
         vacated.clear();
         unreachable.clear();
+        access.clear();
         mappedAt = Long.MIN_VALUE;
         savedAt = 0;
         mappedFor = List.of();
@@ -139,6 +149,7 @@ final class Census {
     /** Once a second: brings the roll up to date with the villagers who are loaded. */
     void update(ServerLevel level, List<Villager> villagers, Deeds deeds) {
         if (keepers(level.getGameTime()).isEmpty()) return; // the roll waits for the next one
+        lookAtBeds(level, villagers, deeds);
         Set<UUID> here = new HashSet<>();
         for (Villager villager : villagers) {
             here.add(villager.getUUID());
@@ -161,6 +172,14 @@ final class Census {
             store.get().putResident(now);
         }
         for (Resident resident : store.get().allResidents()) {
+            Death death = resident.dead() ? store.get().death(resident.id()) : null;
+            if (death != null && isOutOfTown(level, new BlockPos(resident.x(), resident.y(), resident.z()))
+                    && (resident.x() != death.sceneX() || resident.y() != death.sceneY() || resident.z() != death.sceneZ())) {
+                // Their bed was one no registrar goes to, as in a trial chamber: looked for where it happened.
+                store.get().putResident(new Resident(resident.id(), death.sceneX(), death.sceneY(), death.sceneZ(), false, false,
+                        true, resident.seen(), resident.name()));
+                changed = true;
+            }
             if (resident.dead() || here.contains(resident.id())
                     || !level.isPositionEntityTicking(new BlockPos(resident.x(), resident.y(), resident.z()))) {
                 missing.remove(resident.id());
@@ -179,7 +198,10 @@ final class Census {
         changed = false;
     }
 
-    /** Someone died. If a deed names them, they stay on the roll until a registrar comes by the place. */
+    /**
+     * Someone died. They stay on the roll until a registrar hears of it or comes by the place a deed
+     * names, or without a deed, by where they were last seen.
+     */
     void gone(UUID id, String name) {
         Deed deed = store.get().deedOf(id, Deed.Kind.BED);
         if (deed == null) deed = store.get().deedOf(id, Deed.Kind.JOB);
@@ -189,7 +211,13 @@ final class Census {
                     old == null ? -1 : old.seen(), name));
             changed = true;
         } else if (old != null) {
-            remove(old);
+            Death death = store.get().death(id);
+            if (death == null || death.noted() || death.state() == Death.State.BACK) { // gone, but not dead
+                remove(old);
+                return;
+            }
+            store.get().putResident(new Resident(id, old.x(), old.y(), old.z(), false, false, true, old.seen(), name));
+            changed = true;
         }
     }
 
@@ -236,12 +264,59 @@ final class Census {
 
     // ---- Beds ----
 
-    /** Beds nobody claims, no deed is for, and nobody failed to get to today. */
+    /**
+     * Finds out which beds nobody could walk to, those not looked at for longest first. Whoever has
+     * the deed to one gives it up for a free one, unless they are in there with it.
+     */
+    private void lookAtBeds(ServerLevel level, List<Villager> villagers, Deeds deeds) {
+        if (villagers.isEmpty()) return;
+        long now = level.getGameTime(), began = System.nanoTime();
+        Villager walker = villagers.stream().filter(v -> !v.isBaby()).findFirst().orElse(villagers.getFirst());
+        List<BlockPos> due = new ArrayList<>();
+        for (Settlement village : settlements) {
+            for (Spot bed : village.beds()) {
+                Access known = access.get(posOf(bed));
+                if (village.isInTown(bed) && (known == null || now >= known.until()) && (isFree(level, bed) || ownerOf(level, bed) != null)) due.add(posOf(bed));
+            }
+        }
+        due.sort(Comparator.comparingLong(bed -> access.containsKey(bed) ? access.get(bed).until() : Long.MIN_VALUE));
+        for (BlockPos bed : due) {
+            Set<BlockPos> inside = BedAccess.shutInWith(level, walker, bed);
+            boolean shutOff = inside != null;
+            Access before = access.put(bed, new Access(shutOff, now + ACCESS_INTERVAL));
+            if (shutOff != (before != null && before.shutOff())) {
+                Log.event("DEED bed at " + bed.toShortString() + (shutOff ? " can't be walked to: skipped" : " can be walked to now"));
+            }
+            Villager owner = shutOff ? ownerOf(level, new Spot(bed.getX(), bed.getY(), bed.getZ(), true)) : null;
+            if (owner != null && !owner.isSleeping() && inside.stream().noneMatch(p -> p.closerThan(owner.blockPosition(), 2))) {
+                Settlement village = at(level, bed.getX(), bed.getZ());
+                if (village != null && spareBeds(level, village) > 0) {
+                    Deeds.forget(owner, MemoryModuleType.HOME, GlobalPos.of(level.dimension(), bed));
+                    deeds.remove(level, store.get().deedAt(bed.getX(), bed.getY(), bed.getZ()));
+                    return; // one at a time, or two would give theirs up for the same free bed
+                }
+            }
+            if (System.nanoTime() - began > ACCESS_NANOS) return;
+        }
+    }
+
+    private Villager ownerOf(ServerLevel level, Spot bed) {
+        Deed deed = store.get().deedAt(bed.x(), bed.y(), bed.z());
+        return deed == null ? null : Deeds.find(level, deed.owner());
+    }
+
+    /** One not looked at yet waits its turn, a second or two. */
+    private boolean canBeWalkedTo(Spot bed) {
+        Access known = access.get(posOf(bed));
+        return known != null && !known.shutOff();
+    }
+
+    /** Beds nobody claims, no deed is for, that can be walked to and nobody failed to get to today. */
     List<Spot> freeBeds(ServerLevel level, Settlement village) {
         long now = level.getGameTime();
         unreachable.values().removeIf(until -> now >= until);
         return village.beds().stream().filter(bed -> village.isInTown(bed) && !unreachable.containsKey(posOf(bed))
-                && isFree(level, bed)).toList();
+                && canBeWalkedTo(bed) && isFree(level, bed)).toList();
     }
 
     /** There is no way to a bed: the next one is tried, and this one again after a day. */
@@ -306,12 +381,15 @@ final class Census {
         beds.sort((a, b) -> Double.compare(a.distance(near.getX(), near.getZ()), b.distance(near.getX(), near.getZ())));
         // Prefer one they can walk to. How to reach a distant one can't be known from here.
         for (Spot bed : beds.subList(0, Math.min(beds.size(), 6))) {
-            if (!posOf(bed).closerThan(villager.blockPosition(), 32)) return bed;
+            if (!posOf(bed).closerThan(villager.blockPosition(), WALKABLE)) return bed;
             Path path = villager.getNavigation().createPath(posOf(bed), 1);
             if (path != null && path.canReach()) return bed;
         }
         return beds.isEmpty() ? null : beds.getFirst();
     }
+
+    /** Whether someone can walk to a bed this near is asked of the game's own path finder. */
+    static final double WALKABLE = 32;
 
     static BlockPos homeOf(ServerLevel level, Villager villager) {
         return villager.getBrain().getMemory(MemoryModuleType.HOME)

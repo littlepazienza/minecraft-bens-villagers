@@ -2,11 +2,6 @@
   "sources": [
     {
       "type": "minecraft:single",
-      "resource": "bens-villagers:item/keepsake",
-      "sprite": "bens-villagers:block/altar_keepsake"
-    },
-    {
-      "type": "minecraft:single",
       "resource": "minecraft:item/totem_of_undying",
       "sprite": "bens-villagers:block/altar_totem"
     },
@@ -14,6 +9,11 @@
       "type": "minecraft:single",
       "resource": "minecraft:item/golden_apple",
       "sprite": "bens-villagers:block/altar_apple"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "minecraft:item/dragon_breath",
+      "sprite": "bens-villagers:block/altar_breath"
     },
     {
       "type": "minecraft:single",
