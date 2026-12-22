@@ -62,9 +62,18 @@ Plains, desert, savanna, taiga and snowy villages can generate with a registrar'
 from the village's own blocks.
 
 ### Deaths and the witch doctor
-A villager who dies leaves remains and a keepsake showing their trade. The registrar sells a
-map to the remains. Lay the keepsake and a totem of undying on the witch doctor's altar, and they
-come back at dawn.
+A villager who dies leaves remains and a keepsake, something of their own like a hoe or a book, tied
+with a ribbon. Brush the remains to get it, as digging them up destroys it. Lay the keepsake and a
+totem of undying on the witch doctor's altar. He works at night, and they come back at dawn.
+
+### The inspector
+Place a cello and a villager without a job becomes the inspector. He walks to where someone died and
+finds out how, and it rains while he looks. A gold ingot buys you his report of one case. Hold it up
+like a map to read it as you walk.
+
+### Gossip and outposts
+Villagers who see a death tell the others, and the registrar writes it down once he hears. A raider
+who gets away takes the keepsake to the nearest pillager outpost.
 
 Works in single player and on servers. Install it on the server **and** on every player's game,
 along with Fabric API.
@@ -81,17 +90,28 @@ file. Upload two versions with the same details apart from these:
 
 | Field | First upload | Second upload |
 |---|---|---|
-| File | `dist/bens-villagers-1.0.1+26.3.jar` | `dist/bens-villagers-1.0.1+26.4.jar` |
-| Version number | `1.0.1+26.3` | `1.0.1+26.4` |
+| File | `dist/bens-villagers-1.1.0+26.3.jar` | `dist/bens-villagers-1.1.0+26.4.jar` |
+| Version number | `1.1.0+26.3` | `1.1.0+26.4` |
 | Game versions | 26.3 | 26.4 and 26.4.1 (tick both) |
 
 | Field | Both |
 |---|---|
-| Version title | Bens Villagers 1.0.1 |
+| Version title | Bens Villagers 1.1.0 |
 | Release channel | Release |
 | Loaders | Fabric |
 | Dependencies | Fabric API: **Required** (search "Fabric API") |
-| Changelog | Fixes a crash on dedicated servers. The registrar now walks home to his bed even when it is up a hill. Beds on hillsides get handed out. Each deed book shows only the village of the Town Map that made it. |
+| Changelog | Paste the text below |
+
+```markdown
+- **The inspector.** Place a cello and a villager without a job looks into deaths. Give him a gold ingot for his report of a case, and hold it up like a map to read it.
+- **Gossip.** Villagers who see a death tell the others, until the registrar hears.
+- **Outposts.** A raider who gets away takes the keepsake to the nearest pillager outpost.
+- **Keepsakes** are now something of the villager's own, tied with a ribbon. Brush the remains to get it; digging them up destroys it.
+- **The witch doctor** leads the ritual himself, works at night and has his own trades.
+- Villagers plan long walks home and to work instead of giving up.
+- The registrar goes to the nearest bell in the afternoon and notices deaths when passing the bed.
+- Fixes: beds that stayed taken with nobody in them, beds nobody can walk to being handed out, trial chambers counted as part of the village above.
+```
 
 ## Gallery
 
